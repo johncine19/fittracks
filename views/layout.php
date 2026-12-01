@@ -129,25 +129,57 @@ function render_header(string $title, ?array $user = null): void
             $nav += ['progress' => 'Progress'];
         }
 
-        // Keep most-used core items at top, sort all other sidebar items alphabetically
-        $coreNavKeys = ['dashboard', 'messages', 'scanner', 'qr_attendance'];
-        $coreNav = [];
-        $otherNav = [];
+        $navGroupsByRole = [
+            'platform_admin' => [
+                'Overview'       => ['dashboard'],
+                'Gyms & Users'   => ['gym_applications', 'gyms', 'users', 'demo_requests'],
+                'Platform'       => ['platform_plans', 'announcements'],
+                'Global Catalog' => ['exercises', 'food_library'],
+                'Insights'       => ['reports', 'audit_logs'],
+            ],
+            'gym_owner' => [
+                'Overview'       => ['dashboard', 'messages'],
+                'Front Desk'     => ['scanner', 'attendance', 'walk_ins', 'memberships'],
+                'Coaching'       => ['trainer_assignments', 'training', 'classes', 'exercises', 'food_library'],
+                'Finance'        => ['plans', 'commissions', 'expenses'],
+                'Facility'       => ['users', 'gym_equipment', 'gym_profile', 'reports', 'audit_logs'],
+            ],
+            'staff' => [
+                'Overview'       => ['dashboard', 'messages'],
+                'Front Desk'     => ['scanner', 'attendance', 'walk_ins', 'memberships', 'users'],
+                'Operations'     => ['gym_equipment', 'expenses', 'reports'],
+            ],
+            'trainer' => [
+                'Overview'       => ['dashboard', 'messages', 'qr_attendance'],
+                'Coaching'       => ['trainer_members', 'training', 'classes'],
+                'Library'        => ['exercises', 'food_library', 'equipment'],
+                'Earnings'       => ['my_commissions'],
+            ],
+            'member' => [
+                'Overview'       => ['dashboard', 'messages', 'qr_attendance'],
+                'Training & Diet'=> ['my_plans', 'my_workout', 'diet', 'progress'],
+                'Gym & Coaching' => ['trainers', 'book_classes', 'memberships', 'equipment', 'gym_selection'],
+            ],
+        ];
+
+        $orderedNav = [];
+        $navGroupMap = [];
+        $roleGroups = $navGroupsByRole[$role] ?? [];
+        foreach ($roleGroups as $groupTitle => $groupKeys) {
+            foreach ($groupKeys as $gk) {
+                if (isset($nav[$gk])) {
+                    $orderedNav[$gk] = $nav[$gk];
+                    $navGroupMap[$gk] = $groupTitle;
+                }
+            }
+        }
         foreach ($nav as $k => $lbl) {
-            if (in_array($k, $coreNavKeys, true)) {
-                $coreNav[$k] = $lbl;
-            } else {
-                $otherNav[$k] = $lbl;
+            if (!isset($orderedNav[$k])) {
+                $orderedNav[$k] = $lbl;
+                $navGroupMap[$k] = 'Other';
             }
         }
-        $orderedCore = [];
-        foreach ($coreNavKeys as $ck) {
-            if (isset($coreNav[$ck])) {
-                $orderedCore[$ck] = $coreNav[$ck];
-            }
-        }
-        uasort($otherNav, static fn(string $a, string $b): int => strcasecmp($a, $b));
-        $nav = $orderedCore + $otherNav;
+        $nav = $orderedNav;
     }
     $page = $_GET['page'] ?? 'dashboard';
     $flash = flash();
@@ -2157,8 +2189,10 @@ function render_header(string $title, ?array $user = null): void
         }
 
         .sidebar-bottom a {
-            padding: 9px 8px !important;
+            padding: 5px 8px !important;
             gap: 8px !important;
+            font-size: 13px !important;
+            min-height: 32px !important;
         }
         .nav-sub-pill {
             margin-left: auto;
@@ -2268,6 +2302,7 @@ function render_header(string $title, ?array $user = null): void
         <!-- Mobile sidebar overlay -->
         <div class="sidebar-overlay" id="sidebar-overlay"></div>
         <div class="app-frame">
+            <script>try { if (window.innerWidth > 980 && localStorage.getItem('fittracks_sidebar_collapsed') === '1') { document.currentScript.parentElement.classList.add('collapsed'); } } catch (e) {}</script>
             <aside class="sidebar" id="main-sidebar">
                 <a class="brand" href="index.php" style="display: flex; align-items: center; gap: 10px;">
                     <?php if ($gym && !empty($gym['logo_url'])): ?>
@@ -2698,12 +2733,38 @@ function render_header(string $title, ?array $user = null): void
                     .nav-pin-btn:hover {
                         background: rgba(0, 0, 0, 0.14);
                     }
-                    .sidebar.collapsed .nav-pin-btn {
+                    .sidebar.collapsed .nav-pin-btn,
+                    .sidebar.collapsed .nav-section-label,
+                    .app-frame.collapsed .nav-pin-btn,
+                    .app-frame.collapsed .nav-section-label {
                         display: none !important;
+                    }
+                    .nav-section-label {
+                        font-size: 10px;
+                        font-weight: 700;
+                        text-transform: uppercase;
+                        letter-spacing: 0.06em;
+                        color: var(--muted);
+                        opacity: 0.7;
+                        padding: 12px 9px 4px;
+                        user-select: none;
+                    }
+                    .nav-section-label:first-child {
+                        padding-top: 2px;
                     }
                 </style>
                 <nav class="side-nav" data-pin-storage-key="fittracks_pinned_nav_<?= (int)($user['user_id'] ?? 0) ?>_<?= h($role) ?>">
-                    <?php foreach ($nav as $key => $label):
+                    <?php
+                    $lastRenderedGroup = null;
+                    $navOrderIdx = 0;
+                    foreach ($nav as $key => $label):
+                        $itemGroup = $navGroupMap[$key] ?? 'Other';
+                        if ($itemGroup !== $lastRenderedGroup):
+                            $lastRenderedGroup = $itemGroup;
+                    ?>
+                        <div class="nav-section-label"><?= h($itemGroup) ?></div>
+                    <?php endif; ?>
+                    <?php
                         $isCoreNav = in_array($key, ['dashboard', 'messages', 'scanner', 'qr_attendance'], true); 
                         $tierBadge = null;
                         if (($role === 'gym_owner' || $role === 'staff') && $gym) {
@@ -2744,7 +2805,7 @@ function render_header(string $title, ?array $user = null): void
                             }
                         }
                     ?>
-                        <a class="<?= $isActive ? 'active' : '' ?>" href="index.php?page=<?= h($key) ?>" data-nav-key="<?= h($key) ?>" data-nav-label="<?= h($label) ?>" data-nav-core="<?= $isCoreNav ? '1' : '0' ?>"<?= $key === 'notifications' ? ' id="sidebar-nav-notifications"' : ($key === 'messages' ? ' id="sidebar-nav-messages"' : '') ?>>
+                        <a class="<?= $isActive ? 'active' : '' ?>" href="index.php?page=<?= h($key) ?>" data-nav-key="<?= h($key) ?>" data-nav-label="<?= h($label) ?>" data-nav-group="<?= h($itemGroup) ?>" data-nav-order="<?= $navOrderIdx++ ?>" data-nav-core="<?= $isCoreNav ? '1' : '0' ?>"<?= $key === 'notifications' ? ' id="sidebar-nav-notifications"' : ($key === 'messages' ? ' id="sidebar-nav-messages"' : '') ?>>
                             <span class="nav-icon" style="position: relative;">
                                 <?= nav_icon($key) ?>
                                 <?php if ($key === 'notifications'): ?>
@@ -3608,36 +3669,52 @@ document.addEventListener('DOMContentLoaded', function() {
         const applySidebarPins = () => {
             const pinnedSet = new Set(getPinnedKeys());
             const links = Array.from(sideNav.querySelectorAll('a[data-nav-key]'));
-            sideNav.querySelectorAll('.side-nav-pin-divider').forEach(el => el.remove());
+            sideNav.querySelectorAll('.side-nav-pin-divider, .nav-section-label').forEach(el => el.remove());
 
-            const coreLinks = [];
             const pinnedLinks = [];
-            const unpinnedLinks = [];
+            const groupedLinks = [];
 
             links.forEach(link => {
                 const key = link.dataset.navKey;
                 const isCore = link.dataset.navCore === '1';
                 const pinBtn = link.querySelector('.nav-pin-btn');
-                if (isCore) {
-                    coreLinks.push(link);
-                } else if (pinnedSet.has(key)) {
+                if (!isCore && pinnedSet.has(key)) {
                     link.classList.add('is-pinned');
                     if (pinBtn) pinBtn.title = 'Unpin from top';
                     pinnedLinks.push(link);
                 } else {
                     link.classList.remove('is-pinned');
                     if (pinBtn) pinBtn.title = 'Pin to top';
-                    unpinnedLinks.push(link);
+                    groupedLinks.push(link);
                 }
             });
 
             const byLabel = (a, b) => (a.dataset.navLabel || '').localeCompare(b.dataset.navLabel || '', undefined, { sensitivity: 'base' });
+            const byOrder = (a, b) => (parseInt(a.dataset.navOrder || '0', 10) - parseInt(b.dataset.navOrder || '0', 10));
             pinnedLinks.sort(byLabel);
-            unpinnedLinks.sort(byLabel);
+            groupedLinks.sort(byOrder);
 
-            coreLinks.forEach(el => sideNav.appendChild(el));
-            pinnedLinks.forEach(el => sideNav.appendChild(el));
-            unpinnedLinks.forEach(el => sideNav.appendChild(el));
+            const makeSectionLabel = (title) => {
+                const div = document.createElement('div');
+                div.className = 'nav-section-label';
+                div.textContent = title;
+                return div;
+            };
+
+            if (pinnedLinks.length > 0) {
+                sideNav.appendChild(makeSectionLabel('Pinned'));
+                pinnedLinks.forEach(el => sideNav.appendChild(el));
+            }
+
+            let lastGroup = null;
+            groupedLinks.forEach(el => {
+                const grp = el.dataset.navGroup || 'Other';
+                if (grp !== lastGroup) {
+                    lastGroup = grp;
+                    sideNav.appendChild(makeSectionLabel(grp));
+                }
+                sideNav.appendChild(el);
+            });
         };
 
         applySidebarPins();
@@ -3709,12 +3786,17 @@ document.addEventListener('DOMContentLoaded', function() {
         overlay?.classList.remove('open');
     }
 
+    const sidebarCollapsedKey = 'fittracks_sidebar_collapsed';
+
     toggle?.addEventListener('click', () => {
         const isMobile = window.innerWidth <= 980;
         if (isMobile) {
             sidebar?.classList.contains('open') ? closeSidebar() : openSidebar();
         } else {
-            frame?.classList.toggle('collapsed');
+            const isCollapsed = frame?.classList.toggle('collapsed');
+            try {
+                localStorage.setItem(sidebarCollapsedKey, isCollapsed ? '1' : '0');
+            } catch (e) {}
         }
     });
 

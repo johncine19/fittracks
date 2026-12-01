@@ -303,16 +303,18 @@ function commissions_page(): void
         if ($isOwner && $action === 'save_trainer_rates') {
             $rates = $_POST['rates'] ?? [];
             $sessionRates = $_POST['session_rates'] ?? [];
+            $maxClientsArr = $_POST['max_clients'] ?? [];
             $changed = [];
             if (is_array($rates)) {
-                $stmt = $pdo->prepare('UPDATE trainer_profiles SET commission_rate = ?, session_rate = ? WHERE trainer_id = ? AND gym_id = ?');
+                $stmt = $pdo->prepare('UPDATE trainer_profiles SET commission_rate = ?, session_rate = ?, max_clients = ? WHERE trainer_id = ? AND gym_id = ?');
                 foreach ($rates as $trainerId => $rate) {
                     $rate = trim((string) $rate);
                     $value = $rate === '' ? null : max(0.0, min(100.0, (float) $rate));
                     $sRate = isset($sessionRates[$trainerId]) ? max(0.0, (float) $sessionRates[$trainerId]) : 0.00;
-                    $stmt->execute([$value, $sRate, (int) $trainerId, $gymId]);
+                    $mClients = isset($maxClientsArr[$trainerId]) ? max(1, min(100, (int) $maxClientsArr[$trainerId])) : 15;
+                    $stmt->execute([$value, $sRate, $mClients, (int) $trainerId, $gymId]);
                     if ($stmt->rowCount() > 0) {
-                        $changed[(int) $trainerId] = ['commission' => $value, 'session_rate' => $sRate];
+                        $changed[(int) $trainerId] = ['commission' => $value, 'session_rate' => $sRate, 'max_clients' => $mClients];
                     }
                 }
             }
@@ -409,7 +411,7 @@ function commissions_page(): void
     $gymMembers = [];
     if ($isOwner) {
         $trainers = query_all(
-            'SELECT tp.trainer_id, tp.user_id, tp.commission_rate, tp.session_rate, tp.specialization,
+            'SELECT tp.trainer_id, tp.user_id, tp.commission_rate, tp.session_rate, tp.max_clients, tp.specialization,
                     CONCAT(u.first_name, " ", u.last_name) AS name
              FROM trainer_profiles tp
              JOIN users u ON u.user_id = tp.user_id
@@ -1439,6 +1441,12 @@ function commissions_page(): void
                                                        class="form-control commission-rate-input" placeholder="0.00"
                                                        value="<?= isset($t['session_rate']) ? h((string) (float) $t['session_rate']) : '0.00' ?>" style="width:85px !important;" title="Direct per-session fee">
                                             </div>
+                                        </div>
+                                        <div style="display:flex; flex-direction:column; align-items:flex-end; gap:3px;">
+                                            <span style="font-size:10px; color:var(--muted); text-transform:uppercase; font-weight:700; letter-spacing:0.3px;">Max Clients</span>
+                                            <input type="number" step="1" min="1" max="100" name="max_clients[<?= (int) $t['trainer_id'] ?>]"
+                                                   class="form-control commission-rate-input" placeholder="15"
+                                                   value="<?= (int) ($t['max_clients'] ?? 15) ?>" style="width:65px !important;" title="Maximum concurrent active/pending clients">
                                         </div>
                                     </div>
                                 </div>

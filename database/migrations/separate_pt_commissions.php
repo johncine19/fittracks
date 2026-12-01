@@ -157,6 +157,11 @@ function migrate_separate_pt_commissions(?PDO $pdo = null): void
     if (!$hasIndex($pdo, 'trainer_assignments', 'idx_ta_pt_payment')) {
         $pdo->exec("ALTER TABLE `trainer_assignments` ADD KEY `idx_ta_pt_payment` (`pt_payment_id`)");
     }
+
+    // 5. Add trainer max_clients capacity cap (default 15 concurrent active/pending clients)
+    if (!$colInfo($pdo, 'trainer_profiles', 'max_clients')) {
+        $pdo->exec("ALTER TABLE `trainer_profiles` ADD COLUMN `max_clients` int UNSIGNED NOT NULL DEFAULT 15 AFTER `session_rate`");
+    }
 }
 
 // Allow direct CLI execution: php database/migrations/separate_pt_commissions.php

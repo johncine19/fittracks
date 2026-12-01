@@ -3,7 +3,7 @@
  * Enables scanner and attendance recording during network brownouts & outages.
  */
 
-const CACHE_NAME = 'fittracks-terminal-v4';
+const CACHE_NAME = 'fittracks-terminal-v5';
 
 const STATIC_ASSETS = [
     './manifest.json',
@@ -13,7 +13,9 @@ const STATIC_ASSETS = [
     './assets/audio.js',
     './assets/sweetalert2.all.min.js',
     './assets/html5-qrcode.min.js',
-    './assets/images/fittracks-icon.svg'
+    './assets/images/fittracks-icon.svg',
+    './assets/css/pages/walk_ins.css',
+    './assets/js/pages/walk_ins.js'
 ];
 
 // Install: Cache critical static assets
@@ -53,10 +55,11 @@ self.addEventListener('fetch', (event) => {
         return;
     }
 
-    // Only intercept navigation / HTML requests for the offline-capable Scanner page.
+    // Only intercept navigation / HTML requests for offline-capable front-desk pages (scanner & walk_ins).
     // Let auth/redirect routes (e.g. ?page=logout, ?page=login) and normal pages pass straight to the browser.
     if (req.mode === 'navigate' || req.headers.get('accept')?.includes('text/html')) {
-        if (url.searchParams.get('page') !== 'scanner') {
+        const targetPage = url.searchParams.get('page');
+        if (targetPage !== 'scanner' && targetPage !== 'walk_ins') {
             return;
         }
         event.respondWith(
@@ -69,16 +72,16 @@ self.addEventListener('fetch', (event) => {
                     return networkRes;
                 })
                 .catch(async () => {
-                    // Offline fallback: try exact match or cached scanner page
+                    // Offline fallback: try exact match or cached terminal page
                     const cached = await caches.match(req);
                     if (cached) return cached;
-                    const fallbackScanner = await caches.match('index.php?page=scanner');
-                    if (fallbackScanner) return fallbackScanner;
+                    const fallbackPage = await caches.match('index.php?page=' + targetPage);
+                    if (fallbackPage) return fallbackPage;
                     return new Response(
                         '<!DOCTYPE html><html><head><meta charset="utf-8"><title>FitTracks Terminal Offline</title></head><body style="margin:0;background:#05080c;">' +
                         '<div style="font-family:sans-serif;text-align:center;padding:50px;background:#05080c;color:#fff;">' +
                         '<h2>FitTracks Terminal Offline</h2>' +
-                        '<p>Please navigate to the Scanner page while online once to enable full offline support.</p>' +
+                        '<p>Please visit this terminal page while online once to enable full offline support.</p>' +
                         '<button onclick="location.reload()" style="background:#22c55e;color:#000;border:none;padding:10px 20px;border-radius:8px;cursor:pointer;font-weight:bold;">Retry</button>' +
                         '</div></body></html>',
                         { headers: { 'Content-Type': 'text/html; charset=utf-8' } }

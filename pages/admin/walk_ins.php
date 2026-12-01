@@ -99,6 +99,46 @@ function walk_ins_page(): void
     }
 
     // -------------------------------------------------------------
+    // AJAX POST: Sync Offline Queued Walk-In Transaction
+    // -------------------------------------------------------------
+    if ($_SERVER['REQUEST_METHOD'] === 'POST' && post('action') === 'sync_offline_walk_in') {
+        if (ob_get_level()) ob_clean();
+        header('Content-Type: application/json; charset=utf-8');
+
+        $contact_info = preg_replace('/[^0-9]/', '', (string) post('contact_info'));
+        if ($contact_info !== '' && !preg_match('/^09\d{9}$/', $contact_info)) {
+            echo json_encode(['success' => false, 'error' => 'Invalid mobile number format.']);
+            exit;
+        }
+        $guestName = mb_convert_case(trim((string) post('guest_name')), MB_CASE_TITLE, 'UTF-8');
+        if ($guestName === '') {
+            echo json_encode(['success' => false, 'error' => 'Guest name is required.']);
+            exit;
+        }
+        $amountPaid = max(0.0, (float) post('amount_paid', 0));
+        $payMethod = post('payment_method') === 'gcash' ? 'gcash' : 'cash';
+        $rawVisit = trim((string) post('visit_date', ''));
+        $visitDate = ($rawVisit !== '' && strtotime($rawVisit) !== false)
+            ? date('Y-m-d H:i:s', strtotime($rawVisit))
+            : date('Y-m-d H:i:s');
+
+        $stmt = db()->prepare('INSERT INTO walk_in_transactions (gym_id, guest_name, contact_info, amount_paid, payment_method, visit_date, processed_by) VALUES (?, ?, ?, ?, ?, ?, ?)');
+        $stmt->execute([
+            $gymId,
+            $guestName,
+            $contact_info,
+            $amountPaid,
+            $payMethod,
+            $visitDate,
+            $user['user_id']
+        ]);
+        $newTxId = (int) db()->lastInsertId();
+        audit_log($user['user_id'], 'create', 'walk_in', (string) $newTxId, json_encode(['guest_name' => $guestName, 'amount' => $amountPaid, 'offline_sync' => true]));
+        echo json_encode(['success' => true, 'transaction_id' => $newTxId]);
+        exit;
+    }
+
+    // -------------------------------------------------------------
     // POST: Record New Walk-In Transaction
     // -------------------------------------------------------------
     if ($_SERVER['REQUEST_METHOD'] === 'POST' && post('action') !== 'convert') {
@@ -228,8 +268,10 @@ function walk_ins_page(): void
         <!-- FITTRACKS ATHLETIC HERO BANNER -->
         <div class="fit-walkin-hero">
             <div class="fit-hero-content">
-                <div class="fit-hero-badge-row">
+                <div class="fit-hero-badge-row" style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
                     <span class="fit-hero-meta"><?= h($gymName) ?> &bull; <?= date('l, F j, Y') ?></span>
+                    <span id="walkInNetStatus" class="fit-mini-pill" style="font-size:11px; font-weight:700; background:rgba(34,197,94,0.1); color:#22c55e; border:1px solid rgba(34,197,94,0.28);">Online Ready</span>
+                    <button type="button" id="walkInSyncBtn" class="fit-mini-pill" style="display:none; cursor:pointer; font-size:11px; font-weight:700; background:rgba(245,158,11,0.14); color:#f59e0b; border:1px solid rgba(245,158,11,0.35);">Sync Queued (0)</button>
                 </div>
                 <h1 class="fit-hero-title">Guest Walk-In &amp; Day Pass Terminal</h1>
                 <p class="fit-hero-desc">
@@ -597,7 +639,7 @@ function walk_ins_page(): void
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>
                 <span>Standard Walk-in Day Fee for <strong><?= h($gymName) ?></strong> is <strong><?= h(money($gymWalkInFee)) ?></strong>.</span>
             </div>
-            <form method="post" class="form fit-modal-form">
+            <form method="post" id="recordWalkInForm" class="form fit-modal-form">
                 <?= csrf_field() ?>
                 <div class="fit-input-group">
                     <label>Guest Full Name *</label>
@@ -687,7 +729,7 @@ function walk_ins_page(): void
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>
                 <span>A secure member account &amp; password will be generated and dispatched automatically via email.</span>
             </div>
-            <form method="post" class="form fit-modal-form">
+            <form method="post" id="convertWalkInForm" class="form fit-modal-form">
                 <?= csrf_field() ?>
                 <input type="hidden" name="action" value="convert">
                 <input type="hidden" name="transaction_id" id="convert_transaction_id">
@@ -732,6 +774,11 @@ function walk_ins_page(): void
     </dialog>
 
 
+    <script>
+    window.WALK_INS_CONFIG = {
+        csrfToken: <?= json_encode(csrf_token()) ?>
+    };
+    </script>
     <script src="<?= h(asset_url('js/pages/walk_ins.js')) ?>"></script>
     <?php
     render_footer();

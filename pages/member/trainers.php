@@ -106,21 +106,62 @@ function trainers_page(): void
             $packageId = 0;
         }
         
-        // Check if there is already an active or pending assignment for this facility
-        $existing = scalar("
-            SELECT ca.assignment_id 
-            FROM trainer_assignments ca 
-            JOIN trainer_profiles tp ON tp.trainer_id = ca.trainer_id 
-            WHERE ca.member_user_id = ? " . ($gymId > 0 ? " AND tp.gym_id = ?" : "") . " 
-              AND ca.status IN ('active', 'pending_admin', 'pending_trainer')
-        ", $gymId > 0 ? [$user['user_id'], $gymId] : [$user['user_id']]);
-        
-        if ($existing) {
-            flash('You already have an active or pending trainer appointment for this facility. You must end it before requesting a new one.', 'danger');
-        } else {
+        // Race-condition-safe booking: lock member row + trainer row inside a transaction
+        // so concurrent requests cannot exceed trainer_profiles.max_clients or double-book a member.
+        $pdo = db();
+        $bookingOk = false;
+        $trainerUserId = 0;
+        try {
+            $pdo->beginTransaction();
+
+            // 1. Lock member's user row to serialize concurrent clicks from the same member
+            $lockMemberStmt = $pdo->prepare('SELECT user_id FROM users WHERE user_id = ? FOR UPDATE');
+            $lockMemberStmt->execute([$user['user_id']]);
+
+            // 2. Lock trainer's profile row to serialize concurrent bookings for the last slot
+            $lockTrainerStmt = $pdo->prepare('SELECT trainer_id, user_id, session_rate, max_clients FROM trainer_profiles WHERE trainer_id = ? AND gym_id = ? FOR UPDATE');
+            $lockTrainerStmt->execute([$trainerId, $gymId]);
+            $lockedTrainer = $lockTrainerStmt->fetch(PDO::FETCH_ASSOC);
+
+            if (!$lockedTrainer) {
+                $pdo->rollBack();
+                flash('Selected trainer was not found for this gym.', 'danger');
+                redirect('trainers');
+            }
+
+            // 3. Check if member already has an active or pending assignment for this facility
+            $existingStmt = $pdo->prepare("
+                SELECT ca.assignment_id
+                FROM trainer_assignments ca
+                JOIN trainer_profiles tp ON tp.trainer_id = ca.trainer_id
+                WHERE ca.member_user_id = ? " . ($gymId > 0 ? " AND tp.gym_id = ?" : "") . "
+                  AND ca.status IN ('active', 'pending_admin', 'pending_trainer')
+                LIMIT 1
+            ");
+            $existingStmt->execute($gymId > 0 ? [$user['user_id'], $gymId] : [$user['user_id']]);
+            $existing = $existingStmt->fetchColumn();
+
+            if ($existing) {
+                $pdo->rollBack();
+                flash('You already have an active or pending trainer appointment for this facility. You must end it before requesting a new one.', 'danger');
+                redirect('trainers');
+            }
+
+            // 4. Enforce trainer's max_clients capacity cap under the row lock
+            $maxClients = max(1, (int) ($lockedTrainer['max_clients'] ?? 15));
+            $capStmt = $pdo->prepare("SELECT COUNT(*) FROM trainer_assignments WHERE trainer_id = ? AND status IN ('active', 'pending_admin', 'pending_trainer')");
+            $capStmt->execute([$trainerId]);
+            $currentBooked = (int) $capStmt->fetchColumn();
+
+            if ($currentBooked >= $maxClients) {
+                $pdo->rollBack();
+                flash("This trainer is currently fully booked ({$currentBooked}/{$maxClients} client slots taken). Please choose another trainer.", 'danger');
+                redirect('trainers');
+            }
+
             $assignmentGroupId = bin2hex(random_bytes(16));
             $paymentStatus = $fee > 0 ? 'unpaid' : 'complimentary';
-            db()->prepare(
+            $pdo->prepare(
                 'INSERT INTO trainer_assignments (group_id, trainer_id, member_user_id, package_id, payment_status, activity_title, assigned_date, ended_date, status)
                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, "pending_trainer")'
             )->execute([
@@ -133,11 +174,11 @@ function trainers_page(): void
                 $assignedDate,
                 $endedDate,
             ]);
-            $newAssignmentId = (int) db()->lastInsertId();
+            $newAssignmentId = (int) $pdo->lastInsertId();
 
             if ($fee > 0) {
                 $receiptNum = 'PT-' . date('Ymd') . '-' . strtoupper(substr(bin2hex(random_bytes(3)), 0, 6));
-                db()->prepare(
+                $pdo->prepare(
                     'INSERT INTO pt_payments (gym_id, member_user_id, trainer_id, assignment_id, package_id, payment_type, sessions_purchased, sessions_remaining, amount, payment_date, payment_method, status, receipt_number, notes)
                      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CURDATE(), "cash", "pending", ?, ?)'
                 )->execute([
@@ -153,13 +194,24 @@ function trainers_page(): void
                     $receiptNum,
                     $paymentNotes,
                 ]);
-                $ptPaymentId = (int) db()->lastInsertId();
-                db()->prepare('UPDATE trainer_assignments SET pt_payment_id = ? WHERE assignment_id = ?')
+                $ptPaymentId = (int) $pdo->lastInsertId();
+                $pdo->prepare('UPDATE trainer_assignments SET pt_payment_id = ? WHERE assignment_id = ?')
                     ->execute([$ptPaymentId, $newAssignmentId]);
             }
-            
+
+            $pdo->commit();
+            $bookingOk = true;
+            $trainerUserId = (int) ($lockedTrainer['user_id'] ?? 0);
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            flash('Could not submit your booking request. Please try again.', 'danger');
+            redirect('trainers');
+        }
+
+        if ($bookingOk) {
             // Notify the specific trainer
-            $trainerUserId = (int) ($trainerRow['user_id'] ?? 0);
             if ($trainerUserId > 0) {
                 if ($selectedPkg) {
                     $dateStr = date('M j, Y g:i A', strtotime($assignedDate)) . ' (' . $selectedPkg['package_name'] . ' — ₱' . number_format($fee, 2) . ')';
@@ -180,7 +232,7 @@ function trainers_page(): void
         redirect('trainers');
     }
 
-    $trainers = query_all('SELECT tp.trainer_id, u.user_id, u.first_name, u.last_name, u.profile_picture, tp.specialization, tp.bio, tp.session_rate, (SELECT COUNT(*) FROM attendance WHERE user_id = u.user_id AND check_out_time IS NULL AND check_in_time >= CURDATE() AND check_in_time < CURDATE() + INTERVAL 1 DAY) as is_present FROM trainer_profiles tp JOIN users u ON u.user_id = tp.user_id WHERE u.status = "active" AND tp.gym_id = ?', [$gymId]);
+    $trainers = query_all('SELECT tp.trainer_id, u.user_id, u.first_name, u.last_name, u.profile_picture, tp.specialization, tp.bio, tp.session_rate, tp.max_clients, (SELECT COUNT(*) FROM trainer_assignments ta WHERE ta.trainer_id = tp.trainer_id AND ta.status IN ("active", "pending_admin", "pending_trainer")) AS booked_clients_count, (SELECT COUNT(*) FROM attendance WHERE user_id = u.user_id AND check_out_time IS NULL AND check_in_time >= CURDATE() AND check_in_time < CURDATE() + INTERVAL 1 DAY) as is_present FROM trainer_profiles tp JOIN users u ON u.user_id = tp.user_id WHERE u.status = "active" AND tp.gym_id = ?', [$gymId]);
     
     $stmt = db()->prepare("
         SELECT ca.*, 
@@ -439,6 +491,9 @@ function trainers_page(): void
                 $trainerPkgs = array_values(array_filter($ptPackages, static function (array $pkg) use ($trainer): bool {
                     return $pkg['trainer_id'] === null || (int) $pkg['trainer_id'] === (int) $trainer['trainer_id'];
                 }));
+                $bookedSlots = (int) ($trainer['booked_clients_count'] ?? 0);
+                $maxSlots = max(1, (int) ($trainer['max_clients'] ?? 15));
+                $isTrainerFull = $bookedSlots >= $maxSlots;
             ?>
                 <div class="card" style="padding: 20px; border-radius: 12px; background: var(--bg); border: 1px solid var(--line); display: flex; flex-direction: column; align-items: center; text-align: center; position: relative;">
                     <?php if ($trainer['is_present']): ?>
@@ -450,12 +505,17 @@ function trainers_page(): void
                     <h3 style="margin: 15px 0 5px;"><?= h($trainer['first_name'] . ' ' . $trainer['last_name']) ?></h3>
                     <div style="color: var(--lime); font-size: 14px; font-weight: 500; margin-bottom: 8px;"><?= h($trainer['specialization'] ?? 'General Trainer') ?></div>
                     
-                    <div style="margin-bottom: 12px; display: inline-flex; align-items: center; gap: 6px; background: rgba(132, 204, 22, 0.08); border: 1px solid rgba(132, 204, 22, 0.2); padding: 3px 10px; border-radius: 12px; font-size: 12.5px; font-weight: 600; color: var(--lime);">
-                        <?php if ((float)($trainer['session_rate'] ?? 0) > 0): ?>
-                            <span>₱<?= number_format((float)$trainer['session_rate'], 2) ?></span> <span style="font-weight: 400; font-size: 11px; opacity: 0.85;">/ session</span>
-                        <?php else: ?>
-                            <span>Complimentary</span>
-                        <?php endif; ?>
+                    <div style="margin-bottom: 12px; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px;">
+                        <div style="display: inline-flex; align-items: center; gap: 6px; background: rgba(132, 204, 22, 0.08); border: 1px solid rgba(132, 204, 22, 0.2); padding: 3px 10px; border-radius: 12px; font-size: 12.5px; font-weight: 600; color: var(--lime);">
+                            <?php if ((float)($trainer['session_rate'] ?? 0) > 0): ?>
+                                <span>₱<?= number_format((float)$trainer['session_rate'], 2) ?></span> <span style="font-weight: 400; font-size: 11px; opacity: 0.85;">/ session</span>
+                            <?php else: ?>
+                                <span>Complimentary</span>
+                            <?php endif; ?>
+                        </div>
+                        <div style="display: inline-flex; align-items: center; gap: 4px; background: <?= $isTrainerFull ? 'rgba(239, 68, 68, 0.1)' : 'rgba(148, 163, 184, 0.1)' ?>; border: 1px solid <?= $isTrainerFull ? 'rgba(239, 68, 68, 0.3)' : 'var(--line)' ?>; padding: 3px 10px; border-radius: 12px; font-size: 11.5px; font-weight: 600; color: <?= $isTrainerFull ? '#ef4444' : 'var(--muted)' ?>;">
+                            <?= $isTrainerFull ? 'Full' : "{$bookedSlots}/{$maxSlots} slots" ?>
+                        </div>
                     </div>
 
                     <p style="color: var(--muted); font-size: 14px; flex-grow: 1; margin-bottom: <?= $trainerPkgs ? '14px' : '20px' ?>;"><?= h($trainer['bio'] ?? 'No bio available.') ?></p>
@@ -498,6 +558,8 @@ function trainers_page(): void
                             <?php else: ?>
                                 <button type="button" class="btn" style="width: 100%; background: var(--surface); color: var(--muted); border: 1px solid var(--line); cursor: not-allowed;" disabled>Request Appointment</button>
                             <?php endif; ?>
+                        <?php elseif ($isTrainerFull): ?>
+                            <button type="button" class="btn" style="width: 100%; background: rgba(239,68,68,0.08); color: #ef4444; border: 1px solid rgba(239,68,68,0.3); cursor: not-allowed; font-weight: 600;" disabled>Fully Booked (<?= $bookedSlots ?>/<?= $maxSlots ?>)</button>
                         <?php else: ?>
                             <input type="hidden" name="appointment_type" id="type-<?= $trainer['trainer_id'] ?>" value="single">
                             <input type="hidden" name="package_id" id="pkg-<?= $trainer['trainer_id'] ?>" value="0">
