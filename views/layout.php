@@ -2753,19 +2753,60 @@ function render_header(string $title, ?array $user = null): void
                         padding-top: 2px;
                     }
                 </style>
-                <nav class="side-nav" data-pin-storage-key="fittracks_pinned_nav_<?= (int)($user['user_id'] ?? 0) ?>_<?= h($role) ?>">
+                <?php
+                    $pinStorageKey = 'fittracks_pinned_nav_' . (int)($user['user_id'] ?? 0) . '_' . (string)$role;
+                    $coreNavKeys = ['dashboard', 'messages', 'scanner', 'qr_attendance'];
+                    $cookiePinnedRaw = $_COOKIE[$pinStorageKey] ?? '';
+                    $cookiePinnedList = is_string($cookiePinnedRaw) && $cookiePinnedRaw !== '' ? json_decode($cookiePinnedRaw, true) : [];
+                    $pinnedKeySet = [];
+                    if (is_array($cookiePinnedList)) {
+                        foreach ($cookiePinnedList as $pk) {
+                            if (is_string($pk) && isset($nav[$pk]) && !in_array($pk, $coreNavKeys, true)) {
+                                $pinnedKeySet[$pk] = true;
+                            }
+                        }
+                    }
+
+                    $navOrderMap = array_flip(array_keys($nav));
+                    $pinnedNav = [];
+                    $groupedNav = [];
+                    foreach ($nav as $k => $lbl) {
+                        if (isset($pinnedKeySet[$k])) {
+                            $pinnedNav[$k] = $lbl;
+                        } else {
+                            $groupedNav[$k] = $lbl;
+                        }
+                    }
+                    if (!empty($pinnedNav)) {
+                        uasort($pinnedNav, static fn(string $a, string $b): int => strcasecmp($a, $b));
+                    }
+
+                    $renderNavItems = [];
+                    if (!empty($pinnedNav)) {
+                        foreach ($pinnedNav as $k => $lbl) {
+                            $renderNavItems[] = ['key' => $k, 'label' => $lbl, 'section' => 'Pinned', 'isPinned' => true];
+                        }
+                    }
+                    foreach ($groupedNav as $k => $lbl) {
+                        $renderNavItems[] = ['key' => $k, 'label' => $lbl, 'section' => $navGroupMap[$k] ?? 'Other', 'isPinned' => false];
+                    }
+                ?>
+                <nav class="side-nav" data-pin-storage-key="<?= h($pinStorageKey) ?>">
                     <?php
                     $lastRenderedGroup = null;
-                    $navOrderIdx = 0;
-                    foreach ($nav as $key => $label):
+                    foreach ($renderNavItems as $navItem):
+                        $key = $navItem['key'];
+                        $label = $navItem['label'];
                         $itemGroup = $navGroupMap[$key] ?? 'Other';
-                        if ($itemGroup !== $lastRenderedGroup):
-                            $lastRenderedGroup = $itemGroup;
+                        $renderSection = $navItem['section'];
+                        $isPinnedItem = $navItem['isPinned'];
+                        if ($renderSection !== $lastRenderedGroup):
+                            $lastRenderedGroup = $renderSection;
                     ?>
-                        <div class="nav-section-label"><?= h($itemGroup) ?></div>
+                        <div class="nav-section-label"><?= h($renderSection) ?></div>
                     <?php endif; ?>
                     <?php
-                        $isCoreNav = in_array($key, ['dashboard', 'messages', 'scanner', 'qr_attendance'], true); 
+                        $isCoreNav = in_array($key, $coreNavKeys, true);
                         $tierBadge = null;
                         if (($role === 'gym_owner' || $role === 'staff') && $gym) {
                             $mappedFeature = match ($key) {
@@ -2804,8 +2845,9 @@ function render_header(string $title, ?array $user = null): void
                                 $dotModifier = 'sidebar-badge-new';
                             }
                         }
+                        $linkClasses = trim(($isActive ? 'active ' : '') . ($isPinnedItem ? 'is-pinned' : ''));
                     ?>
-                        <a class="<?= $isActive ? 'active' : '' ?>" href="index.php?page=<?= h($key) ?>" data-nav-key="<?= h($key) ?>" data-nav-label="<?= h($label) ?>" data-nav-group="<?= h($itemGroup) ?>" data-nav-order="<?= $navOrderIdx++ ?>" data-nav-core="<?= $isCoreNav ? '1' : '0' ?>"<?= $key === 'notifications' ? ' id="sidebar-nav-notifications"' : ($key === 'messages' ? ' id="sidebar-nav-messages"' : '') ?>>
+                        <a class="<?= $linkClasses ?>" href="index.php?page=<?= h($key) ?>" data-nav-key="<?= h($key) ?>" data-nav-label="<?= h($label) ?>" data-nav-group="<?= h($itemGroup) ?>" data-nav-order="<?= (int)($navOrderMap[$key] ?? 0) ?>" data-nav-core="<?= $isCoreNav ? '1' : '0' ?>"<?= $key === 'notifications' ? ' id="sidebar-nav-notifications"' : ($key === 'messages' ? ' id="sidebar-nav-messages"' : '') ?>>
                             <span class="nav-icon" style="position: relative;">
                                 <?= nav_icon($key) ?>
                                 <?php if ($key === 'notifications'): ?>
@@ -2830,13 +2872,119 @@ function render_header(string $title, ?array $user = null): void
                                 <span class="sidebar-tier-badge" style="margin-left: auto; font-size: 8.5px; font-weight: 800; padding: 2px 5px; border-radius: 4px; background: rgba(132, 204, 22, 0.12); color: #84cc16; border: 1px solid rgba(132, 204, 22, 0.25); letter-spacing: 0.5px; flex-shrink: 0; white-space: nowrap; line-height: 1;"><?= $tierBadge ?></span>
                             <?php endif; ?>
                             <?php if (!$isCoreNav): ?>
-                                <button type="button" class="nav-pin-btn" title="Pin to top" aria-label="Pin <?= h($label) ?> to top">
+                                <button type="button" class="nav-pin-btn" title="<?= $isPinnedItem ? 'Unpin from top' : 'Pin to top' ?>" aria-label="<?= $isPinnedItem ? 'Unpin ' . h($label) . ' from top' : 'Pin ' . h($label) . ' to top' ?>">
                                     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>
                                 </button>
                             <?php endif; ?>
                         </a>
                     <?php endforeach; ?>
                 </nav>
+                <script>
+                (function() {
+                    const sideNav = document.currentScript && document.currentScript.previousElementSibling;
+                    if (!sideNav || !sideNav.classList.contains('side-nav')) return;
+                    const pinStorageKey = sideNav.dataset.pinStorageKey || 'fittracks_pinned_nav';
+                    const writePinCookie = (keys) => {
+                        try {
+                            document.cookie = encodeURIComponent(pinStorageKey) + '=' + encodeURIComponent(JSON.stringify(keys)) + '; path=/; max-age=31536000; SameSite=Lax';
+                        } catch (e) {}
+                    };
+                    const getPinnedKeys = () => {
+                        try {
+                            const raw = localStorage.getItem(pinStorageKey);
+                            const parsed = raw ? JSON.parse(raw) : [];
+                            return Array.isArray(parsed) ? parsed : [];
+                        } catch (e) {
+                            return [];
+                        }
+                    };
+                    const savePinnedKeys = (keys) => {
+                        try {
+                            localStorage.setItem(pinStorageKey, JSON.stringify(keys));
+                        } catch (e) {}
+                        writePinCookie(keys);
+                    };
+                    const applySidebarPins = (force) => {
+                        const keys = getPinnedKeys();
+                        writePinCookie(keys);
+                        const pinnedSet = new Set(keys);
+                        const links = Array.from(sideNav.querySelectorAll('a[data-nav-key]'));
+                        const pinnedLinks = [];
+                        const groupedLinks = [];
+
+                        links.forEach(link => {
+                            const key = link.dataset.navKey;
+                            const isCore = link.dataset.navCore === '1';
+                            if (!isCore && pinnedSet.has(key)) {
+                                pinnedLinks.push(link);
+                            } else {
+                                groupedLinks.push(link);
+                            }
+                        });
+
+                        const byLabel = (a, b) => (a.dataset.navLabel || '').localeCompare(b.dataset.navLabel || '', undefined, { sensitivity: 'base' });
+                        const byOrder = (a, b) => (parseInt(a.dataset.navOrder || '0', 10) - parseInt(b.dataset.navOrder || '0', 10));
+                        pinnedLinks.sort(byLabel);
+                        groupedLinks.sort(byOrder);
+
+                        if (!force) {
+                            const currentPinned = links.filter(l => l.classList.contains('is-pinned')).map(l => l.dataset.navKey);
+                            const targetPinned = pinnedLinks.map(l => l.dataset.navKey);
+                            if (currentPinned.length === targetPinned.length && currentPinned.every((k, i) => k === targetPinned[i])) {
+                                return;
+                            }
+                        }
+
+                        sideNav.querySelectorAll('.side-nav-pin-divider, .nav-section-label').forEach(el => el.remove());
+
+                        const makeSectionLabel = (title) => {
+                            const div = document.createElement('div');
+                            div.className = 'nav-section-label';
+                            div.textContent = title;
+                            return div;
+                        };
+
+                        if (pinnedLinks.length > 0) {
+                            sideNav.appendChild(makeSectionLabel('Pinned'));
+                            pinnedLinks.forEach(el => {
+                                el.classList.add('is-pinned');
+                                const pinBtn = el.querySelector('.nav-pin-btn');
+                                if (pinBtn) {
+                                    pinBtn.title = 'Unpin from top';
+                                    pinBtn.setAttribute('aria-label', 'Unpin ' + (el.dataset.navLabel || '') + ' from top');
+                                }
+                                sideNav.appendChild(el);
+                            });
+                        }
+
+                        let lastGroup = null;
+                        groupedLinks.forEach(el => {
+                            el.classList.remove('is-pinned');
+                            const pinBtn = el.querySelector('.nav-pin-btn');
+                            if (pinBtn) {
+                                pinBtn.title = 'Pin to top';
+                                pinBtn.setAttribute('aria-label', 'Pin ' + (el.dataset.navLabel || '') + ' to top');
+                            }
+                            const grp = el.dataset.navGroup || 'Other';
+                            if (grp !== lastGroup) {
+                                lastGroup = grp;
+                                sideNav.appendChild(makeSectionLabel(grp));
+                            }
+                            sideNav.appendChild(el);
+                        });
+                    };
+
+                    window.__fittracksSidebarPins = { getPinnedKeys, savePinnedKeys, applySidebarPins };
+                    applySidebarPins(false);
+
+                    try {
+                        const savedScroll = sessionStorage.getItem('fittracks_sidebar_scroll');
+                        if (savedScroll !== null) {
+                            sideNav.scrollTop = parseInt(savedScroll, 10);
+                        }
+                    } catch (e) {}
+                })();
+                </script>
                 <div class="sidebar-bottom">
                     <?php
                         $profileSubPill = null;
@@ -3651,92 +3799,27 @@ document.addEventListener('DOMContentLoaded', function() {
 
     // Sidebar scroll persistence, pin-to-top, & active item visibility
     if (sideNav) {
-        const pinStorageKey = sideNav.dataset.pinStorageKey || 'fittracks_pinned_nav';
-        const getPinnedKeys = () => {
-            try {
-                const raw = localStorage.getItem(pinStorageKey);
-                const parsed = raw ? JSON.parse(raw) : [];
-                return Array.isArray(parsed) ? parsed : [];
-            } catch (e) {
-                return [];
-            }
-        };
-        const savePinnedKeys = (keys) => {
-            try {
-                localStorage.setItem(pinStorageKey, JSON.stringify(keys));
-            } catch (e) {}
-        };
-        const applySidebarPins = () => {
-            const pinnedSet = new Set(getPinnedKeys());
-            const links = Array.from(sideNav.querySelectorAll('a[data-nav-key]'));
-            sideNav.querySelectorAll('.side-nav-pin-divider, .nav-section-label').forEach(el => el.remove());
-
-            const pinnedLinks = [];
-            const groupedLinks = [];
-
-            links.forEach(link => {
+        const pinApi = window.__fittracksSidebarPins;
+        if (pinApi) {
+            sideNav.addEventListener('click', function(e) {
+                const pinBtn = e.target.closest('.nav-pin-btn');
+                if (!pinBtn) return;
+                e.preventDefault();
+                e.stopPropagation();
+                const link = pinBtn.closest('a[data-nav-key]');
+                if (!link || link.dataset.navCore === '1') return;
                 const key = link.dataset.navKey;
-                const isCore = link.dataset.navCore === '1';
-                const pinBtn = link.querySelector('.nav-pin-btn');
-                if (!isCore && pinnedSet.has(key)) {
-                    link.classList.add('is-pinned');
-                    if (pinBtn) pinBtn.title = 'Unpin from top';
-                    pinnedLinks.push(link);
+                const pinned = pinApi.getPinnedKeys();
+                const idx = pinned.indexOf(key);
+                if (idx >= 0) {
+                    pinned.splice(idx, 1);
                 } else {
-                    link.classList.remove('is-pinned');
-                    if (pinBtn) pinBtn.title = 'Pin to top';
-                    groupedLinks.push(link);
+                    pinned.push(key);
                 }
+                pinApi.savePinnedKeys(pinned);
+                pinApi.applySidebarPins(true);
             });
-
-            const byLabel = (a, b) => (a.dataset.navLabel || '').localeCompare(b.dataset.navLabel || '', undefined, { sensitivity: 'base' });
-            const byOrder = (a, b) => (parseInt(a.dataset.navOrder || '0', 10) - parseInt(b.dataset.navOrder || '0', 10));
-            pinnedLinks.sort(byLabel);
-            groupedLinks.sort(byOrder);
-
-            const makeSectionLabel = (title) => {
-                const div = document.createElement('div');
-                div.className = 'nav-section-label';
-                div.textContent = title;
-                return div;
-            };
-
-            if (pinnedLinks.length > 0) {
-                sideNav.appendChild(makeSectionLabel('Pinned'));
-                pinnedLinks.forEach(el => sideNav.appendChild(el));
-            }
-
-            let lastGroup = null;
-            groupedLinks.forEach(el => {
-                const grp = el.dataset.navGroup || 'Other';
-                if (grp !== lastGroup) {
-                    lastGroup = grp;
-                    sideNav.appendChild(makeSectionLabel(grp));
-                }
-                sideNav.appendChild(el);
-            });
-        };
-
-        applySidebarPins();
-
-        sideNav.addEventListener('click', function(e) {
-            const pinBtn = e.target.closest('.nav-pin-btn');
-            if (!pinBtn) return;
-            e.preventDefault();
-            e.stopPropagation();
-            const link = pinBtn.closest('a[data-nav-key]');
-            if (!link || link.dataset.navCore === '1') return;
-            const key = link.dataset.navKey;
-            const pinned = getPinnedKeys();
-            const idx = pinned.indexOf(key);
-            if (idx >= 0) {
-                pinned.splice(idx, 1);
-            } else {
-                pinned.push(key);
-            }
-            savePinnedKeys(pinned);
-            applySidebarPins();
-        });
+        }
 
         try {
             const savedScroll = sessionStorage.getItem('fittracks_sidebar_scroll');
