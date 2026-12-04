@@ -117,6 +117,140 @@ function handle_register(): void
     <style>
         .split-login-frame.register-mode .split-input-wrap input,
         .split-login-frame.register-mode .split-input-wrap select { border: 1px solid #111; }
+
+        /* Compact 90%-scale desktop proportions so the full register card fits cleanly at 100% browser zoom */
+        @media (min-width: 901px) {
+            .split-login-viewport {
+                padding: 20px 16px;
+            }
+            .split-login-frame.register-mode {
+                max-width: 980px;
+                border-radius: 24px;
+            }
+            .split-login-frame.register-mode .split-login-showcase {
+                padding: 34px 32px;
+                min-height: 550px;
+            }
+            .split-login-frame.register-mode .showcase-brand {
+                gap: 12px;
+            }
+            .split-login-frame.register-mode .showcase-brand-icon {
+                width: 38px;
+                height: 38px;
+            }
+            .split-login-frame.register-mode .showcase-brand-name {
+                font-size: 21px;
+            }
+            .split-login-frame.register-mode .showcase-brand-tagline {
+                font-size: 10px;
+                margin-top: 3px;
+            }
+            .split-login-frame.register-mode .showcase-hero-copy {
+                margin: 22px 0 18px;
+            }
+            .split-login-frame.register-mode .showcase-title {
+                font-size: 1.9rem;
+                margin-bottom: 10px;
+            }
+            .split-login-frame.register-mode .showcase-desc {
+                font-size: 12.5px;
+                line-height: 1.5;
+            }
+            .split-login-frame.register-mode .showcase-features {
+                gap: 14px;
+                margin-top: 4px;
+            }
+            .split-login-frame.register-mode .showcase-feature-item {
+                gap: 12px;
+            }
+            .split-login-frame.register-mode .showcase-feature-icon {
+                width: 34px;
+                height: 34px;
+                border-radius: 9px;
+            }
+            .split-login-frame.register-mode .showcase-feature-icon svg {
+                width: 17px;
+                height: 17px;
+            }
+            .split-login-frame.register-mode .showcase-feature-body h4 {
+                font-size: 13px;
+                margin-bottom: 2px;
+            }
+            .split-login-frame.register-mode .showcase-feature-body p {
+                font-size: 11.5px;
+            }
+            .split-login-frame.register-mode .split-login-card-pane {
+                padding: 24px 24px;
+            }
+            .split-login-card.register-card {
+                max-width: 468px;
+                padding: 22px 22px;
+                border-radius: 20px;
+            }
+            .split-login-card.register-card .split-card-header {
+                margin-bottom: 10px;
+            }
+            .split-login-card.register-card .split-card-title {
+                font-size: 1.42rem;
+                margin-bottom: 2px;
+            }
+            .split-login-card.register-card .split-card-subtitle {
+                font-size: 12px;
+            }
+            .split-login-card.register-card .member-signup-note {
+                margin: 0 0 11px;
+                padding: 8px 10px;
+                font-size: 10.5px;
+                border-radius: 8px;
+            }
+            .split-login-card.register-card .split-card-form {
+                gap: 9px;
+            }
+            .split-login-card.register-card .split-form-row-2col {
+                gap: 9px;
+            }
+            .split-login-card.register-card .split-form-group {
+                gap: 3px;
+            }
+            .split-login-card.register-card .split-form-group label {
+                font-size: 10.5px;
+            }
+            .split-login-card.register-card .split-input-wrap input {
+                padding: 8.5px 11px 8.5px 34px;
+                font-size: 12.5px;
+                border-radius: 8px;
+            }
+            .split-login-card.register-card .split-input-icon {
+                left: 11px;
+                width: 14px;
+                height: 14px;
+            }
+            .split-login-card.register-card .split-pw-hint {
+                font-size: 10.5px;
+                margin-top: 2px;
+            }
+            .split-login-card.register-card .split-terms-label {
+                font-size: 11.5px;
+            }
+            .split-login-card.register-card .split-submit-btn {
+                padding: 11px 14px;
+                font-size: 13.5px;
+                border-radius: 9px;
+                margin-top: 4px;
+            }
+            .split-login-card.register-card .auth-divider {
+                margin: 10px 0 8px !important;
+                font-size: 10.5px !important;
+            }
+            .split-login-card.register-card .split-card-footer {
+                margin-top: 14px;
+                gap: 7px;
+                font-size: 12px;
+            }
+            .split-login-card.register-card .split-card-footer a.home-link {
+                font-size: 11.5px;
+            }
+        }
     </style>
     <div class="split-login-viewport">
         <div class="split-login-frame register-mode">

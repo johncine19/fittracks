@@ -83,6 +83,42 @@ function handle_profile_post_actions(array $user, ?array $profile, bool $is_memb
                 flash('No changes made to account.', 'info');
             }
             redirect('profile');
+        } elseif (($_POST['action'] ?? '') === 'update_workout_location' && $is_member) {
+            $newLoc = strtolower(trim((string) ($_POST['workout_location'] ?? 'home'))) === 'gym' ? 'gym' : 'home';
+            $memberUserId = (int) $user['user_id'];
+
+            if (function_exists('ensure_workout_location_column') && ensure_workout_location_column(db())) {
+                db()->prepare('UPDATE member_profiles SET workout_location = ? WHERE user_id = ?')
+                    ->execute([$newLoc, $memberUserId]);
+                member_profile($memberUserId, true);
+            }
+
+            if ($newLoc === 'gym') {
+                $hasGymNow = (bool) scalar('SELECT 1 FROM gym_members WHERE user_id = ? LIMIT 1', [$memberUserId]);
+                if (!$hasGymNow) {
+                    flash('Switched to With Gym mode! Select a gym below to calibrate your workout plan to its equipment.', 'info');
+                    redirect('gym_selection');
+                }
+            }
+
+            if (function_exists('can_auto_regenerate_self_guided_plan') && can_auto_regenerate_self_guided_plan($memberUserId)) {
+                $activeGymForPlan = $newLoc === 'gym'
+                    ? (int) scalar('SELECT gym_id FROM gym_members WHERE user_id = ? ORDER BY gym_id DESC LIMIT 1', [$memberUserId])
+                    : null;
+                generate_workout_plan($memberUserId, null, ($activeGymForPlan && $activeGymForPlan > 0) ? $activeGymForPlan : null);
+                flash(
+                    $newLoc === 'home'
+                        ? 'Switched to Home Workout! Your self-guided workout plan has been updated with home-friendly exercises.'
+                        : 'Switched to With Gym! Your self-guided workout plan has been updated for your gym\'s equipment.',
+                    'success'
+                );
+            } else {
+                flash(
+                    'Training location updated to ' . ($newLoc === 'home' ? 'Home Workout' : 'With Gym') . '. Your coach-assigned workout plan remains intact.',
+                    'success'
+                );
+            }
+            redirect('profile');
         } elseif (isset($_POST['height_cm']) && $is_member) {
             $sex = (string)($_POST['biological_sex'] ?? ($profile['biological_sex'] ?? 'male'));
             if ($sex !== 'female') {

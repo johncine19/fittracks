@@ -2183,6 +2183,26 @@ function render_goal_hero_card(array $goalProgress, bool $canEdit = true, bool $
                     <span class="goal-status-dot"><?= h($status['icon'] ?? '🟢') ?></span>
                     <span><?= h($status['label'] ?? 'On Track') ?></span>
                 </div>
+                <?php if (!empty($goalProgress['verdict'])):
+                    $v = $goalProgress['verdict'];
+                    $vCls = (string)($v['verdict_cls'] ?? 'verdict-needs-data');
+                ?>
+                    <button
+                        type="button"
+                        class="goal-verdict-info-btn <?= h($vCls) ?>"
+                        id="goalVerdictInfoBtn"
+                        aria-expanded="false"
+                        aria-controls="goalVerdictPopover"
+                        aria-label="View progress status details"
+                        title="Progress status details"
+                    >
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <circle cx="12" cy="12" r="10"/>
+                            <line x1="12" y1="16" x2="12" y2="12"/>
+                            <line x1="12" y1="8" x2="12.01" y2="8"/>
+                        </svg>
+                    </button>
+                <?php endif; ?>
                 <?php if ($canEdit): ?>
                     <button type="button" class="btn-change-goal btn-adjust-targets" onclick="openTargetMetricsModal()" title="<?= $isTrainer ? 'Adjust client targets' : 'Adjust target metrics' ?>">
                         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="10"/><path d="m4.93 4.93 4.24 4.24"/><path d="m14.83 9.17 4.24-4.24"/><path d="m14.83 14.83 4.24 4.24"/><path d="m9.17 14.83-4.24 4.24"/></svg>
@@ -2192,37 +2212,42 @@ function render_goal_hero_card(array $goalProgress, bool $canEdit = true, bool $
             </div>
         </div>
 
-        <!-- Progress Verdict Explanation Box (or legacy summary fallback) -->
+        <!-- Progress Verdict Popover (opened via "i" info button) -->
         <?php if (!empty($goalProgress['verdict'])):
             $v = $goalProgress['verdict'];
             $vCls = (string)($v['verdict_cls'] ?? 'verdict-needs-data');
         ?>
-            <div class="goal-verdict-box <?= h($vCls) ?>" id="goalVerdictBox">
-                <div class="verdict-top-row">
-                    <span class="verdict-answer-pill"><?= h($v['icon'] ?? '○') ?> <?= h($v['short_answer'] ?? $v['label'] ?? 'Status') ?></span>
-                    <strong class="verdict-headline"><?= h($v['headline'] ?? '') ?></strong>
+            <div class="goal-verdict-popover" id="goalVerdictPopover" role="dialog" aria-label="Progress status details" hidden>
+                <div class="goal-verdict-box <?= h($vCls) ?>" id="goalVerdictBox">
+                    <div class="verdict-top-row">
+                        <span class="verdict-answer-pill"><?= h($v['icon'] ?? '○') ?> <?= h($v['short_answer'] ?? $v['label'] ?? 'Status') ?></span>
+                        <button type="button" class="verdict-popover-close" id="goalVerdictCloseBtn" aria-label="Close progress details">&times;</button>
+                    </div>
+                    <?php if (!empty($v['headline'])): ?>
+                        <strong class="verdict-headline"><?= h($v['headline']) ?></strong>
+                    <?php endif; ?>
+                    <?php if (!empty($v['explanation'])): ?>
+                        <p class="verdict-explanation"><?= h($v['explanation']) ?></p>
+                    <?php endif; ?>
+                    <?php if (!empty($v['signals'])): ?>
+                        <div class="verdict-signals-row">
+                            <?php foreach ($v['signals'] as $sig):
+                                $sigTone = (string)($sig['tone'] ?? 'neutral');
+                            ?>
+                                <span class="verdict-signal-chip signal-<?= h($sigTone) ?>">
+                                    <span class="sig-label"><?= h($sig['label'] ?? '') ?>:</span>
+                                    <strong class="sig-val"><?= h($sig['value'] ?? '') ?></strong>
+                                </span>
+                            <?php endforeach; ?>
+                        </div>
+                    <?php endif; ?>
+                    <?php if (!empty($v['next_step'])): ?>
+                        <div class="verdict-next-step">
+                            <span class="next-step-tag">Next step</span>
+                            <span><?= h($v['next_step']) ?></span>
+                        </div>
+                    <?php endif; ?>
                 </div>
-                <?php if (!empty($v['explanation'])): ?>
-                    <p class="verdict-explanation"><?= h($v['explanation']) ?></p>
-                <?php endif; ?>
-                <?php if (!empty($v['signals'])): ?>
-                    <div class="verdict-signals-row">
-                        <?php foreach ($v['signals'] as $sig):
-                            $sigTone = (string)($sig['tone'] ?? 'neutral');
-                        ?>
-                            <span class="verdict-signal-chip signal-<?= h($sigTone) ?>">
-                                <span class="sig-label"><?= h($sig['label'] ?? '') ?>:</span>
-                                <strong class="sig-val"><?= h($sig['value'] ?? '') ?></strong>
-                            </span>
-                        <?php endforeach; ?>
-                    </div>
-                <?php endif; ?>
-                <?php if (!empty($v['next_step'])): ?>
-                    <div class="verdict-next-step">
-                        <span class="next-step-tag">Next step</span>
-                        <span><?= h($v['next_step']) ?></span>
-                    </div>
-                <?php endif; ?>
             </div>
         <?php elseif (!empty($goalProgress['headline_summary'])): ?>
             <p class="goal-hero-summary"><?= h($goalProgress['headline_summary']) ?></p>

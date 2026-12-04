@@ -1204,3 +1204,179 @@
             }
         }
 
+        /* Compact 90%-scale desktop proportions so Primary Goal fits cleanly at 100% browser zoom */
+        @media (min-width: 901px) {
+            .split-login-viewport {
+                padding: 20px 16px;
+            }
+            .split-login-frame.goal-mode {
+                max-width: 980px;
+                border-radius: 24px;
+                grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);
+            }
+            .split-login-frame.goal-mode .split-login-showcase {
+                padding: 34px 32px;
+                min-height: 550px;
+                min-width: 0;
+            }
+            .split-login-frame.goal-mode .showcase-brand {
+                gap: 12px;
+            }
+            .split-login-frame.goal-mode .showcase-brand-icon {
+                width: 38px;
+                height: 38px;
+            }
+            .split-login-frame.goal-mode .showcase-brand-name {
+                font-size: 21px;
+            }
+            .split-login-frame.goal-mode .showcase-brand-tagline {
+                font-size: 10px;
+                margin-top: 3px;
+            }
+            .split-login-frame.goal-mode .showcase-hero-copy {
+                margin: 22px 0 18px;
+            }
+            .split-login-frame.goal-mode .showcase-title {
+                font-size: 1.9rem;
+                margin-bottom: 10px;
+            }
+            .split-login-frame.goal-mode .showcase-desc {
+                font-size: 12.5px;
+                line-height: 1.5;
+            }
+            .split-login-frame.goal-mode .showcase-features {
+                gap: 14px;
+                margin-top: 4px;
+            }
+            .split-login-frame.goal-mode .showcase-feature-item {
+                gap: 12px;
+            }
+            .split-login-frame.goal-mode .showcase-feature-icon {
+                width: 34px;
+                height: 34px;
+                border-radius: 9px;
+            }
+            .split-login-frame.goal-mode .showcase-feature-icon svg {
+                width: 17px;
+                height: 17px;
+            }
+            .split-login-frame.goal-mode .showcase-feature-body h4 {
+                font-size: 13px;
+                margin-bottom: 2px;
+            }
+            .split-login-frame.goal-mode .showcase-feature-body p {
+                font-size: 11.5px;
+            }
+            .split-login-frame.goal-mode .split-login-card-pane {
+                padding: 24px 24px;
+                min-width: 0;
+            }
+            .split-login-frame.goal-mode .split-login-card.onboarding-card {
+                padding: 22px 24px;
+                border-radius: 20px;
+                min-width: 0;
+            }
+            .split-login-frame.goal-mode .stage2-category-tabs {
+                flex-wrap: wrap !important;
+                overflow-x: visible !important;
+                gap: 6px !important;
+            }
+            .split-login-frame.goal-mode .split-card-header {
+                margin-bottom: 10px;
+            }
+            .split-login-frame.goal-mode .split-card-title {
+                font-size: 1.5rem;
+                margin-bottom: 2px;
+            }
+            .split-login-frame.goal-mode .split-card-subtitle {
+                font-size: 12px;
+            }
+            .split-login-frame.goal-mode .stage-prompt {
+                font-size: 12px;
+                margin-bottom: 10px;
+            }
+            .split-login-frame.goal-mode .goal-toolbar {
+                margin-bottom: 10px !important;
+                gap: 8px;
+            }
+            .split-login-frame.goal-mode #goal-search {
+                padding: 9px 12px 9px 36px;
+                font-size: 12.5px;
+                border-radius: 9px;
+            }
+            .split-login-frame.goal-mode .goal-search-wrap svg {
+                left: 12px;
+                width: 15px;
+                height: 15px;
+            }
+            .split-login-frame.goal-mode .focus-category-list {
+                gap: 8px;
+                margin-bottom: 4px;
+            }
+            .split-login-frame.goal-mode .focus-category-card {
+                padding: 10px 12px;
+                gap: 11px;
+                border-radius: 10px;
+            }
+            .split-login-frame.goal-mode .focus-category-icon {
+                width: 36px;
+                height: 36px;
+                border-radius: 9px;
+            }
+            .split-login-frame.goal-mode .focus-category-icon svg {
+                width: 18px;
+                height: 18px;
+            }
+            .split-login-frame.goal-mode .focus-category-title {
+                font-size: 13px;
+            }
+            .split-login-frame.goal-mode .focus-category-badge {
+                font-size: 10px;
+                padding: 2px 7px;
+            }
+            .split-login-frame.goal-mode .focus-category-desc {
+                font-size: 11px;
+                line-height: 1.35;
+            }
+            .split-login-frame.goal-mode .focus-category-arrow {
+                width: 26px;
+                height: 26px;
+            }
+            .split-login-frame.goal-mode .goals-grid {
+                gap: 8px;
+                margin-bottom: 12px;
+                max-height: 290px;
+                overflow-y: auto;
+                padding-right: 4px;
+                scrollbar-width: thin;
+                scrollbar-color: #cbd5e1 transparent;
+            }
+            .split-login-frame.goal-mode .goal-card {
+                padding: 10px 11px;
+                border-radius: 10px;
+                gap: 9px;
+            }
+            .split-login-frame.goal-mode .goal-icon-box {
+                width: 32px;
+                height: 32px;
+            }
+            .split-login-frame.goal-mode .goal-title {
+                font-size: 12.5px;
+            }
+            .split-login-frame.goal-mode .goal-desc {
+                font-size: 10.5px;
+                line-height: 1.35;
+            }
+            .split-login-frame.goal-mode .schedule-preset-badge,
+            .split-login-frame.goal-mode .goal-selected-callout {
+                padding: 8px 11px;
+                font-size: 11.5px;
+                margin-bottom: 8px;
+            }
+            .split-login-frame.goal-mode .split-submit-btn {
+                padding: 11px 14px;
+                font-size: 13.5px;
+                border-radius: 9px;
+            }
+        }
+

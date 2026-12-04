@@ -108,9 +108,17 @@ function landing_page(): void
             if (!$full_name)
                 $errors[] = 'Full Name is required';
             if (!$email || !filter_var($email, FILTER_VALIDATE_EMAIL))
-                $errors[] = 'A valid work email is required';
+                $errors[] = 'A valid email is required';
             if (!$phone)
                 $errors[] = 'Mobile number is required';
+            if (!$gym_name)
+                $errors[] = 'Gym Name is required';
+            if (!$members)
+                $errors[] = 'Approx. Members is required';
+            if (!$role)
+                $errors[] = 'Your Role is required';
+            if (!$message)
+                $errors[] = 'Message / Specific Questions is required';
 
             if (empty($errors)) {
                 // Create table if not exists
@@ -2768,7 +2776,7 @@ function landing_page(): void
 
                         <div class="form-grid-2">
                             <div class="form-group">
-                                <label class="form-label">Work Email <span class="req-star">*</span></label>
+                                <label class="form-label">Email <span class="req-star">*</span></label>
                                 <input type="email" name="work_email" class="form-input" placeholder="alex@yourgym.com"
                                     required>
                             </div>
@@ -2780,12 +2788,12 @@ function landing_page(): void
 
                         <div class="form-grid-2">
                             <div class="form-group">
-                                <label class="form-label">Gym Name</label>
-                                <input type="text" name="gym_name" class="form-input" placeholder="Titan Fitness">
+                                <label class="form-label">Gym Name <span class="req-star">*</span></label>
+                                <input type="text" name="gym_name" class="form-input" placeholder="Titan Fitness" required>
                             </div>
                             <div class="form-group">
-                                <label class="form-label">Approx. Members</label>
-                                <select name="approx_members" class="form-select">
+                                <label class="form-label">Approx. Members <span class="req-star">*</span></label>
+                                <select name="approx_members" class="form-select" required>
                                     <option value="1-150">1 - 150 members</option>
                                     <option value="151-500">151 - 500 members</option>
                                     <option value="500+">500+ members</option>
@@ -2794,15 +2802,15 @@ function landing_page(): void
                         </div>
 
                         <div class="form-group">
-                            <label class="form-label">Your Role</label>
+                            <label class="form-label">Your Role <span class="req-star">*</span></label>
                             <input type="text" name="role" class="form-input"
-                                placeholder="e.g. Gym Owner, General Manager">
+                                placeholder="e.g. Gym Owner, General Manager" required>
                         </div>
 
                         <div class="form-group">
-                            <label class="form-label">Message / Specific Questions</label>
+                            <label class="form-label">Message / Specific Questions <span class="req-star">*</span></label>
                             <textarea name="message" class="form-input" rows="2"
-                                placeholder="Tell us about your gym setup..."></textarea>
+                                placeholder="Tell us about your gym setup..." required></textarea>
                         </div>
 
                         <button type="submit" class="btn btn-lime" id="submitDemoBtn" style="width: 100%;">

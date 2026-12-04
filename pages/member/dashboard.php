@@ -687,27 +687,7 @@ function member_dashboard(PDO $pdo, array $user): void
     echo '</div></div></div></div></div>';
     
     render_announcement_carousel(get_active_announcements('members'));
-
-    // Incomplete circumference measurements reminder
-    $memberProfileData = member_profile((int) $user['user_id']);
-    $missingCircumference = ($memberProfileData && (empty($memberProfileData['waist_cm']) || empty($memberProfileData['neck_cm']) || ((($memberProfileData['biological_sex'] ?? 'male') === 'female') && empty($memberProfileData['hip_cm']))));
     ?>
-
-    <?php if ($missingCircumference): ?>
-    <!-- Incomplete Body Measurements Reminder Banner -->
-    <div class="tidb-banner skeleton-content sk-display-flex animate-fade-in" id="member-measurements-reminder" role="alert" style="margin-bottom: 20px;">
-        <div class="tidb-banner-inner">
-            <span>You skipped your neck &amp; waist sizes during signup. Complete your body measurements anytime to unlock precision Body Fat % tracking. <a href="index.php?page=profile&open=physical" class="tidb-banner-link">Enter Sizes &rarr;</a></span>
-        </div>
-        <button type="button" class="tidb-banner-close" onclick="document.getElementById('member-measurements-reminder').style.display='none'; sessionStorage.setItem('dismiss_measurements_reminder', '1');" title="Dismiss notice" aria-label="Dismiss notice">&times;</button>
-    </div>
-    <script>
-        if (sessionStorage.getItem('dismiss_measurements_reminder') === '1') {
-            const mRem = document.getElementById('member-measurements-reminder');
-            if (mRem) mRem.style.display = 'none';
-        }
-    </script>
-    <?php endif; ?>
 
     <?php if (consume_first_login_welcome_banner($user)): ?>
     <!-- Welcome Guided Tour Banner for Members -->
@@ -852,11 +832,6 @@ function member_dashboard(PDO $pdo, array $user): void
                 <?php render_current_workout($user['user_id'], true); ?>
             <?php endif;
             ?>
-        </div>
-
-        <!-- Exercise Recommendations -->
-        <div class="skeleton-content sk-display-block animate-fade-in delay-3" style="margin-bottom: 24px;">
-            <?php render_exercise_recommendations((int) $user['user_id'], true); ?>
         </div>
     </div>
 

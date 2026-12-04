@@ -6,6 +6,31 @@ declare(strict_types=1);
 // Workout generation lives in pages/shared/workouts.php.
 // -----------------------------------------------------------------------
 
+function ensure_workout_location_column(PDO $pdo): bool
+{
+    static $checked = null;
+    if ($checked !== null) {
+        return $checked;
+    }
+    try {
+        $stmt = $pdo->prepare("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'member_profiles' AND COLUMN_NAME = 'workout_location'");
+        $stmt->execute();
+        if ((int) $stmt->fetchColumn() === 0) {
+            $pdo->exec("ALTER TABLE member_profiles ADD COLUMN workout_location ENUM('home','gym') NOT NULL DEFAULT 'home' AFTER preferred_duration_mins");
+        }
+        $checked = true;
+    } catch (Throwable) {
+        $checked = false;
+    }
+    return $checked;
+}
+
+function resolve_member_workout_location(?array $profile): string
+{
+    $raw = strtolower(trim((string) ($profile['workout_location'] ?? '')));
+    return $raw === 'gym' ? 'gym' : 'home';
+}
+
 function save_member_profile(int $userId): void
 {
     $pdo = db();
@@ -50,31 +75,61 @@ function save_member_profile(int $userId): void
 
     $weeklyTargetRaw = $resolveField('weekly_workout_target', null);
     $durationRaw = $resolveField('preferred_duration_mins', 45);
+    $workoutLocRaw = strtolower(trim((string) $resolveField('workout_location', 'home')));
+    $workoutLocVal = $workoutLocRaw === 'gym' ? 'gym' : 'home';
 
     // 1. Upsert core normalized member_profiles row
-    $stmt = $pdo->prepare('
-        INSERT INTO member_profiles (
-            user_id, birth_date, biological_sex, height_cm, activity_level, primary_goal, weekly_workout_target, preferred_duration_mins
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-        ON DUPLICATE KEY UPDATE
-            birth_date = VALUES(birth_date),
-            biological_sex = VALUES(biological_sex),
-            height_cm = VALUES(height_cm),
-            activity_level = VALUES(activity_level),
-            primary_goal = VALUES(primary_goal),
-            weekly_workout_target = VALUES(weekly_workout_target),
-            preferred_duration_mins = VALUES(preferred_duration_mins)
-    ');
-    $stmt->execute([
-        $userId,
-        $birthDateVal,
-        $sexVal,
-        $heightVal,
-        $activityVal,
-        $goalVal,
-        $weeklyTargetRaw !== null ? (int)$weeklyTargetRaw : null,
-        $durationRaw !== null ? (int)$durationRaw : 45,
-    ]);
+    if (ensure_workout_location_column($pdo)) {
+        $stmt = $pdo->prepare('
+            INSERT INTO member_profiles (
+                user_id, birth_date, biological_sex, height_cm, activity_level, primary_goal, weekly_workout_target, preferred_duration_mins, workout_location
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON DUPLICATE KEY UPDATE
+                birth_date = VALUES(birth_date),
+                biological_sex = VALUES(biological_sex),
+                height_cm = VALUES(height_cm),
+                activity_level = VALUES(activity_level),
+                primary_goal = VALUES(primary_goal),
+                weekly_workout_target = VALUES(weekly_workout_target),
+                preferred_duration_mins = VALUES(preferred_duration_mins),
+                workout_location = VALUES(workout_location)
+        ');
+        $stmt->execute([
+            $userId,
+            $birthDateVal,
+            $sexVal,
+            $heightVal,
+            $activityVal,
+            $goalVal,
+            $weeklyTargetRaw !== null ? (int)$weeklyTargetRaw : null,
+            $durationRaw !== null ? (int)$durationRaw : 45,
+            $workoutLocVal,
+        ]);
+    } else {
+        $stmt = $pdo->prepare('
+            INSERT INTO member_profiles (
+                user_id, birth_date, biological_sex, height_cm, activity_level, primary_goal, weekly_workout_target, preferred_duration_mins
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            ON DUPLICATE KEY UPDATE
+                birth_date = VALUES(birth_date),
+                biological_sex = VALUES(biological_sex),
+                height_cm = VALUES(height_cm),
+                activity_level = VALUES(activity_level),
+                primary_goal = VALUES(primary_goal),
+                weekly_workout_target = VALUES(weekly_workout_target),
+                preferred_duration_mins = VALUES(preferred_duration_mins)
+        ');
+        $stmt->execute([
+            $userId,
+            $birthDateVal,
+            $sexVal,
+            $heightVal,
+            $activityVal,
+            $goalVal,
+            $weeklyTargetRaw !== null ? (int)$weeklyTargetRaw : null,
+            $durationRaw !== null ? (int)$durationRaw : 45,
+        ]);
+    }
 
     // 2. Record body measurements in progress_logs (single source of truth for historical measurements)
     $today = date('Y-m-d');
@@ -85,21 +140,10 @@ function save_member_profile(int $userId): void
     $chest = $chestVal !== null ? (float) $chestVal : null;
     $arm = $armVal !== null ? (float) $armVal : null;
 
-    // Calculate Navy Body Fat % if required measurements are available
-    $bodyFatPercent = null;
-    if ($heightVal > 0 && $neck !== null && $neck > 0 && $waist !== null && $waist > 0) {
-        if ($sexVal !== 'female' && $waist > $neck) {
-            $bfCalc = 495 / (1.0324 - 0.19077 * log10($waist - $neck) + 0.15456 * log10($heightVal)) - 450;
-            if ($bfCalc >= 3 && $bfCalc <= 65) {
-                $bodyFatPercent = round($bfCalc, 1);
-            }
-        } elseif ($sexVal === 'female' && $hips !== null && $hips > 0 && ($waist + $hips) > $neck) {
-            $bfCalc = 495 / (1.29579 - 0.35004 * log10($waist + $hips - $neck) + 0.22100 * log10($heightVal)) - 450;
-            if ($bfCalc >= 3 && $bfCalc <= 65) {
-                $bodyFatPercent = round($bfCalc, 1);
-            }
-        }
-    }
+    // Only record body_fat_percent if explicitly provided (no auto Navy tape-measure estimation)
+    $bodyFatPercent = (isset($_POST['body_fat_percent']) && trim((string)$_POST['body_fat_percent']) !== '')
+        ? (float) $_POST['body_fat_percent']
+        : null;
 
     if ($w > 0 || $neck !== null || $waist !== null || $hips !== null || $chest !== null || $arm !== null) {
         $existingLogId = scalar('SELECT log_id FROM progress_logs WHERE user_id = ? AND log_date = ? ORDER BY log_id DESC LIMIT 1', [$userId, $today]);

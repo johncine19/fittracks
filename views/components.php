@@ -128,12 +128,6 @@ function render_member_form(string $context, ?array $user = null, ?array $profil
             line-height: 1.25;
             margin-bottom: 2px;
         }
-        .pm-field > .custom-select-wrapper,
-        .pm-field > input,
-        .pm-field > select,
-        .pm-field > .pm-read-only-badge {
-            margin-top: auto;
-        }
         .pm-req {
             color: var(--lime);
             font-weight: 800;
@@ -598,12 +592,6 @@ function render_member_form(string $context, ?array $user = null, ?array $profil
                 font-size: 11px;
                 line-height: 1.2;
                 min-height: 14px;
-            }
-            .pm-field > .custom-select-wrapper,
-            .pm-field > input,
-            .pm-field > select,
-            .pm-field > .pm-read-only-badge {
-                margin-top: auto;
             }
             .pm-field input,
             .custom-select-trigger,
@@ -1128,8 +1116,9 @@ function render_member_form(string $context, ?array $user = null, ?array $profil
                     <small class="muted" style="display:block; font-size:11px; margin-top:2px;">Typical: 28–50 cm. Measure below Adam's apple.</small>
                 </label>
                 <label class="pm-field">Waist (cm)
-                    <input name="waist_cm" type="number" step="0.01" min="1"
+                    <input name="waist_cm" type="number" step="0.1" min="45" max="200" placeholder="e.g. 80"
                            value="<?= h($profile['waist_cm'] ?? '') ?>">
+                    <small class="muted" style="display:block; font-size:11px; margin-top:2px;">Measure at navel level.</small>
                 </label>
                 <label class="pm-field">Chest (cm)
                     <input name="chest_cm" type="number" step="0.01" min="1" placeholder="optional"
@@ -1659,95 +1648,6 @@ function render_member_form(string $context, ?array $user = null, ?array $profil
 
                     <div class="pm-live-delta-banner full-span" id="strengthDeltaBanner_<?= h($context) ?>"></div>
                     <span class="pm-field-error" id="strengthTargetError_<?= h($context) ?>">Target should be greater than your current maximum.</span>
-                </div>
-            </div>
-
-            <!-- TARGET 5: Endurance & Cardio Target -->
-            <div class="pm-target-section">
-                <div class="pm-target-section-header">
-                    <span class="pm-target-section-title">
-                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
-                        Endurance &amp; Cardio Target
-                    </span>
-                    <span class="pm-target-badge optional" id="targetBadge_endurance_<?= h($context) ?>">Aerobic</span>
-                </div>
-                <p class="pm-target-section-desc">Benchmark cardiovascular distance or duration performance goal.</p>
-
-                <div class="pm-grid">
-                    <div class="pm-field full-span">
-                        <label for="enduranceActivityTrigger_<?= h($context) ?>">Activity</label>
-                        <div class="custom-select-wrapper" id="enduranceActivityDropdown_<?= h($context) ?>">
-                            <select name="endurance_activity" id="enduranceActivity_<?= h($context) ?>" class="custom-select-native">
-                                <?php foreach ($enduranceActivities as $val => $opt): ?>
-                                    <option value="<?= h($val) ?>" <?= selected($val, $selectedEnduranceActivity) ?>><?= h($opt['label']) ?></option>
-                                <?php endforeach; ?>
-                            </select>
-
-                            <button type="button" class="custom-select-trigger" id="enduranceActivityTrigger_<?= h($context) ?>" onclick="toggleCustomDropdown('enduranceActivityDropdown_<?= h($context) ?>', event)" aria-haspopup="listbox" aria-expanded="false">
-                                <span class="custom-select-trigger-content">
-                                    <span class="custom-select-trigger-icon">
-                                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
-                                    </span>
-                                    <span class="custom-select-trigger-text" id="enduranceActivityTriggerText_<?= h($context) ?>"><?= h($selectedEnduranceLabel) ?></span>
-                                </span>
-                                <svg class="custom-select-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                                    <polyline points="6 9 12 15 18 9"></polyline>
-                                </svg>
-                            </button>
-
-                            <div class="custom-select-menu" role="listbox">
-                                <div class="custom-select-list">
-                                    <?php foreach ($enduranceActivities as $val => $opt):
-                                        $isSelected = ($val === $selectedEnduranceActivity);
-                                    ?>
-                                        <div class="custom-select-item <?= $isSelected ? 'selected' : '' ?>"
-                                             data-value="<?= h($val) ?>"
-                                             data-label="<?= h($opt['label']) ?>"
-                                             role="option"
-                                             aria-selected="<?= $isSelected ? 'true' : 'false' ?>"
-                                             onclick="selectCustomOption('enduranceActivityDropdown_<?= h($context) ?>', 'enduranceActivity_<?= h($context) ?>', '<?= h(addslashes($val)) ?>', '<?= h(addslashes($opt['label'])) ?>')">
-                                            <div class="custom-select-item-details">
-                                                <span class="custom-select-item-title"><?= h($opt['label']) ?></span>
-                                                <span class="custom-select-item-desc"><?= h($opt['desc']) ?></span>
-                                            </div>
-                                            <span class="custom-select-check"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg></span>
-                                        </div>
-                                    <?php endforeach; ?>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="pm-field">
-                        <label>Target Distance</label>
-                        <div class="pm-input-with-unit">
-                            <input type="number" step="0.1" min="0.1" max="200" name="target_endurance_distance_km" value="<?= h((string)($profile['target_endurance_distance_km'] ?? '')) ?>" placeholder="e.g. 5.0">
-                            <span class="pm-unit">km</span>
-                        </div>
-                    </div>
-                    <div class="pm-field">
-                        <label>Target Time</label>
-                        <div class="pm-input-with-unit">
-                            <input type="number" step="1" min="1" max="1440" name="target_endurance_time_mins" value="<?= h((string)($profile['target_endurance_time_mins'] ?? '')) ?>" placeholder="e.g. 30">
-                            <span class="pm-unit">mins</span>
-                        </div>
-                    </div>
-                    <div class="pm-field">
-                        <label>Baseline Distance</label>
-                        <div class="pm-input-with-unit">
-                            <input type="number" step="0.1" min="0.1" max="200" name="current_endurance_distance_km" value="<?= h((string)($profile['current_endurance_distance_km'] ?? '')) ?>" placeholder="e.g. 3.0">
-                            <span class="pm-unit">km</span>
-                        </div>
-                        <span class="pm-field-hint">Current distance capability</span>
-                    </div>
-                    <div class="pm-field">
-                        <label>Baseline Time</label>
-                        <div class="pm-input-with-unit">
-                            <input type="number" step="1" min="1" max="1440" name="current_endurance_time_mins" value="<?= h((string)($profile['current_endurance_time_mins'] ?? '')) ?>" placeholder="e.g. 25">
-                            <span class="pm-unit">mins</span>
-                        </div>
-                        <span class="pm-field-hint">Current duration capability</span>
-                    </div>
                 </div>
             </div>
         </div>
@@ -2466,7 +2366,6 @@ function render_member_form(string $context, ?array $user = null, ?array $profil
         const weightBadge = document.getElementById('targetBadge_weight_<?= h($context) ?>');
         const bfBadge = document.getElementById('targetBadge_bf_<?= h($context) ?>');
         const strengthBadge = document.getElementById('targetBadge_strength_<?= h($context) ?>');
-        const enduranceBadge = document.getElementById('targetBadge_endurance_<?= h($context) ?>');
 
         if (weightBadge) {
             const isPrim = (cat === 'losing_weight' || cat === 'building_muscle');
@@ -2482,11 +2381,6 @@ function render_member_form(string $context, ?array $user = null, ?array $profil
             const isPrim = (cat === 'increasing_strength');
             strengthBadge.className = isPrim ? 'pm-target-badge primary' : 'pm-target-badge optional';
             strengthBadge.textContent = isPrim ? 'Primary Focus' : 'Compound Lift';
-        }
-        if (enduranceBadge) {
-            const isPrim = (cat === 'improving_endurance');
-            enduranceBadge.className = isPrim ? 'pm-target-badge primary' : 'pm-target-badge optional';
-            enduranceBadge.textContent = isPrim ? 'Primary Focus' : 'Aerobic';
         }
 
         const cfg = goalTargetConfig_<?= h($context) ?>[cat] || goalTargetConfig_<?= h($context) ?>['general_fitness'];

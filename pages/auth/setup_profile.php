@@ -40,7 +40,7 @@ function setup_profile_page(): void
         }
 
         // Sanitize numeric inputs so negative values cannot be submitted
-        $numericFields = ['height_cm', 'weight_kg', 'age', 'neck_cm', 'waist_cm', 'target_weight_kg', 'target_body_fat_percent'];
+        $numericFields = ['height_cm', 'weight_kg', 'age', 'neck_cm', 'waist_cm'];
         if ($sex === 'female') {
             $numericFields[] = 'hip_cm';
         }
@@ -63,8 +63,6 @@ function setup_profile_page(): void
             'age'       => 'required|numeric|min_num:16|max_num:120',
             'neck_cm'   => 'numeric|min_num:20|max_num:60',
             'waist_cm'  => 'numeric|min_num:45|max_num:200',
-            'target_weight_kg'        => 'numeric|min_num:20|max_num:300',
-            'target_body_fat_percent' => 'numeric|min_num:1|max_num:70',
         ];
         if ($sex === 'female') {
             $rules['hip_cm'] = 'numeric|min_num:60|max_num:220';
@@ -94,24 +92,6 @@ function setup_profile_page(): void
             redirect($errorRedirectBase . '&step=2');
         }
 
-        // Validate Navy Body Fat calculation validity on the backend
-        $userHeight = (float)($_POST['height_cm'] ?? 0);
-        $userWaist = (float)($_POST['waist_cm'] ?? 0);
-        $userNeck = (float)($_POST['neck_cm'] ?? 0);
-        $userHip = (float)($_POST['hip_cm'] ?? 0);
-        if ($userHeight > 0 && $userNeck > 0 && $userWaist > 0) {
-            $bfCalc = null;
-            if ($sex !== 'female' && $userWaist > $userNeck) {
-                $bfCalc = 495 / (1.0324 - 0.19077 * log10($userWaist - $userNeck) + 0.15456 * log10($userHeight)) - 450;
-            } elseif ($sex === 'female' && $userHip > 0 && ($userWaist + $userHip) > $userNeck) {
-                $bfCalc = 495 / (1.29579 - 0.35004 * log10($userWaist + $userHip - $userNeck) + 0.22100 * log10($userHeight)) - 450;
-            }
-            if ($bfCalc !== null && ($bfCalc < 3 || $bfCalc > 65)) {
-                flash('Your measurements produce an unrealistic Body Fat estimate (' . round($bfCalc, 1) . '%). Please enter realistic sizes (typical adult waist is 65–120 cm) or leave circumference fields blank.', 'danger');
-                redirect($errorRedirectBase . '&step=2');
-            }
-        }
-
         // Validate preferred workout days based on weekly target
         $targetDays = max(2, min(5, (int)($_POST['weekly_workout_target'] ?? 3)));
         $daysInput = (string)($_POST['preferred_workout_days'] ?? '');
@@ -120,10 +100,10 @@ function setup_profile_page(): void
 
         if ($targetDays <= 4 && count($selectedDays) !== $targetDays) {
             flash("Please choose exactly {$targetDays} training days to match your weekly commitment.", 'danger');
-            redirect($errorRedirectBase . '&step=5');
+            redirect($errorRedirectBase . '&step=4');
         } elseif ($targetDays >= 5 && count($selectedDays) < 5) {
             flash("Please choose at least 5 training days for a 5+ day weekly commitment.", 'danger');
-            redirect($errorRedirectBase . '&step=5');
+            redirect($errorRedirectBase . '&step=4');
         }
 
         $_POST['preferred_workout_days'] = implode(',', $selectedDays);
@@ -184,10 +164,14 @@ function setup_profile_page(): void
             background: #ffffff;
             color: #0f172a;
         }
-        .split-login-frame.profile-mode .split-input-wrap input[type="number"] {
+        .split-login-frame.profile-mode .split-input-wrap input[type="number"],
+        .split-login-frame.profile-mode .split-input-wrap input[type="date"],
+        .split-login-frame.profile-mode .split-input-wrap select {
             border: 1px solid #111111;
         }
-        .split-login-frame.profile-mode .split-input-wrap input[type="number"]:focus {
+        .split-login-frame.profile-mode .split-input-wrap input[type="number"]:focus,
+        .split-login-frame.profile-mode .split-input-wrap input[type="date"]:focus,
+        .split-login-frame.profile-mode .split-input-wrap select:focus {
             border-color: #84cc16;
             box-shadow: 0 0 0 3px rgba(132, 204, 22, 0.18);
         }
@@ -626,6 +610,206 @@ function setup_profile_page(): void
         .shake-anim {
             animation: shake 0.4s ease;
         }
+
+        /* Compact 90%-scale desktop proportions so Setup Profile fits cleanly at 100% browser zoom */
+        @media (min-width: 901px) {
+            .split-login-viewport {
+                padding: 20px 16px;
+            }
+            .split-login-frame.profile-mode {
+                max-width: 980px;
+                border-radius: 24px;
+            }
+            .split-login-frame.profile-mode .split-login-showcase {
+                padding: 34px 32px;
+                min-height: 550px;
+            }
+            .split-login-frame.profile-mode .showcase-brand {
+                gap: 12px;
+            }
+            .split-login-frame.profile-mode .showcase-brand-icon {
+                width: 38px;
+                height: 38px;
+            }
+            .split-login-frame.profile-mode .showcase-brand-name {
+                font-size: 21px;
+            }
+            .split-login-frame.profile-mode .showcase-brand-tagline {
+                font-size: 10px;
+                margin-top: 3px;
+            }
+            .split-login-frame.profile-mode .showcase-hero-copy {
+                margin: 22px 0 18px;
+            }
+            .split-login-frame.profile-mode .showcase-title {
+                font-size: 1.9rem;
+                margin-bottom: 10px;
+            }
+            .split-login-frame.profile-mode .showcase-desc {
+                font-size: 12.5px;
+                line-height: 1.5;
+            }
+            .split-login-frame.profile-mode .showcase-features {
+                gap: 14px;
+                margin-top: 4px;
+            }
+            .split-login-frame.profile-mode .showcase-feature-item {
+                gap: 12px;
+            }
+            .split-login-frame.profile-mode .showcase-feature-icon {
+                width: 34px;
+                height: 34px;
+                border-radius: 9px;
+            }
+            .split-login-frame.profile-mode .showcase-feature-icon svg {
+                width: 17px;
+                height: 17px;
+            }
+            .split-login-frame.profile-mode .showcase-feature-body h4 {
+                font-size: 13px;
+                margin-bottom: 2px;
+            }
+            .split-login-frame.profile-mode .showcase-feature-body p {
+                font-size: 11.5px;
+            }
+            .split-login-frame.profile-mode .split-login-card-pane {
+                padding: 24px 24px;
+            }
+            .split-login-frame.profile-mode .split-login-card.onboarding-card {
+                padding: 24px 26px;
+                border-radius: 20px;
+            }
+            .split-login-frame.profile-mode .split-card-header {
+                margin-bottom: 12px;
+            }
+            .split-login-frame.profile-mode .split-card-title {
+                font-size: 1.55rem;
+                margin-bottom: 3px;
+            }
+            .split-login-frame.profile-mode .split-card-subtitle {
+                font-size: 12px;
+            }
+            .split-login-frame.profile-mode .stepper-header-bar {
+                margin-bottom: 14px;
+                padding-bottom: 10px;
+            }
+            .split-login-frame.profile-mode .step-pill-indicator {
+                font-size: 11px;
+            }
+            .split-login-frame.profile-mode .split-card-form {
+                gap: 10px;
+            }
+            .split-login-frame.profile-mode .split-form-row-2col {
+                gap: 10px;
+                margin-bottom: 8px;
+            }
+            .split-login-frame.profile-mode .split-form-group {
+                gap: 4px;
+            }
+            .split-login-frame.profile-mode .split-form-group label {
+                font-size: 11.5px;
+            }
+            .split-login-frame.profile-mode .split-input-wrap input,
+            .split-login-frame.profile-mode .split-input-wrap select {
+                padding: 9px 12px 9px 36px;
+                font-size: 13px;
+                border-radius: 9px;
+            }
+            .split-login-frame.profile-mode .split-input-icon {
+                left: 11px;
+                width: 15px;
+                height: 15px;
+            }
+            .split-login-frame.profile-mode .sex-select-grid {
+                gap: 10px;
+                margin-bottom: 14px;
+            }
+            .split-login-frame.profile-mode .sex-card {
+                padding: 11px 13px;
+                gap: 10px;
+                border-radius: 10px;
+            }
+            .split-login-frame.profile-mode .sex-card-icon {
+                width: 32px;
+                height: 32px;
+                font-size: 15px;
+            }
+            .split-login-frame.profile-mode .exp-select-grid {
+                gap: 8px;
+                margin-bottom: 14px;
+            }
+            .split-login-frame.profile-mode .exp-card {
+                padding: 12px 6px;
+                min-height: 58px;
+                border-radius: 11px;
+            }
+            .split-login-frame.profile-mode .exp-card-title {
+                font-size: 12.5px;
+            }
+            .split-login-frame.profile-mode .exp-card-sub {
+                font-size: 10px;
+            }
+            .split-login-frame.profile-mode .live-preview-box {
+                padding: 11px 14px;
+                margin-top: 12px;
+                border-radius: 10px;
+            }
+            .split-login-frame.profile-mode .live-preview-val {
+                font-size: 16px;
+            }
+            .split-login-frame.profile-mode .live-preview-lbl {
+                font-size: 10px;
+            }
+            .split-login-frame.profile-mode .setup-schedule-preferences {
+                padding: 12px 14px;
+                margin-bottom: 12px;
+                gap: 11px;
+                border-radius: 10px;
+            }
+            .split-login-frame.profile-mode .setup-pref-group {
+                gap: 6px;
+            }
+            .split-login-frame.profile-mode .setup-pref-label {
+                font-size: 11.5px;
+            }
+            .split-login-frame.profile-mode .setup-chip-options {
+                gap: 6px;
+            }
+            .split-login-frame.profile-mode .setup-chip-btn {
+                padding: 6px 10px;
+                font-size: 11.5px;
+            }
+            .split-login-frame.profile-mode .pref-days-grid {
+                gap: 6px;
+                margin-bottom: 14px;
+            }
+            .split-login-frame.profile-mode .pref-day-card {
+                padding: 9px 4px;
+                min-height: 70px;
+                border-radius: 10px;
+            }
+            .split-login-frame.profile-mode .pref-day-abbr {
+                font-size: 12.5px;
+            }
+            .split-login-frame.profile-mode .pref-day-full {
+                font-size: 9.5px;
+            }
+            .split-login-frame.profile-mode .pref-day-pill {
+                margin-top: 6px;
+                font-size: 9px;
+                padding: 2px 5px;
+            }
+            .split-login-frame.profile-mode .split-submit-btn {
+                padding: 11px 14px;
+                font-size: 13.5px;
+                border-radius: 9px;
+            }
+            .split-login-frame.profile-mode .split-card-footer {
+                margin-top: 14px;
+                gap: 6px;
+                font-size: 12px;
+            }
+        }
     </style>
 
     <div class="split-login-viewport">
@@ -689,7 +873,7 @@ function setup_profile_page(): void
                             <span class="highlight">Biometric Precision.</span>
                         </h1>
                         <p class="showcase-desc">
-                            FitTrack turns your physical measurements into personalized workout splits, Navy Body Fat analysis, and adaptive nutrition targets.
+                            FitTrack turns your physical measurements into personalized workout splits, biometric progress baselines, and adaptive nutrition targets.
                         </p>
                     </div>
 
@@ -704,8 +888,8 @@ function setup_profile_page(): void
                                 </svg>
                             </div>
                             <div class="showcase-feature-body">
-                                <h4>US Navy Body Fat Formula</h4>
-                                <p>Scientific circumference ratios provide accurate lean mass estimates.</p>
+                                <h4>Biometric Progress Baseline</h4>
+                                <p>Track weight, BMI, and tape measurements over time to visualize real progress.</p>
                             </div>
                         </div>
 
@@ -746,13 +930,12 @@ function setup_profile_page(): void
                     </div>
 
                     <?php
-                    $initStep = max(1, min(5, (int)($_GET['step'] ?? 1)));
+                    $initStep = max(1, min(4, (int)($_GET['step'] ?? 1)));
                     $stepTitles = [
-                        1 => 'Step 1 of 5: Core Stats',
-                        2 => 'Step 2 of 5: Measurements',
-                        3 => 'Step 3 of 5: Lifestyle & Diet',
-                        4 => 'Step 4 of 5: Routine & Schedule',
-                        5 => 'Step 5 of 5: Training Days'
+                        1 => 'Step 1 of 4: Core Stats',
+                        2 => 'Step 2 of 4: Lifestyle & Diet',
+                        3 => 'Step 3 of 4: Routine & Schedule',
+                        4 => 'Step 4 of 4: Training Days'
                     ];
                     ?>
                     <!-- Stepper Header -->
@@ -774,6 +957,7 @@ function setup_profile_page(): void
                     $curExp = resolve_member_experience_level($profile ?? []);
                     $curActivity = $profile['activity_level'] ?? 'lightly_active';
                     $curDiet = $profile['dietary_restrictions'] ?? 'none';
+                    $curWorkoutLocation = resolve_member_workout_location($profile ?? []);
 
                     // Dynamic baseline recommendation from Experience Level + Daily Activity Level
                     $isHighAct = in_array($curActivity, ['very_active', 'extra_active'], true);
@@ -828,7 +1012,6 @@ function setup_profile_page(): void
                                     <div class="sex-card-icon">♂</div>
                                     <div>
                                         <div style="font-weight: 700; font-size: 14px; color: #0f172a;">Male</div>
-                                        <div style="font-size: 12px; color: #64748b;">Standard formula</div>
                                     </div>
                                 </label>
                                 <label class="sex-card <?= $curSex === 'female' ? 'selected' : '' ?>" id="sex-female-btn">
@@ -836,7 +1019,6 @@ function setup_profile_page(): void
                                     <div class="sex-card-icon">♀</div>
                                     <div>
                                         <div style="font-weight: 700; font-size: 14px; color: #0f172a;">Female</div>
-                                        <div style="font-size: 12px; color: #64748b;">Includes hip metric</div>
                                     </div>
                                 </label>
                             </div>
@@ -883,95 +1065,6 @@ function setup_profile_page(): void
 
                             <div class="step-nav-actions">
                                 <button type="button" class="split-submit-btn btn-step-next" onclick="goToProfileStep(2)">
-                                    <span>Continue to Measurements</span>
-                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
-                                        <line x1="5" y1="12" x2="19" y2="12"></line>
-                                        <polyline points="12 5 19 12 12 19"></polyline>
-                                    </svg>
-                                </button>
-                            </div>
-                        </div>
-
-                        <!-- STEP 2: Body Circumference -->
-                        <div class="profile-step-pane <?= $initStep === 2 ? 'active' : '' ?>" id="pane-step-2">
-                            <div style="background: rgba(132, 204, 22, 0.08); border: 1px solid rgba(132, 204, 22, 0.25); border-radius: 10px; padding: 12px 14px; margin-bottom: 18px; display: flex; align-items: center; gap: 10px; font-size: 13px; color: #334155;">
-                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#65a30d" stroke-width="2" style="flex-shrink:0;">
-                                    <circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>
-                                </svg>
-                                <span>Use a flexible tape measure snug against skin. Don't have a tape measure right now? You can skip this step and enter them later or with a gym coach.</span>
-                            </div>
-
-                            <div class="split-form-row-2col">
-                                <div class="split-form-group">
-                                    <label>Neck (Narrowest point) <span style="font-weight: 500; font-size: 11px; color: #94a3b8; margin-left: 4px;">(Optional)</span></label>
-                                    <div class="split-input-wrap auth-input-group input-with-unit">
-                                        <svg class="split-input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                                            <circle cx="12" cy="12" r="8"/>
-                                        </svg>
-                                        <input id="field-neck" name="neck_cm" type="number" inputmode="decimal" step="0.1" min="20" max="60" placeholder="e.g. 38" value="<?= h((string)$curNeck) ?>">
-                                        <span class="metric-unit-tag">cm</span>
-                                    </div>
-                                    <span style="font-size: 11px; color: #64748b; display: block; margin-top: 5px; line-height: 1.35;">
-                                        Typical: 28–50 cm. Measure below Adam's apple (must be smaller than waist).
-                                    </span>
-                                </div>
-
-                                <div class="split-form-group">
-                                    <label>Waist (At navel level) <span style="font-weight: 500; font-size: 11px; color: #94a3b8; margin-left: 4px;">(Optional)</span></label>
-                                    <div class="split-input-wrap auth-input-group input-with-unit">
-                                        <svg class="split-input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                                            <circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/>
-                                        </svg>
-                                        <input id="field-waist" name="waist_cm" type="number" inputmode="decimal" step="0.1" min="45" max="200" placeholder="e.g. 82" value="<?= h((string)$curWaist) ?>">
-                                        <span class="metric-unit-tag">cm</span>
-                                    </div>
-                                    <span style="font-size: 11px; color: #64748b; display: block; margin-top: 5px; line-height: 1.35;">
-                                        Typical: 65–120 cm. Measure horizontally at navel level.
-                                    </span>
-                                </div>
-                            </div>
-
-                            <div class="split-form-group" id="hip-group" style="display: <?= $curSex === 'female' ? 'block' : 'none' ?>;">
-                                <label style="color: var(--lime);">Hip (Widest glute point) <span style="font-weight: 500; font-size: 11px; color: #94a3b8; margin-left: 4px;">(Optional)</span></label>
-                                <div class="split-input-wrap auth-input-group input-with-unit">
-                                    <svg class="split-input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                                        <ellipse cx="12" cy="12" rx="10" ry="6"/>
-                                    </svg>
-                                    <input id="field-hip" name="hip_cm" type="number" inputmode="decimal" step="0.1" min="60" max="220" placeholder="e.g. 96" value="<?= h((string)$curHip) ?>">
-                                    <span class="metric-unit-tag">cm</span>
-                                </div>
-                            </div>
-
-                            <!-- Live Metric Preview -->
-                            <div class="live-preview-box">
-                                <div>
-                                    <div class="live-preview-val" id="preview-bmi">—</div>
-                                    <div class="live-preview-lbl">Est. BMI</div>
-                                </div>
-                                <div style="width: 1px; height: 30px; background: #e2e8f0;"></div>
-                                <div>
-                                    <div class="live-preview-val" id="preview-bf">—</div>
-                                    <div class="live-preview-lbl">Navy Body Fat %</div>
-                                </div>
-                                <div style="width: 1px; height: 30px; background: #e2e8f0;"></div>
-                                <div>
-                                    <div class="live-preview-val" id="preview-bmr">—</div>
-                                    <div class="live-preview-lbl">Basal Burn (BMR)</div>
-                                </div>
-                            </div>
-
-                            <!-- Real-time Measurement Conflict Warning -->
-                            <div id="measurements-warning" style="display: none; margin-top: 12px; padding: 10px 14px; border-radius: 10px; background: rgba(239, 68, 68, 0.08); border: 1px solid rgba(239, 68, 68, 0.25); color: #dc2626; font-size: 12px; line-height: 1.45; align-items: flex-start; gap: 8px;">
-                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="flex-shrink:0; margin-top: 1px;"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
-                                <span id="measurements-warning-text"></span>
-                            </div>
-
-                            <div class="step-nav-actions">
-                                <button type="button" class="btn-step-prev" onclick="goToProfileStep(1)">
-                                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
-                                    Back
-                                </button>
-                                <button type="button" class="split-submit-btn btn-step-next" onclick="goToProfileStep(3)">
                                     <span>Continue to Lifestyle</span>
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
                                         <line x1="5" y1="12" x2="19" y2="12"></line>
@@ -979,17 +1072,10 @@ function setup_profile_page(): void
                                     </svg>
                                 </button>
                             </div>
-
-                            <div style="text-align: center; margin-top: 14px;">
-                                <button type="button" class="btn-skip-measurements" onclick="skipMeasurements()" style="background: none; border: none; color: #64748b; font-size: 13px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; padding: 6px 14px; border-radius: 8px; transition: color 0.15s, background-color 0.15s;" onmouseover="this.style.color='#0f172a'; this.style.backgroundColor='#f1f5f9';" onmouseout="this.style.color='#64748b'; this.style.backgroundColor='transparent';">
-                                    <span>I don't know my sizes &mdash; Skip for now</span>
-                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="9 18 15 12 9 6"/></svg>
-                                </button>
-                            </div>
                         </div>
 
-                        <!-- STEP 3: Lifestyle & Diet -->
-                        <div class="profile-step-pane <?= $initStep === 3 ? 'active' : '' ?>" id="pane-step-3">
+                        <!-- STEP 2: Lifestyle & Diet -->
+                        <div class="profile-step-pane <?= $initStep === 2 ? 'active' : '' ?>" id="pane-step-2">
                             <label style="font-size: 13px; font-weight: 700; color: #0f172a; margin-bottom: 8px; display: block;">Experience Level</label>
                             <div class="exp-select-grid">
                                 <label class="exp-card <?= $curExp === 1 ? 'selected' : '' ?>" id="exp-1">
@@ -1051,11 +1137,11 @@ function setup_profile_page(): void
                             </div>
 
                             <div class="step-nav-actions">
-                                <button type="button" class="btn-step-prev" onclick="goToProfileStep(2)">
+                                <button type="button" class="btn-step-prev" onclick="goToProfileStep(1)">
                                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
                                     Back
                                 </button>
-                                <button type="button" class="split-submit-btn btn-step-next" onclick="goToProfileStep(4)">
+                                <button type="button" class="split-submit-btn btn-step-next" onclick="goToProfileStep(3)">
                                     <span>Continue to Routine</span>
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
                                         <line x1="5" y1="12" x2="19" y2="12"></line>
@@ -1065,17 +1151,29 @@ function setup_profile_page(): void
                             </div>
                         </div>
 
-                        <!-- STEP 4: Routine & Schedule -->
-                        <div class="profile-step-pane <?= $initStep === 4 ? 'active' : '' ?>" id="pane-step-4">
-                            <div style="background: rgba(132, 204, 22, 0.08); border: 1px solid rgba(132, 204, 22, 0.25); border-radius: 10px; padding: 12px 14px; margin-bottom: 18px; display: flex; align-items: center; gap: 10px; font-size: 13px; color: #334155;">
-                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#65a30d" stroke-width="2" style="flex-shrink:0;">
+                        <!-- STEP 3: Routine & Schedule -->
+                        <div class="profile-step-pane <?= $initStep === 3 ? 'active' : '' ?>" id="pane-step-3">
+                            <div style="background: rgba(132, 204, 22, 0.08); border: 1px solid rgba(132, 204, 22, 0.25); border-radius: 9px; padding: 8px 12px; margin-bottom: 10px; display: flex; align-items: center; gap: 8px; font-size: 12px; color: #334155; line-height: 1.35;">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#65a30d" stroke-width="2" style="flex-shrink:0;">
                                     <circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>
                                 </svg>
-                                <span>Set your realistic training availability to calibrate your customized workout routine.</span>
+                                <span>Set your training location and realistic weekly availability.</span>
                             </div>
 
-                            <!-- Routine Schedule Preferences: Days / Week & Session Duration -->
+                            <!-- Routine Schedule Preferences: Location, Days / Week & Session Duration -->
                             <div class="setup-schedule-preferences">
+                                <div class="setup-pref-group">
+                                    <label class="setup-pref-label">
+                                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+                                        Where will you train?
+                                    </label>
+                                    <div class="setup-chip-options" id="prof-location-chip-options" style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px;">
+                                        <input type="hidden" name="workout_location" id="input_workout_location" value="<?= h($curWorkoutLocation) ?>">
+                                        <button type="button" class="setup-chip-btn <?= $curWorkoutLocation === 'home' ? 'active' : '' ?>" data-value="home" style="justify-content: center;">Home Workout</button>
+                                        <button type="button" class="setup-chip-btn <?= $curWorkoutLocation === 'gym' ? 'active' : '' ?>" data-value="gym" style="justify-content: center;">With Gym</button>
+                                    </div>
+                                </div>
+
                                 <div class="setup-pref-group">
                                     <label class="setup-pref-label">
                                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
@@ -1097,19 +1195,19 @@ function setup_profile_page(): void
                                     </label>
                                     <div class="setup-chip-options" id="prof-duration-chip-options">
                                         <input type="hidden" name="preferred_duration_mins" id="input_preferred_duration_mins" value="<?= $curDuration ?>">
-                                        <button type="button" class="setup-chip-btn <?= $curDuration <= 30 ? 'active' : '' ?>" data-value="30" data-base-label="30 mins (Quick)">30 mins (Quick)<?= $recDuration <= 30 ? ' (Recommended)' : '' ?></button>
-                                        <button type="button" class="setup-chip-btn <?= ($curDuration > 30 && $curDuration <= 60) ? 'active' : '' ?>" data-value="45" data-base-label="45–60 mins (Standard)">45–60 mins (Standard)<?= ($recDuration > 30 && $recDuration <= 60) ? ' (Recommended)' : '' ?></button>
-                                        <button type="button" class="setup-chip-btn <?= $curDuration > 60 ? 'active' : '' ?>" data-value="75" data-base-label="75+ mins (Extended)">75+ mins (Extended)<?= $recDuration > 60 ? ' (Recommended)' : '' ?></button>
+                                        <button type="button" class="setup-chip-btn <?= $curDuration <= 30 ? 'active' : '' ?>" data-value="30" data-base-label="30 mins">30 mins<?= $recDuration <= 30 ? ' (Recommended)' : '' ?></button>
+                                        <button type="button" class="setup-chip-btn <?= ($curDuration > 30 && $curDuration <= 60) ? 'active' : '' ?>" data-value="45" data-base-label="45–60 mins">45–60 mins<?= ($recDuration > 30 && $recDuration <= 60) ? ' (Recommended)' : '' ?></button>
+                                        <button type="button" class="setup-chip-btn <?= $curDuration > 60 ? 'active' : '' ?>" data-value="75" data-base-label="75+ mins">75+ mins<?= $recDuration > 60 ? ' (Recommended)' : '' ?></button>
                                     </div>
                                 </div>
                             </div>
 
                             <div class="step-nav-actions">
-                                <button type="button" class="btn-step-prev" onclick="goToProfileStep(3)">
+                                <button type="button" class="btn-step-prev" onclick="goToProfileStep(2)">
                                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
                                     Back
                                 </button>
-                                <button type="button" class="split-submit-btn btn-step-next" onclick="goToProfileStep(5)">
+                                <button type="button" class="split-submit-btn btn-step-next" onclick="goToProfileStep(4)">
                                     <span>Continue to Days</span>
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
                                         <line x1="5" y1="12" x2="19" y2="12"></line>
@@ -1119,8 +1217,8 @@ function setup_profile_page(): void
                             </div>
                         </div>
 
-                        <!-- STEP 5: Training Days -->
-                        <div class="profile-step-pane <?= $initStep === 5 ? 'active' : '' ?>" id="pane-step-5">
+                        <!-- STEP 4: Training Days -->
+                        <div class="profile-step-pane <?= $initStep === 4 ? 'active' : '' ?>" id="pane-step-4">
                             <div style="background: rgba(132, 204, 22, 0.08); border: 1px solid rgba(132, 204, 22, 0.25); border-radius: 10px; padding: 12px 14px; margin-bottom: 18px; display: flex; align-items: flex-start; gap: 10px; font-size: 13px; color: #334155;">
                                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#65a30d" stroke-width="2" style="flex-shrink:0; margin-top:2px;">
                                     <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>
@@ -1176,7 +1274,7 @@ function setup_profile_page(): void
                             </div>
 
                             <div class="step-nav-actions">
-                                <button type="button" class="btn-step-prev" onclick="goToProfileStep(4)">
+                                <button type="button" class="btn-step-prev" onclick="goToProfileStep(3)">
                                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
                                     Back
                                 </button>
@@ -1326,7 +1424,7 @@ function setup_profile_page(): void
     }
 
     function handleProfileSubmit(event) {
-        if (currentProfileStep < 5) {
+        if (currentProfileStep < 4) {
             if (event) event.preventDefault();
             goToProfileStep(currentProfileStep + 1);
             return false;
@@ -1338,7 +1436,7 @@ function setup_profile_page(): void
 
         if (!isFivePlus && selected.length !== target) {
             event.preventDefault();
-            goToProfileStep(5);
+            goToProfileStep(4);
             const counterPill = document.getElementById('days-counter-pill');
             if (counterPill) {
                 counterPill.classList.add('shake-anim');
@@ -1353,7 +1451,7 @@ function setup_profile_page(): void
 
         if (isFivePlus && selected.length < 5) {
             event.preventDefault();
-            goToProfileStep(5);
+            goToProfileStep(4);
             const counterPill = document.getElementById('days-counter-pill');
             if (counterPill) {
                 counterPill.classList.add('shake-anim');
@@ -1456,77 +1554,6 @@ function setup_profile_page(): void
                 if (!weight?.value || parseFloat(weight.value) < 20 || parseFloat(weight.value) > 300) {
                     return showStepError(weight, 'Please enter a valid weight between 20 and 300 kg.');
                 }
-            } else if (currentProfileStep === 2 && !bypassValidation) {
-                const neck = document.getElementById('field-neck');
-                const waist = document.getElementById('field-waist');
-                const hip = document.getElementById('field-hip');
-                const isFemale = document.querySelector('input[name="biological_sex"]:checked')?.value === 'female';
-
-                [neck, waist, hip].forEach(el => el?.closest('.split-input-wrap')?.classList.remove('has-error'));
-
-                const hasNeck = !!(neck && neck.value.trim() !== '');
-                const hasWaist = !!(waist && waist.value.trim() !== '');
-                const hasHip = !!(isFemale && hip && hip.value.trim() !== '');
-                const hasAnyMeasurement = hasNeck || hasWaist || hasHip;
-
-                if (hasAnyMeasurement) {
-                    if (!hasNeck) {
-                        return showStepError(neck, 'Please enter your neck circumference as well to calculate Body Fat %, or click "Skip for now" below.');
-                    }
-                    if (!hasWaist) {
-                        return showStepError(waist, 'Please enter your waist circumference as well to calculate Body Fat %, or click "Skip for now" below.');
-                    }
-                    if (isFemale && !hasHip) {
-                        return showStepError(hip, 'For female Body Fat % calculation, please also enter your hip circumference (or click "Skip for now" below).');
-                    }
-                }
-
-                // Validate only if value is provided; allow skipping if left empty
-                if (neck && neck.value && (parseFloat(neck.value) < 20 || parseFloat(neck.value) > 60)) {
-                    return showStepError(neck, 'Neck circumference must be between 20 and 60 cm (typical adult range is 28–50 cm). Did you measure your chest or shoulders by mistake?', true);
-                }
-                if (waist && waist.value && (parseFloat(waist.value) < 45 || parseFloat(waist.value) > 200)) {
-                    return showStepError(waist, 'Waist circumference must be between 45 and 200 cm (a realistic adult waist is typically 60–100 cm).', true);
-                }
-                if (isFemale && hip && hip.value && (parseFloat(hip.value) < 60 || parseFloat(hip.value) > 220)) {
-                    return showStepError(hip, 'Hip circumference must be between 60 and 220 cm (measured around the widest part of your hips/buttocks).', true);
-                }
-                if (isFemale && hip && hip.value && waist && waist.value && parseFloat(hip.value) <= parseFloat(waist.value)) {
-                    return showStepError(hip, 'For female measurements, hip circumference (measured around the widest part of your hips/buttocks) must be greater than your waist circumference.', true);
-                }
-                if (!isFemale && waist && waist.value && neck && neck.value && parseFloat(waist.value) <= parseFloat(neck.value)) {
-                    return showStepError(waist, 'Waist circumference must be greater than neck circumference.', true);
-                }
-                if (isFemale && waist && waist.value && hip && hip.value && neck && neck.value && (parseFloat(waist.value) + parseFloat(hip.value)) <= parseFloat(neck.value)) {
-                    return showStepError(waist, 'Combined waist and hip circumference must be greater than neck circumference.', true);
-                }
-
-                // Check Navy Body Fat calculation validity to block unrealistic inputs
-                if (hasNeck && hasWaist && (!isFemale || hasHip)) {
-                    const hVal = parseFloat(document.getElementById('field-height')?.value || '0');
-                    const wVal = parseFloat(waist.value);
-                    const nVal = parseFloat(neck.value);
-                    const hpVal = isFemale ? parseFloat(hip.value) : 0;
-
-                    let stepBf = 0;
-                    if (!isFemale && wVal > nVal && hVal > 0) {
-                        stepBf = 495 / (1.0324 - 0.19077 * Math.log10(wVal - nVal) + 0.15456 * Math.log10(hVal)) - 450;
-                    } else if (isFemale && (wVal + hpVal) > nVal && hVal > 0) {
-                        stepBf = 495 / (1.29579 - 0.35004 * Math.log10(wVal + hpVal - nVal) + 0.22100 * Math.log10(hVal)) - 450;
-                    }
-
-                    if (isNaN(stepBf) || stepBf < 3 || stepBf > 65) {
-                        let bfErr = '';
-                        if (stepBf < 3) {
-                            bfErr = 'Your measurements produce an impossible Body Fat estimate (' + stepBf.toFixed(1) + '%). A waist of ' + wVal + ' cm is too small relative to neck (' + nVal + ' cm). Typical adult waist is 65–120 cm. Please enter realistic measurements, or click "I don\'t know my sizes (Skip)" below.';
-                        } else if (stepBf > 65) {
-                            bfErr = 'Your measurements produce an unusually high Body Fat estimate (' + stepBf.toFixed(1) + '%). Please verify your numbers, or click "I don\'t know my sizes (Skip)" below.';
-                        } else {
-                            bfErr = 'Your circumference measurements are out of range for the Navy formula. Please enter realistic measurements, or click "I don\'t know my sizes (Skip)" below.';
-                        }
-                        return showStepError(waist, bfErr, true);
-                    }
-                }
             }
         }
 
@@ -1536,7 +1563,7 @@ function setup_profile_page(): void
 
         // Update dots and pill
         currentProfileStep = targetStep;
-        for (let i = 1; i <= 5; i++) {
+        for (let i = 1; i <= 4; i++) {
             const dot = document.getElementById(`sdot-${i}`);
             if (dot) {
                 dot.className = 'step-dot' + (i === targetStep ? ' active' : (i < targetStep ? ' done' : ''));
@@ -1546,16 +1573,15 @@ function setup_profile_page(): void
         const badge = document.getElementById('step-badge-text');
         if (badge) {
             const titles = {
-                1: 'Step 1 of 5: Core Stats',
-                2: 'Step 2 of 5: Measurements',
-                3: 'Step 3 of 5: Lifestyle & Diet',
-                4: 'Step 4 of 5: Routine & Schedule',
-                5: 'Step 5 of 5: Training Days'
+                1: 'Step 1 of 4: Core Stats',
+                2: 'Step 2 of 4: Lifestyle & Diet',
+                3: 'Step 3 of 4: Routine & Schedule',
+                4: 'Step 4 of 4: Training Days'
             };
             badge.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg> ${titles[targetStep] || ''}`;
         }
 
-        if (targetStep === 5) {
+        if (targetStep === 4) {
             syncDaysToTarget();
         }
 
@@ -1592,10 +1618,7 @@ function setup_profile_page(): void
             }
         }
 
-        // Navy Body Fat Formula estimation & Measurement conflict check
-        let bfCalculated = false;
-        let bfOutOfRange = false;
-        let calculatedBfVal = null;
+        // Measurement conflict check
         const warnBox = document.getElementById('measurements-warning');
         const warnText = document.getElementById('measurements-warning-text');
         let warningMsg = '';
@@ -1612,48 +1635,12 @@ function setup_profile_page(): void
             warningMsg = 'Neck measurement (' + neck + ' cm) looks unusually high. Typical adult neck circumference is 28–50 cm.';
         }
 
-        if (height > 0 && waist > 0 && neck > 0) {
-            try {
-                let bf = 0;
-                if (!isFemale && waist > neck) {
-                    bf = 495 / (1.0324 - 0.19077 * Math.log10(waist - neck) + 0.15456 * Math.log10(height)) - 450;
-                } else if (isFemale && hip > 0 && (waist + hip) > neck) {
-                    bf = 495 / (1.29579 - 0.35004 * Math.log10(waist + hip - neck) + 0.22100 * Math.log10(height)) - 450;
-                }
-                calculatedBfVal = bf;
-                if (!isNaN(bf) && bf >= 3 && bf <= 65) {
-                    if (bfEl) bfEl.textContent = bf.toFixed(1) + '%';
-                    bfCalculated = true;
-                } else if (!isNaN(bf) && (waist > neck || (isFemale && (waist + hip) > neck))) {
-                    bfOutOfRange = true;
-                }
-            } catch (e) {}
-        }
-
-        if (!warningMsg && bfOutOfRange && calculatedBfVal !== null) {
-            if (calculatedBfVal < 3) {
-                warningMsg = 'Waist circumference (' + waist + ' cm) is unusually small compared to neck (' + neck + ' cm). The U.S. Navy formula yields an impossible body fat (' + calculatedBfVal.toFixed(1) + '%). Typical adult waist is 65–120 cm. Please enter realistic measurements, or click "Skip for now" below.';
-            } else if (calculatedBfVal > 65) {
-                warningMsg = 'Calculated body fat (' + calculatedBfVal.toFixed(1) + '%) is unusually high. Please verify your circumference measurements, or click "Skip for now" below.';
-            }
-        }
-
         if (warnBox && warnText) {
             if (warningMsg) {
                 warnText.textContent = warningMsg;
                 warnBox.style.display = 'flex';
             } else {
                 warnBox.style.display = 'none';
-            }
-        }
-
-        if (!bfCalculated && bfEl) {
-            if (neck > 0 && waist > 0 && (!isFemale && neck >= waist)) {
-                bfEl.innerHTML = '<span style="font-size: 11px; color: #ef4444; font-weight: 700; line-height: 1.2; display: inline-block;">Waist &gt; Neck required</span>';
-            } else if (bfOutOfRange) {
-                bfEl.innerHTML = '<span style="font-size: 11px; color: #ef4444; font-weight: 700; line-height: 1.2; display: inline-block;">Ratio too low (&lt;3%)</span>';
-            } else {
-                bfEl.textContent = '—';
             }
         }
     }
@@ -1790,6 +1777,7 @@ function setup_profile_page(): void
                 });
             });
         }
+        initProfChips('prof-location-chip-options', 'input_workout_location');
         initProfChips('prof-days-chip-options', 'input_weekly_workout_target');
         initProfChips('prof-duration-chip-options', 'input_preferred_duration_mins');
 
@@ -1857,11 +1845,11 @@ function setup_profile_page(): void
             actSelectEl.addEventListener('change', updateScheduleRecommendations);
         }
 
-        // Prevent Enter key on steps 1–4 from prematurely submitting the form
+        // Prevent Enter key on steps 1–3 from prematurely submitting the form
         const profForm = document.getElementById('profile-form');
         if (profForm) {
             profForm.addEventListener('keydown', function(e) {
-                if (e.key === 'Enter' && currentProfileStep < 5) {
+                if (e.key === 'Enter' && currentProfileStep < 4) {
                     e.preventDefault();
                     goToProfileStep(currentProfileStep + 1);
                 }

@@ -283,6 +283,11 @@ let selectedDate = FT_WORKOUT_CONFIG.initialSelectedDate || '';
                                                 `;
 
                                             })()}
+                                            ${(ex.notes && ex.notes.includes('No dumbbells at home?')) ? `
+                                                <div style="margin-top: 5px; font-size: 11.5px; color: var(--lime-dark, #4d7c0f); font-weight: 600;">
+                                                    💡 Home tip: No dumbbells? Use filled water bottles, canned goods, or a loaded backpack.
+                                                </div>
+                                            ` : ''}
                                         </div>
                                     </div>
                                     <div>

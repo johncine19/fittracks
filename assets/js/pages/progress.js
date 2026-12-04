@@ -1372,180 +1372,6 @@ const rawChartData = FT_CONFIG.rawChartData || [];
         });
     }
 
-    // Modal: U.S. Navy Method Body Fat Calculator
-    function calculateBodyFat(e) {
-        if (e) e.preventDefault();
-        
-        const currentForm = document.getElementById('progressForm');
-        let savedState = null;
-        if (currentForm) {
-            savedState = {
-                log_date: currentForm.log_date.value,
-                weight_kg: currentForm.weight_kg.value,
-                body_fat_percent: currentForm.body_fat_percent.value,
-                neck_cm: currentForm.neck_cm ? currentForm.neck_cm.value : '',
-                waist_cm: currentForm.waist_cm.value,
-                chest_cm: currentForm.chest_cm.value,
-                arm_cm: currentForm.arm_cm.value,
-                hips_cm: currentForm.hips_cm ? currentForm.hips_cm.value : '',
-                notes: currentForm.notes.value
-            };
-        }
-        
-        const savedBfSettings = JSON.parse(localStorage.getItem('fittracks_bf_settings') || '{}');
-        const defaultGender = (FT_DEFAULTS.gender || savedBfSettings.gender || 'male').toLowerCase() === 'female' ? 'female' : 'male';
-        const genderLabel = defaultGender === 'female' ? 'Female' : 'Male';
-        const defaultHeight = savedBfSettings.height || (FT_DEFAULTS.height || '');
-        const defaultNeck = (savedState && savedState.neck_cm) ? savedState.neck_cm : (FT_DEFAULTS.neck || savedBfSettings.neck || '');
-        const defaultWaist = (savedState && savedState.waist_cm) ? savedState.waist_cm : (FT_DEFAULTS.waist || '');
-        const defaultHip = (savedState && savedState.hips_cm) ? savedState.hips_cm : (FT_DEFAULTS.hips || savedBfSettings.hip || '');
-        
-        Swal.fire({
-            title: 'Estimate Body Fat %',
-            html: `
-                <div style="text-align: left; font-size: 13.5px; color: var(--muted); margin-bottom: 15px;">
-                    This estimate uses the standard <strong>U.S. Navy Circumference Formula</strong>.
-                </div>
-                <form id="bfCalcForm" style="text-align: left; display: flex; flex-direction: column; gap: 12px;">
-                    <div style="display:flex;gap:12px;">
-                        <label style="display:block; flex:1; color: var(--muted); font-size: 13px;">Biological Sex
-                            <input type="hidden" name="gender" value="${defaultGender}">
-                            <input type="text" class="form-control" value="${genderLabel}" readonly disabled style="width: 100%; box-sizing: border-box; opacity: 0.75; cursor: not-allowed;" title="Change this in your Physical Profile">
-                            <span style="display:block; font-size:11px; color:var(--muted); margin-top:3px;">Set in Physical Profile</span>
-                        </label>
-                        <label style="display:block; flex:1; color: var(--muted); font-size: 13px;">Height (cm) *
-                            <input name="height" type="number" step="0.1" class="form-control" placeholder="e.g. 175" value="${defaultHeight}" required style="width: 100%; box-sizing: border-box;">
-                        </label>
-                    </div>
-                    
-                    <div style="display:flex;gap:12px;">
-                        <label style="display:block; flex:1; color: var(--muted); font-size: 13px;">Neck (cm) *
-                            <input name="neck" type="number" step="0.1" class="form-control" placeholder="e.g. 38" value="${defaultNeck}" required style="width: 100%; box-sizing: border-box;">
-                        </label>
-                        <label style="display:block; flex:1; color: var(--muted); font-size: 13px;">Waist (cm) *
-                            <input name="waist" type="number" step="0.1" class="form-control" placeholder="e.g. 82" value="${defaultWaist}" required style="width: 100%; box-sizing: border-box;">
-                        </label>
-                    </div>
-                    
-                    <div id="hipContainer" style="display:${defaultGender === 'female' ? 'flex' : 'none'}; gap:12px;">
-                        <label style="display:block; flex:1; color: var(--muted); font-size: 13px;">Hips (cm) *
-                            <input name="hip" type="number" step="0.1" class="form-control" placeholder="Widest part (for females)" value="${defaultHip}" style="width: 100%; box-sizing: border-box;">
-                        </label>
-                    </div>
-                </form>
-            `,
-            showCancelButton: true,
-            confirmButtonText: 'Calculate',
-            confirmButtonColor: 'var(--lime-dark)',
-            cancelButtonColor: 'var(--line)',
-            background: 'var(--bg)',
-            color: 'var(--ink)',
-            preConfirm: () => {
-                const form = document.getElementById('bfCalcForm');
-                const gender = form.gender.value;
-                const height = parseFloat(form.height.value);
-                const neck = parseFloat(form.neck.value);
-                const waist = parseFloat(form.waist.value);
-                const hip = parseFloat(form.hip.value);
-                
-                if (!height || !neck || !waist || (gender === 'female' && !hip)) {
-                    Swal.showValidationMessage('Please fill all required measurements');
-                    return false;
-                }
-                
-                // Pre-calculation input range validation
-                if (height < 100 || height > 250) {
-                    Swal.showValidationMessage('Height must be between 100 and 250 cm.');
-                    return false;
-                }
-                if (neck < 20 || neck > 60) {
-                    Swal.showValidationMessage('Neck circumference must be between 20 and 60 cm.');
-                    return false;
-                }
-                const minWaist = gender === 'male' ? 55 : 50;
-                if (waist < minWaist || waist > 200) {
-                    Swal.showValidationMessage(`Waist circumference must be between ${minWaist} and 200 cm. A realistic adult ${gender} waist is typically ${gender === 'male' ? '70–110' : '60–100'} cm.`);
-                    return false;
-                }
-                if (gender === 'female') {
-                    if (hip < 60 || hip > 200) {
-                        Swal.showValidationMessage('Hip circumference must be between 60 and 200 cm. Measure around the widest part of your hips/buttocks (typically 80–115 cm).');
-                        return false;
-                    }
-                    if (hip <= waist) {
-                        Swal.showValidationMessage(`Hip circumference (${hip} cm) cannot be smaller than or equal to waist (${waist} cm). Please measure around the widest part of your hips/buttocks.`);
-                        return false;
-                    }
-                }
-                
-                localStorage.setItem('fittracks_bf_settings', JSON.stringify({ gender, height, neck, hip }));
-                
-                if (gender === 'male' && waist <= neck) {
-                    Swal.showValidationMessage('Waist measurement must be greater than neck measurement.');
-                    return false;
-                }
-                
-                if (gender === 'female' && (waist + hip) <= neck) {
-                    Swal.showValidationMessage('Waist + Hip measurement must be greater than neck measurement.');
-                    return false;
-                }
-
-                // Validate minimum waist-neck difference for realistic results
-                if (gender === 'male' && (waist - neck) < 25) {
-                    Swal.showValidationMessage(`Waist minus neck (${(waist - neck).toFixed(1)} cm) is unusually small. Please double-check your waist (${waist} cm) and neck (${neck} cm) measurements — a typical male waist–neck difference is 40+ cm.`);
-                    return false;
-                }
-                
-                let bodyFat = 0;
-                if (gender === 'male') {
-                    bodyFat = 495 / (1.0324 - 0.19077 * Math.log10(waist - neck) + 0.15456 * Math.log10(height)) - 450;
-                } else {
-                    bodyFat = 495 / (1.29579 - 0.35004 * Math.log10(waist + hip - neck) + 0.22100 * Math.log10(height)) - 450;
-                }
-                
-                if (isNaN(bodyFat) || bodyFat < 2 || bodyFat > 60) {
-                    if (bodyFat < 2) {
-                        if (gender === 'female') {
-                            Swal.showValidationMessage(`Calculated body fat is ${bodyFat.toFixed(1)}% (below 2%). Your combined waist (${waist} cm) and hips (${hip} cm) are too small compared to neck (${neck} cm). Please verify your hip measurement around the widest part of your buttocks.`);
-                        } else {
-                            Swal.showValidationMessage(`Calculated body fat is ${bodyFat.toFixed(1)}% (below 2%). A waist of ${waist} cm is too small compared to neck (${neck} cm) for this formula. Please check your waist circumference.`);
-                        }
-                    } else if (bodyFat > 60) {
-                        Swal.showValidationMessage(`Calculated body fat is ${bodyFat.toFixed(1)}% (above 60%). Please verify your measurements.`);
-                    } else {
-                        Swal.showValidationMessage('Invalid measurements. Please verify numbers in centimeters.');
-                    }
-                    return false;
-                }
-                
-                return {
-                    bf: bodyFat.toFixed(1),
-                    neck: neck,
-                    waist: waist,
-                    hip: hip
-                };
-            }
-        }).then((result) => {
-            if (result.isConfirmed) {
-                const res = result.value;
-                if (savedState) {
-                    savedState.body_fat_percent = res.bf;
-                    savedState.neck_cm = res.neck;
-                    savedState.waist_cm = res.waist;
-                    if (res.hip) savedState.hips_cm = res.hip;
-                }
-                logProgress(savedState || {
-                    body_fat_percent: res.bf,
-                    neck_cm: res.neck,
-                    waist_cm: res.waist,
-                    hips_cm: res.hip
-                });
-            } else if (result.dismiss === Swal.DismissReason.cancel && savedState) {
-                logProgress(savedState);
-            }
-        });
-    }
-
     // Modal: Comprehensive Progress & Measurements Log
     function logProgress(savedState = null) {
         const defaultDate = savedState && savedState.log_date !== undefined ? savedState.log_date : (FT_DEFAULTS.date || '');
@@ -1589,11 +1415,8 @@ const rawChartData = FT_CONFIG.rawChartData || [];
                                 </div>
                             </div>
                             <div style="display:flex; flex-direction:column; min-width:0;">
-                                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
-                                    <label style="color:var(--muted); font-size:12px; font-weight:600; margin:0;">Body Fat %</label>
-                                    <a href="#" onclick="calculateBodyFat(event)" style="color:var(--lime); text-decoration:underline; font-weight:700; font-size:11px;">Calculate</a>
-                                </div>
-                                <input name="body_fat_percent" type="number" step="0.01" class="form-control" placeholder="optional" value="${defaultBf}" style="width:100%; box-sizing:border-box;">
+                                <label style="color:var(--muted); font-size:12px; font-weight:600; margin-bottom:4px;">Body Fat %</label>
+                                <input name="body_fat_percent" type="number" step="0.01" class="form-control" placeholder="optional (e.g. from smart scale or coach)" value="${defaultBf}" style="width:100%; box-sizing:border-box;">
                             </div>
                         </div>
 
@@ -1726,6 +1549,91 @@ const rawChartData = FT_CONFIG.rawChartData || [];
             backdrop.classList.remove('active');
             document.body.style.overflow = '';
         }
+    }
+
+    // Goal Progress Verdict ("i" info button) Popover
+    function initGoalVerdictPopover() {
+        const btn = document.getElementById('goalVerdictInfoBtn');
+        const popover = document.getElementById('goalVerdictPopover');
+        if (!btn || !popover) return;
+
+        // Portal to body so ancestor overflow/transform rules can never clip the popover
+        if (popover.parentElement !== document.body) {
+            document.body.appendChild(popover);
+        }
+
+        const closeBtn = document.getElementById('goalVerdictCloseBtn');
+
+        function positionPopover() {
+            const rect = btn.getBoundingClientRect();
+            const margin = 12;
+            const gap = 8;
+            const popRect = popover.getBoundingClientRect();
+            const popW = popRect.width || Math.min(400, window.innerWidth - margin * 2);
+            const popH = popRect.height || 180;
+
+            // Align right edge with the "i" button, clamped within viewport
+            let left = rect.right - popW;
+            if (left < margin) left = margin;
+            if (left + popW > window.innerWidth - margin) {
+                left = Math.max(margin, window.innerWidth - margin - popW);
+            }
+
+            // Place below button by default, flip above if it would clip bottom
+            let top = rect.bottom + gap;
+            if (top + popH > window.innerHeight - margin && rect.top - gap - popH >= margin) {
+                top = rect.top - gap - popH;
+            }
+
+            popover.style.left = `${Math.round(left)}px`;
+            popover.style.top = `${Math.round(top)}px`;
+        }
+
+        function setOpen(open) {
+            popover.hidden = !open;
+            btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+            if (open) {
+                positionPopover();
+            }
+        }
+
+        btn.addEventListener('click', function(e) {
+            e.stopPropagation();
+            setOpen(popover.hidden);
+        });
+
+        if (closeBtn) {
+            closeBtn.addEventListener('click', function(e) {
+                e.stopPropagation();
+                setOpen(false);
+            });
+        }
+
+        document.addEventListener('click', function(e) {
+            if (!popover.hidden && !popover.contains(e.target) && !btn.contains(e.target)) {
+                setOpen(false);
+            }
+        });
+
+        window.addEventListener('resize', function() {
+            if (!popover.hidden) positionPopover();
+        });
+
+        window.addEventListener('scroll', function() {
+            if (!popover.hidden) positionPopover();
+        }, true);
+
+        document.addEventListener('keydown', function(e) {
+            if (e.key === 'Escape' && !popover.hidden) {
+                setOpen(false);
+            }
+        });
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', initGoalVerdictPopover);
+    } else {
+        initGoalVerdictPopover();
     }
 
     document.addEventListener('keydown', function(e) {

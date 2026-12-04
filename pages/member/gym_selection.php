@@ -29,6 +29,23 @@ function gym_selection_page(): void
                 ->execute([$user['user_id'], $gymId]);
             clear_member_gyms_cache((int)$user['user_id']);
             $_SESSION['current_gym_id'] = $gymId;
+
+            // Switch member workout_location to 'gym' and refresh self-guided starter plan with this gym's equipment
+            try {
+                require_once __DIR__ . '/../shared/exercise.php';
+                require_once __DIR__ . '/../shared/workouts.php';
+                if (function_exists('ensure_workout_location_column') && ensure_workout_location_column(db())) {
+                    db()->prepare('UPDATE member_profiles SET workout_location = "gym" WHERE user_id = ?')
+                        ->execute([(int)$user['user_id']]);
+                    member_profile((int)$user['user_id'], true);
+                }
+                if (function_exists('can_auto_regenerate_self_guided_plan') && can_auto_regenerate_self_guided_plan((int)$user['user_id'])) {
+                    generate_workout_plan((int)$user['user_id'], null, $gymId);
+                }
+            } catch (Throwable $e) {
+                error_log('Gym selection workout plan upgrade skipped: ' . $e->getMessage());
+            }
+
             flash('Successfully affiliated with ' . $targetGym['name'] . '.', 'success');
             $redirectTarget = !empty($_POST['redirect_to']) ? trim((string)$_POST['redirect_to']) : '';
             if ($redirectTarget !== '' && (str_starts_with($redirectTarget, 'index.php?') || str_starts_with($redirectTarget, '/'))) {

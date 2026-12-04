@@ -1099,6 +1099,17 @@ function profile_page(): void
                                         </div>
                                     </div>
                                     <div class="phys-schedule-badges">
+                                        <?php
+                                        $curProfLoc = function_exists('resolve_member_workout_location')
+                                            ? resolve_member_workout_location($profile)
+                                            : (strtolower(trim((string)($profile['workout_location'] ?? 'home'))) === 'gym' ? 'gym' : 'home');
+                                        ?>
+                                        <form method="post" action="index.php?page=profile" style="display: inline-flex; align-items: center; gap: 3px; padding: 2px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel-soft, rgba(148,163,184,0.08)); margin: 0;">
+                                            <?= csrf_field() ?>
+                                            <input type="hidden" name="action" value="update_workout_location">
+                                            <button type="submit" name="workout_location" value="home" style="border: 0; border-radius: 999px; padding: 3px 10px; font-size: 11px; font-weight: 700; cursor: pointer; <?= $curProfLoc === 'home' ? 'background: var(--lime); color: var(--lime-contrast, #080b0d);' : 'background: transparent; color: var(--muted);' ?>">Home</button>
+                                            <button type="submit" name="workout_location" value="gym" style="border: 0; border-radius: 999px; padding: 3px 10px; font-size: 11px; font-weight: 700; cursor: pointer; <?= $curProfLoc === 'gym' ? 'background: var(--lime); color: var(--lime-contrast, #080b0d);' : 'background: transparent; color: var(--muted);' ?>">Gym</button>
+                                        </form>
                                         <?php if (!empty($profile['weekly_workout_target'])): ?>
                                             <span class="phys-meta-pill">
                                                 <?= (int)$profile['weekly_workout_target'] ?> <span>days / week</span>

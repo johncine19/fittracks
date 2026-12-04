@@ -60,29 +60,11 @@ function setup_goal_page(): void
         $weeklyTarget = max(1, min(7, (int) (post('weekly_workout_target') ?: ($profile['weekly_workout_target'] ?? 3))));
         $durationMins = max(15, min(180, (int) (post('preferred_duration_mins') ?: ($profile['preferred_duration_mins'] ?? 45))));
 
-        // Read optional supporting targets (sanitized to positive values)
-        $targetWeight = (post('target_weight_kg') !== null && post('target_weight_kg') !== '') ? abs((float) post('target_weight_kg')) : null;
-        $targetBf = (post('target_body_fat_percent') !== null && post('target_body_fat_percent') !== '') ? abs((float) post('target_body_fat_percent')) : null;
-        $targetWaist = (post('target_waist_cm') !== null && post('target_waist_cm') !== '') ? abs((float) post('target_waist_cm')) : null;
-        $targetExercise = post('target_exercise') ?: null;
-        $targetStrengthMax = (post('target_strength_max_kg') !== null && post('target_strength_max_kg') !== '') ? abs((float) post('target_strength_max_kg')) : null;
-        $enduranceActivity = post('endurance_activity') ?: null;
-        $targetEnduranceDist = (post('target_endurance_distance_km') !== null && post('target_endurance_distance_km') !== '') ? abs((float) post('target_endurance_distance_km')) : null;
-        $targetEnduranceTime = (post('target_endurance_time_mins') !== null && post('target_endurance_time_mins') !== '') ? abs((int) post('target_endurance_time_mins')) : null;
-
-        // Save primary goal, secondary focus, schedule preferences, and optional targets into normalized tables
+        // Save primary goal, secondary focus, and schedule preferences into normalized tables
         $_POST['primary_goal'] = $goal;
         $_POST['secondary_focus'] = $secondaryFocus ?? '';
         $_POST['weekly_workout_target'] = $weeklyTarget;
         $_POST['preferred_duration_mins'] = $durationMins;
-        $_POST['target_weight_kg'] = $targetWeight ?? '';
-        $_POST['target_body_fat_percent'] = $targetBf ?? '';
-        $_POST['target_waist_cm'] = $targetWaist ?? '';
-        $_POST['target_exercise'] = $targetExercise ?? '';
-        $_POST['target_strength_max_kg'] = $targetStrengthMax ?? '';
-        $_POST['endurance_activity'] = $enduranceActivity ?? '';
-        $_POST['target_endurance_distance_km'] = $targetEnduranceDist ?? '';
-        $_POST['target_endurance_time_mins'] = $targetEnduranceTime ?? '';
 
         save_member_profile((int) $user['user_id']);
         $profile = member_profile((int) $user['user_id'], true);
@@ -292,7 +274,7 @@ function setup_goal_page(): void
                             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
                                 <polyline points="20 6 9 17 4 12" />
                             </svg>
-                            <span id="stepper-step-text">Step 2: Focus Track (1 of 3)</span>
+                            <span id="stepper-step-text">Step 2: Focus Track (1 of 2)</span>
                         </span>
                     </div>
 
@@ -473,157 +455,14 @@ function setup_goal_page(): void
                                 <strong style="color: var(--lime);" id="selected-goal-display">None chosen yet</strong>
                             </div>
 
-                            <!-- Action buttons on Stage 2: Continue to Targets OR skip directly to review -->
+                            <!-- Action button on Stage 2: Save & continue directly to review -->
                             <div style="display: flex; flex-direction: column; gap: 10px; margin-top: 14px;">
-                                <button type="button" class="split-submit-btn" id="to-targets-btn" disabled style="opacity: 0.6; cursor: not-allowed;" onclick="goToStage(3)">
-                                    <span>Continue to Optional Targets</span>
+                                <button type="submit" class="split-submit-btn" id="submit-goal-btn" disabled style="opacity: 0.6; cursor: not-allowed;">
+                                    <span>Save &amp; Continue to Review</span>
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
                                         <line x1="5" y1="12" x2="19" y2="12"></line>
                                         <polyline points="12 5 19 12 12 19"></polyline>
                                     </svg>
-                                </button>
-                                <button type="submit" id="skip-targets-btn" class="stage2-back-btn" style="justify-content: center; background: transparent; border: none; color: #64748b; font-size: 12.5px;" disabled>
-                                    <span>Skip optional targets &amp; generate plan →</span>
-                                </button>
-                            </div>
-                        </div>
-
-                        <!-- STAGE 3: Optional Supporting Targets Cards -->
-                        <div class="goal-stage-pane" id="goal-stage-3">
-                            <div class="stage2-nav-bar">
-                                <button type="button" class="stage2-back-btn" onclick="goToStage(2)">
-                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="15 18 9 12 15 6"></polyline></svg>
-                                    <span>Back to Goal Selection</span>
-                                </button>
-                            </div>
-
-                            <div class="stage-prompt" style="margin-bottom: 12px;">
-                                Optional: tap any metric below to configure personal targets alongside your primary goal:
-                            </div>
-
-                            <!-- Hidden form inputs storing the configured target values -->
-                            <input type="hidden" name="target_weight_kg" id="form-target-weight" value="<?= h((string)($profile['target_weight_kg'] ?? '')) ?>">
-                            <input type="hidden" name="target_body_fat_percent" id="form-target-bodyfat" value="<?= h((string)($profile['target_body_fat_percent'] ?? '')) ?>">
-                            <input type="hidden" name="target_waist_cm" id="form-target-waist" value="<?= h((string)($profile['target_waist_cm'] ?? '')) ?>">
-                            <input type="hidden" name="target_exercise" id="form-target-exercise" value="<?= h((string)($profile['target_exercise'] ?? 'Bench Press')) ?>">
-                            <input type="hidden" name="target_strength_max_kg" id="form-target-pr-weight" value="<?= h((string)($profile['target_strength_max_kg'] ?? '')) ?>">
-                            <input type="hidden" name="endurance_activity" id="form-endurance-activity" value="<?= h((string)($profile['endurance_activity'] ?? 'Running')) ?>">
-                            <input type="hidden" name="target_endurance_distance_km" id="form-endurance-distance" value="<?= h((string)($profile['target_endurance_distance_km'] ?? '')) ?>">
-                            <input type="hidden" name="target_endurance_time_mins" id="form-endurance-time" value="<?= h((string)($profile['target_endurance_time_mins'] ?? '')) ?>">
-
-                            <!-- 4 Target Cards Grid -->
-                            <div class="target-cards-grid">
-                                <!-- TARGET 1: Weight Loss / Scale Target -->
-                                <div class="target-card <?= !empty($profile['target_weight_kg']) ? 'has-value' : '' ?>" id="card-target-weight" onclick="openTargetModal('weight')">
-                                    <div class="tc-top">
-                                        <span class="tc-title">Weight Loss Target</span>
-                                        <span class="tc-badge primary">PRIMARY</span>
-                                    </div>
-                                    <div class="tc-body">
-                                        <div class="tc-value" id="preview-target-weight">
-                                            <?php if (!empty($profile['target_weight_kg'])): ?>
-                                                <span>Target: <strong><?= number_format((float)$profile['target_weight_kg'], 1) ?> kg</strong></span>
-                                            <?php else: ?>
-                                                <span class="tc-empty">Not set &bull; Tap to configure</span>
-                                            <?php endif; ?>
-                                        </div>
-                                        <div class="tc-sub">
-                                            Current: <strong><?= number_format((float)($profile['weight_kg'] ?? 0), 1) ?> kg</strong> (Body Stats)
-                                        </div>
-                                    </div>
-                                    <div class="tc-footer">
-                                        <span class="tc-action-btn">Configure Target &rarr;</span>
-                                    </div>
-                                </div>
-
-                                <!-- TARGET 2: Target Body Fat -->
-                                <div class="target-card <?= !empty($profile['target_body_fat_percent']) ? 'has-value' : '' ?>" id="card-target-bodyfat" onclick="openTargetModal('bodyfat')">
-                                    <div class="tc-top">
-                                        <span class="tc-title">Target Body Fat</span>
-                                        <span class="tc-badge optional">OPTIONAL</span>
-                                    </div>
-                                    <div class="tc-body">
-                                        <div class="tc-value" id="preview-target-bodyfat">
-                                            <?php if (!empty($profile['target_body_fat_percent'])): ?>
-                                                <span>Target: <strong><?= number_format((float)$profile['target_body_fat_percent'], 1) ?> %</strong></span>
-                                            <?php else: ?>
-                                                <span class="tc-empty">Not set &bull; Tap to configure</span>
-                                            <?php endif; ?>
-                                        </div>
-                                        <div class="tc-sub">Secondary composition target</div>
-                                    </div>
-                                    <div class="tc-footer">
-                                        <span class="tc-action-btn">Configure Target &rarr;</span>
-                                    </div>
-                                </div>
-
-                                <!-- TARGET 3: Target Waist Size -->
-                                <div class="target-card <?= !empty($profile['target_waist_cm']) ? 'has-value' : '' ?>" id="card-target-waist" onclick="openTargetModal('waist')">
-                                    <div class="tc-top">
-                                        <span class="tc-title">Target Waist Size</span>
-                                        <span class="tc-badge optional">OPTIONAL</span>
-                                    </div>
-                                    <div class="tc-body">
-                                        <div class="tc-value" id="preview-target-waist">
-                                            <?php if (!empty($profile['target_waist_cm'])): ?>
-                                                <span>Target: <strong><?= number_format((float)$profile['target_waist_cm'], 1) ?> cm</strong></span>
-                                            <?php else: ?>
-                                                <span class="tc-empty">Not set &bull; Tap to configure</span>
-                                            <?php endif; ?>
-                                        </div>
-                                        <div class="tc-sub">Measurement at navel</div>
-                                    </div>
-                                    <div class="tc-footer">
-                                        <span class="tc-action-btn">Configure Target &rarr;</span>
-                                    </div>
-                                </div>
-
-                                <!-- TARGET 4: Strength PR Target -->
-                                <div class="target-card <?= !empty($profile['target_strength_max_kg']) ? 'has-value' : '' ?>" id="card-target-pr" onclick="openTargetModal('pr')">
-                                    <div class="tc-top">
-                                        <span class="tc-title">Strength PR Target</span>
-                                        <span class="tc-badge optional">OPTIONAL</span>
-                                    </div>
-                                    <div class="tc-body">
-                                        <div class="tc-value" id="preview-target-pr">
-                                            <?php if (!empty($profile['target_strength_max_kg'])): ?>
-                                                <span><?= h($profile['target_exercise'] ?? 'PR') ?>: <strong><?= number_format((float)$profile['target_strength_max_kg'], 1) ?> kg</strong></span>
-                                            <?php else: ?>
-                                                <span class="tc-empty">Not set &bull; Tap to configure</span>
-                                            <?php endif; ?>
-                                        </div>
-                                        <div class="tc-sub">Compound lift benchmark</div>
-                                    </div>
-                                    <div class="tc-footer">
-                                        <span class="tc-action-btn">Configure Target &rarr;</span>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <!-- Optional Endurance Target Pill -->
-                            <div style="display: flex; justify-content: flex-start; margin-bottom: 14px;">
-                                <button type="button" class="target-btn-pill <?= (!empty($profile['target_endurance_distance_km']) || !empty($profile['target_endurance_time_mins'])) ? 'active' : '' ?>" id="btn-open-endurance" onclick="openTargetModal('endurance')">
-                                    <span id="preview-endurance-btn-text">
-                                        <?php if (!empty($profile['target_endurance_distance_km']) || !empty($profile['target_endurance_time_mins'])): ?>
-                                            <?= h($profile['endurance_activity'] ?? 'Cardio') ?>: <?= !empty($profile['target_endurance_distance_km']) ? $profile['target_endurance_distance_km'] . 'km' : '' ?><?= (!empty($profile['target_endurance_distance_km']) && !empty($profile['target_endurance_time_mins'])) ? ' in ' : '' ?><?= !empty($profile['target_endurance_time_mins']) ? $profile['target_endurance_time_mins'] . ' mins' : '' ?> (Edit)
-                                        <?php else: ?>
-                                            + Add Endurance Target
-                                        <?php endif; ?>
-                                    </span>
-                                </button>
-                            </div>
-
-                            <button type="submit" class="split-submit-btn" id="submit-goal-btn" style="margin-top: 4px;">
-                                <span>Save &amp; Continue to Review</span>
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
-                                    <line x1="5" y1="12" x2="19" y2="12"></line>
-                                    <polyline points="12 5 19 12 12 19"></polyline>
-                                </svg>
-                            </button>
-
-                            <div style="text-align: center; margin-top: 10px;">
-                                <button type="submit" style="background: none; border: none; color: #64748b; font-size: 12.5px; font-weight: 600; cursor: pointer; text-decoration: underline;">
-                                    Skip optional targets &amp; continue to review →
                                 </button>
                             </div>
                         </div>
@@ -633,236 +472,13 @@ function setup_goal_page(): void
         </div>
     </div>
 
-    <!-- TARGET MODALS -->
-    <!-- MODAL 1: Weight Loss Target (Baseline aligned!) -->
-    <dialog id="modal-target-weight" class="target-modal" onclick="if (event.target === this) this.close();">
-        <div class="tm-header">
-            <div class="tm-header-text">
-                <div class="tm-title">
-                    <span>Weight Loss Target</span>
-                </div>
-                <p class="tm-subtitle">Focus on reaching a healthy, sustainable target body weight.</p>
-            </div>
-            <button type="button" class="tm-close-btn" onclick="closeTargetModal('weight')" aria-label="Close modal" title="Close">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                    <line x1="18" y1="6" x2="6" y2="18"></line>
-                    <line x1="6" y1="6" x2="18" y2="18"></line>
-                </svg>
-            </button>
-        </div>
-        <div class="tm-body">
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: start;">
-                <!-- Column 1: Current Weight -->
-                <div class="tm-field-box">
-                    <label class="tm-field-label">Current Weight</label>
-                    <div style="height: 44px; background: #f8fafc; border: 1.5px solid #e2e8f0; border-radius: 10px; padding: 0 14px; display: flex; align-items: center; justify-content: space-between; box-sizing: border-box;">
-                        <span style="font-size: 15px; font-weight: 800; color: #0f172a;"><?= number_format((float)($profile['weight_kg'] ?? 0), 1) ?></span>
-                        <span style="font-size: 12px; font-weight: 700; color: #64748b;">kg</span>
-                    </div>
-                    <span class="tm-hint">From Body Stats</span>
-                </div>
-                <!-- Column 2: Target Weight -->
-                <div class="tm-field-box">
-                    <label class="tm-field-label">Target Weight <span style="color: #65a30d;">*</span></label>
-                    <div class="tm-input-wrap">
-                        <input type="number" step="0.1" min="20" max="300" id="modal-field-weight" placeholder="e.g. 68.0" value="<?= h((string)($profile['target_weight_kg'] ?? '')) ?>" autofocus>
-                        <span class="tm-input-unit">kg</span>
-                    </div>
-                    <span class="tm-hint">Realistic target scale weight</span>
-                </div>
-            </div>
-            <div style="background: rgba(132, 204, 22, 0.08); border: 1px solid rgba(132, 204, 22, 0.25); border-radius: 9px; padding: 10px 14px; font-size: 12px; color: #334155; line-height: 1.4;">
-                Healthy, sustainable progress is usually between <strong>0.5 to 1.0 kg</strong> change per week.
-            </div>
-        </div>
-        <div class="tm-footer">
-            <button type="button" class="tm-btn-clear" onclick="clearTargetModal('weight')">Clear Target</button>
-            <button type="button" class="tm-btn-save" onclick="saveTargetModal('weight')">
-                <span>Save Target</span>
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
-            </button>
-        </div>
-    </dialog>
-
-    <!-- MODAL 2: Target Body Fat -->
-    <dialog id="modal-target-bodyfat" class="target-modal" onclick="if (event.target === this) this.close();">
-        <div class="tm-header">
-            <div class="tm-header-text">
-                <div class="tm-title">
-                    <span>Target Body Fat</span>
-                </div>
-                <p class="tm-subtitle">Secondary metric to track alongside your primary fitness goal.</p>
-            </div>
-            <button type="button" class="tm-close-btn" onclick="closeTargetModal('bodyfat')" aria-label="Close modal" title="Close">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                    <line x1="18" y1="6" x2="6" y2="18"></line>
-                    <line x1="6" y1="6" x2="18" y2="18"></line>
-                </svg>
-            </button>
-        </div>
-        <div class="tm-body">
-            <div class="tm-field-box">
-                <label class="tm-field-label">Target Body Fat Percentage</label>
-                <div class="tm-input-wrap">
-                    <input type="number" step="0.1" min="3" max="65" id="modal-field-bodyfat" placeholder="e.g. 15.0" value="<?= h((string)($profile['target_body_fat_percent'] ?? '')) ?>" autofocus>
-                    <span class="tm-input-unit">%</span>
-                </div>
-                <span class="tm-hint">Healthy fitness ranges: Men 10–18% &bull; Women 18–26%</span>
-            </div>
-        </div>
-        <div class="tm-footer">
-            <button type="button" class="tm-btn-clear" onclick="clearTargetModal('bodyfat')">Clear Target</button>
-            <button type="button" class="tm-btn-save" onclick="saveTargetModal('bodyfat')">
-                <span>Save Target</span>
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
-            </button>
-        </div>
-    </dialog>
-
-    <!-- MODAL 3: Target Waist Size -->
-    <dialog id="modal-target-waist" class="target-modal" onclick="if (event.target === this) this.close();">
-        <div class="tm-header">
-            <div class="tm-header-text">
-                <div class="tm-title">
-                    <span>Target Waist Size</span>
-                </div>
-                <p class="tm-subtitle">Measure at the level of the belly button to monitor abdominal changes.</p>
-            </div>
-            <button type="button" class="tm-close-btn" onclick="closeTargetModal('waist')" aria-label="Close modal" title="Close">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                    <line x1="18" y1="6" x2="6" y2="18"></line>
-                    <line x1="6" y1="6" x2="18" y2="18"></line>
-                </svg>
-            </button>
-        </div>
-        <div class="tm-body">
-            <div class="tm-field-box">
-                <label class="tm-field-label">Target Waist Circumference</label>
-                <div class="tm-input-wrap">
-                    <input type="number" step="0.1" min="30" max="200" id="modal-field-waist" placeholder="e.g. 78.0" value="<?= h((string)($profile['target_waist_cm'] ?? '')) ?>" autofocus>
-                    <span class="tm-input-unit">cm</span>
-                </div>
-                <span class="tm-hint"><?= !empty($profile['waist_cm']) ? 'Current waist measurement: <strong>' . number_format((float)$profile['waist_cm'], 1) . ' cm</strong>' : 'Measure relaxed across the navel' ?></span>
-            </div>
-        </div>
-        <div class="tm-footer">
-            <button type="button" class="tm-btn-clear" onclick="clearTargetModal('waist')">Clear Target</button>
-            <button type="button" class="tm-btn-save" onclick="saveTargetModal('waist')">
-                <span>Save Target</span>
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
-            </button>
-        </div>
-    </dialog>
-
-    <!-- MODAL 4: Strength PR Target -->
-    <dialog id="modal-target-pr" class="target-modal" onclick="if (event.target === this) this.close();">
-        <div class="tm-header">
-            <div class="tm-header-text">
-                <div class="tm-title">
-                    <span>Strength PR Target</span>
-                </div>
-                <p class="tm-subtitle">Benchmark personal record on a core compound exercise.</p>
-            </div>
-            <button type="button" class="tm-close-btn" onclick="closeTargetModal('pr')" aria-label="Close modal" title="Close">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                    <line x1="18" y1="6" x2="6" y2="18"></line>
-                    <line x1="6" y1="6" x2="18" y2="18"></line>
-                </svg>
-            </button>
-        </div>
-        <div class="tm-body">
-            <div class="tm-field-box">
-                <label class="tm-field-label">Target Exercise</label>
-                <div class="tm-input-wrap">
-                    <select id="modal-field-pr-exercise" style="padding-right: 14px;">
-                        <option value="Bench Press" <?= ($profile['target_exercise'] ?? '') === 'Bench Press' ? 'selected' : '' ?>>Bench Press</option>
-                        <option value="Back Squat" <?= ($profile['target_exercise'] ?? '') === 'Back Squat' ? 'selected' : '' ?>>Back Squat</option>
-                        <option value="Deadlift" <?= ($profile['target_exercise'] ?? '') === 'Deadlift' ? 'selected' : '' ?>>Deadlift</option>
-                        <option value="Overhead Press" <?= ($profile['target_exercise'] ?? '') === 'Overhead Press' ? 'selected' : '' ?>>Overhead Press</option>
-                        <option value="Barbell Row" <?= ($profile['target_exercise'] ?? '') === 'Barbell Row' ? 'selected' : '' ?>>Barbell Row</option>
-                    </select>
-                </div>
-            </div>
-            <div class="tm-field-box">
-                <label class="tm-field-label">Target PR Weight</label>
-                <div class="tm-input-wrap">
-                    <input type="number" step="0.5" min="5" max="500" id="modal-field-pr-weight" placeholder="e.g. 80.0" value="<?= h((string)($profile['target_strength_max_kg'] ?? '')) ?>" autofocus>
-                    <span class="tm-input-unit">kg</span>
-                </div>
-                <span class="tm-hint">Target 1-rep maximum or top working set weight</span>
-            </div>
-        </div>
-        <div class="tm-footer">
-            <button type="button" class="tm-btn-clear" onclick="clearTargetModal('pr')">Clear Target</button>
-            <button type="button" class="tm-btn-save" onclick="saveTargetModal('pr')">
-                <span>Save Target</span>
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
-            </button>
-        </div>
-    </dialog>
-
-    <!-- MODAL 5: Endurance Target -->
-    <dialog id="modal-target-endurance" class="target-modal" onclick="if (event.target === this) this.close();">
-        <div class="tm-header">
-            <div class="tm-header-text">
-                <div class="tm-title">
-                    <span>Endurance Target</span>
-                </div>
-                <p class="tm-subtitle">Benchmark cardiovascular distance or time goal.</p>
-            </div>
-            <button type="button" class="tm-close-btn" onclick="closeTargetModal('endurance')" aria-label="Close modal" title="Close">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                    <line x1="18" y1="6" x2="6" y2="18"></line>
-                    <line x1="6" y1="6" x2="18" y2="18"></line>
-                </svg>
-            </button>
-        </div>
-        <div class="tm-body">
-            <div class="tm-field-box">
-                <label class="tm-field-label">Activity</label>
-                <div class="tm-input-wrap">
-                    <select id="modal-field-endurance-act" style="padding-right: 14px;">
-                        <option value="Running" <?= ($profile['endurance_activity'] ?? '') === 'Running' ? 'selected' : '' ?>>Running</option>
-                        <option value="Cycling" <?= ($profile['endurance_activity'] ?? '') === 'Cycling' ? 'selected' : '' ?>>Cycling</option>
-                        <option value="Rowing" <?= ($profile['endurance_activity'] ?? '') === 'Rowing' ? 'selected' : '' ?>>Rowing</option>
-                        <option value="Swimming" <?= ($profile['endurance_activity'] ?? '') === 'Swimming' ? 'selected' : '' ?>>Swimming</option>
-                        <option value="Walking" <?= ($profile['endurance_activity'] ?? '') === 'Walking' ? 'selected' : '' ?>>Walking</option>
-                    </select>
-                </div>
-            </div>
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
-                <div class="tm-field-box">
-                    <label class="tm-field-label">Target Distance</label>
-                    <div class="tm-input-wrap">
-                        <input type="number" step="0.1" min="0.5" max="100" id="modal-field-endurance-dist" placeholder="e.g. 5.0" value="<?= h((string)($profile['target_endurance_distance_km'] ?? '')) ?>">
-                        <span class="tm-input-unit">km</span>
-                    </div>
-                </div>
-                <div class="tm-field-box">
-                    <label class="tm-field-label">Target Time</label>
-                    <div class="tm-input-wrap">
-                        <input type="number" step="1" min="1" max="600" id="modal-field-endurance-time" placeholder="e.g. 30" value="<?= h((string)($profile['target_endurance_time_mins'] ?? '')) ?>">
-                        <span class="tm-input-unit">mins</span>
-                    </div>
-                </div>
-            </div>
-        </div>
-        <div class="tm-footer">
-            <button type="button" class="tm-btn-clear" onclick="clearTargetModal('endurance')">Clear Target</button>
-            <button type="button" class="tm-btn-save" onclick="saveTargetModal('endurance')">
-                <span>Save Target</span>
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
-            </button>
-        </div>
-    </dialog>
-
+    <?php
+    $goalHm = ((float)($profile['height_cm'] ?? 0)) / 100.0;
+    $goalWkg = (float)($profile['weight_kg'] ?? 0);
+    $goalBmi = ($goalHm > 0 && $goalWkg > 0) ? round($goalWkg / ($goalHm * $goalHm), 1) : null;
+    ?>
     <script>
-        window.SETUP_GOAL_CONTEXT = <?= json_encode([
-            'weightKg' => (float)($profile['weight_kg'] ?? 0),
-            'heightCm' => (float)($profile['height_cm'] ?? 0),
-            'bodyFatPct' => isset($profile['body_fat_percent']) && $profile['body_fat_percent'] !== '' ? (float)$profile['body_fat_percent'] : null,
-            'biologicalSex' => strtolower((string)($profile['biological_sex'] ?? 'male')),
-        ], JSON_UNESCAPED_SLASHES) ?>;
+        window.SETUP_GOAL_BMI = <?= json_encode($goalBmi) ?>;
     </script>
     <script src="<?= h(asset_url('js/pages/setup_goal.js')) ?>"></script>
 <?php

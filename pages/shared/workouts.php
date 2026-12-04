@@ -235,24 +235,44 @@ function _select_daily_exercises(array $dayExercises, array $profile, string $go
 }
 
 /**
- * Checks whether an exercise's required equipment is available for the member:
- *  - Bodyweight / None / Outdoor exercises are always available.
- *  - No gym selected ($memberGymId <= 0): restricts to Bodyweight / Home-Friendly exercises.
- *  - Gym selected with logged `gym_equipment`: requires matching `available` or `in_use` equipment.
+ * Returns true if an exercise only requires light handheld dumbbells (no bench/rack/barbell),
+ * which can be performed at home with dumbbells or household substitutes (filled water bottles, etc.).
  */
-function _is_exercise_available_for_member(array $ex, int $memberGymId, array $gymEquipItems, bool $hasGymInventory): bool
+function _is_home_dumbbell_only(string $equipRaw): bool
+{
+    $e = strtolower(trim($equipRaw));
+    if ($e === '') {
+        return false;
+    }
+    if (str_contains($e, 'bench') || str_contains($e, 'barbell') || str_contains($e, 'rack') || str_contains($e, 'cable') || str_contains($e, 'machine')) {
+        return false;
+    }
+    return str_contains($e, 'dumbbell');
+}
+
+/**
+ * Checks whether an exercise's required equipment is available for the member:
+ *  - Bodyweight / None / Household items (Exercise Mat, Wall, Chair) are always available.
+ *  - Home mode ($workoutLocation === 'home') or no gym selected ($memberGymId <= 0):
+ *    allows bodyweight/household moves plus dumbbell-only exercises (with water-bottle fallback cue).
+ *  - Gym mode with logged `gym_equipment`: requires matching `available` or `in_use` equipment.
+ */
+function _is_exercise_available_for_member(array $ex, int $memberGymId, array $gymEquipItems, bool $hasGymInventory, string $workoutLocation = 'gym'): bool
 {
     $equipRaw = strtolower(trim((string) ($ex['equipment'] ?? '')));
     if (
         $equipRaw === ''
         || str_contains($equipRaw, 'bodyweight')
         || str_contains($equipRaw, 'none')
+        || $equipRaw === 'exercise mat'
+        || $equipRaw === 'wall'
+        || $equipRaw === 'chair'
     ) {
         return true;
     }
 
-    if ($memberGymId <= 0) {
-        return false;
+    if ($workoutLocation === 'home' || $memberGymId <= 0) {
+        return _is_home_dumbbell_only($equipRaw);
     }
 
     if (!$hasGymInventory) {
@@ -307,8 +327,13 @@ function _get_workout_parameters(array $profile, PDO $pdo): array
     $goal = map_detailed_goal_to_basic($profile['primary_goal']);
     $expLevel = resolve_member_experience_level($profile);
 
-    // Fetch member's gym_id
-    $memberGymId = (int) $pdo->query('SELECT gym_id FROM gym_members WHERE user_id = ' . (int)($profile['user_id'] ?? 0))->fetchColumn();
+    // Fetch member's workout location & gym_id
+    $workoutLocation = function_exists('resolve_member_workout_location')
+        ? resolve_member_workout_location($profile)
+        : (strtolower(trim((string) ($profile['workout_location'] ?? 'home'))) === 'gym' ? 'gym' : 'home');
+    $memberGymId = $workoutLocation === 'home'
+        ? 0
+        : (int) $pdo->query('SELECT gym_id FROM gym_members WHERE user_id = ' . (int)($profile['user_id'] ?? 0))->fetchColumn();
 
     // 2. Filter exercises by difficulty_level <= experience_level AND gym_id (including universal catalog gym_id = 0)
     //    Order gym-owned rows before global (gym_id = 0) so deduplicating by name prefers the gym's custom version.
@@ -322,11 +347,14 @@ function _get_workout_parameters(array $profile, PDO $pdo): array
         $exercises = $stmt->fetchAll();
     }
 
-    // Deduplicate by lowercase exercise name so gym-specific + global rows never appear twice
+    // Deduplicate by lowercase exercise name (and treat "bodyweight squat" as "squat") so duplicates never appear twice
     $seenExNames = [];
     $dedupedExercises = [];
     foreach ($exercises as $exRow) {
         $exKey = strtolower(trim((string) ($exRow['name'] ?? '')));
+        if ($exKey === 'bodyweight squat') {
+            $exKey = 'squat';
+        }
         if ($exKey === '' || isset($seenExNames[$exKey])) {
             continue;
         }
@@ -336,11 +364,11 @@ function _get_workout_parameters(array $profile, PDO $pdo): array
     $exercises = $dedupedExercises;
 
     // 2b. Equipment-aware filtering:
-    //     - Member has a gym with `gym_equipment` rows -> match available/in_use equipment + bodyweight
-    //     - Member has no gym ($memberGymId <= 0) -> Home / Bodyweight-only exercises
+    //     - Home mode or no gym -> Bodyweight, household items & light dumbbell-only moves
+    //     - Gym mode with `gym_equipment` rows -> match available/in_use equipment + bodyweight
     $gymEquipItems = [];
     $hasGymInventory = false;
-    if ($memberGymId > 0) {
+    if ($workoutLocation === 'gym' && $memberGymId > 0) {
         $eqStmt = $pdo->prepare("SELECT name, category FROM gym_equipment WHERE gym_id = ? AND status IN ('available', 'in_use')");
         $eqStmt->execute([$memberGymId]);
         $gymEquipItems = $eqStmt->fetchAll(PDO::FETCH_ASSOC);
@@ -349,7 +377,7 @@ function _get_workout_parameters(array $profile, PDO $pdo): array
 
     $equipFiltered = array_values(array_filter(
         $exercises,
-        static fn(array $ex): bool => _is_exercise_available_for_member($ex, $memberGymId, $gymEquipItems, $hasGymInventory)
+        static fn(array $ex): bool => _is_exercise_available_for_member($ex, $memberGymId, $gymEquipItems, $hasGymInventory, $workoutLocation)
     ));
     if (count($equipFiltered) >= 4) {
         $exercises = $equipFiltered;
@@ -787,8 +815,12 @@ function generate_workout_plan(int $memberUserId, ?int $coachId = null, ?int $gy
         $assigned = _select_daily_exercises($dayExercises, $profile, $goal, $targetCount);
         
         $order = 1;
+        $isHomePlan = (function_exists('resolve_member_workout_location') ? resolve_member_workout_location($profile) : 'home') === 'home';
         foreach ($assigned as $ex) {
             [$sets, $reps, $rest, $tempo, $rpe, $notes] = _assign_exercise_details($goal, $expLevel, $ex, (int)($profile['age'] ?? 25));
+            if ($isHomePlan && _is_home_dumbbell_only((string)($ex['equipment'] ?? ''))) {
+                $notes = trim($notes . ' No dumbbells at home? Use filled water bottles, canned goods, or a loaded backpack.');
+            }
 
             $stmt = $pdo->prepare('INSERT INTO training_plan_exercises (plan_id, exercise_id, day_of_week, sequence_order, sets, reps, rest_seconds, tempo, rpe, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
             $stmt->execute([$planId, (int) $ex['exercise_id'], $dayOfWeek, $order++, $sets, $reps, $rest, $tempo, $rpe, $notes]);
@@ -833,8 +865,12 @@ function auto_populate_plan(int $planId, int $memberUserId): void
         $assigned = _select_daily_exercises($dayExercises, $profile, $goal, $targetCount);
         
         $order = 1;
+        $isHomePlan = (function_exists('resolve_member_workout_location') ? resolve_member_workout_location($profile) : 'home') === 'home';
         foreach ($assigned as $ex) {
             [$sets, $reps, $rest, $tempo, $rpe, $notes] = _assign_exercise_details($goal, $expLevel, $ex, (int)($profile['age'] ?? 25));
+            if ($isHomePlan && _is_home_dumbbell_only((string)($ex['equipment'] ?? ''))) {
+                $notes = trim($notes . ' No dumbbells at home? Use filled water bottles, canned goods, or a loaded backpack.');
+            }
 
             $stmt = $pdo->prepare('INSERT INTO training_plan_exercises (plan_id, exercise_id, day_of_week, sequence_order, sets, reps, rest_seconds, tempo, rpe, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
             $stmt->execute([$planId, (int) $ex['exercise_id'], $dayOfWeek, $order++, $sets, $reps, $rest, $tempo, $rpe, $notes]);
@@ -1249,5 +1285,65 @@ function auto_populate_day_focused(int $planId, int $memberUserId, int $dayOfWee
     }
 
     return true;
+}
+
+/**
+ * Build a human-readable workout structure summary that accurately matches the
+ * member's selected training days, session duration, experience level, and goal.
+ */
+function build_dynamic_workout_structure(
+    string $basicGoal,
+    int $expLevel,
+    int $daysPerWeek,
+    int $durationMins,
+    bool $omitOptionalCardio = false,
+    string $workoutLocation = 'gym'
+): string {
+    $days = max(1, min(7, $daysPerWeek));
+    $mins = max(15, min(180, $durationMins));
+    $dayWord = $days === 1 ? 'day' : 'days';
+    $isHome = strtolower(trim($workoutLocation)) === 'home';
+
+    if ($days <= 3) {
+        $splitLabel = 'Full Body';
+    } elseif ($days === 4) {
+        $splitLabel = 'Upper / Lower Split';
+    } else {
+        $splitLabel = 'Push / Pull / Legs Split';
+    }
+
+    if ($isHome) {
+        $focusNote = 'Bodyweight & home-friendly (water bottles/dumbbells optional)';
+        if ($basicGoal === 'fat_loss') {
+            $base = "{$days} {$dayWord} {$splitLabel} Home Workout ({$focusNote}, ~{$mins} mins/session)";
+            return $omitOptionalCardio ? $base : ($base . ' • Optional light cardio on recovery days');
+        }
+        if ($basicGoal === 'endurance') {
+            return "{$days} {$dayWord} {$splitLabel} Home Conditioning & Endurance (~{$mins} mins/session)";
+        }
+        return "{$days} {$dayWord} {$splitLabel} Home Workout ({$focusNote}, ~{$mins} mins/session)";
+    }
+
+    $focusNote = match ($expLevel) {
+        2 => 'Progressive overload',
+        3 => 'Heavy compounds & volume',
+        default => 'Machine & guided compounds',
+    };
+
+    if ($basicGoal === 'fat_loss') {
+        $base = "{$days} {$dayWord} {$splitLabel} Resistance ({$focusNote}, ~{$mins} mins/session)";
+        return $omitOptionalCardio ? $base : ($base . ' • Optional light cardio on recovery days');
+    }
+    if ($basicGoal === 'muscle_gain') {
+        return "{$days} {$dayWord} {$splitLabel} Hypertrophy ({$focusNote}, ~{$mins} mins/session)";
+    }
+    if ($basicGoal === 'strength') {
+        return "{$days} {$dayWord} {$splitLabel} Strength ({$focusNote}, ~{$mins} mins/session)";
+    }
+    if ($basicGoal === 'endurance') {
+        return "{$days} {$dayWord} {$splitLabel} Conditioning & Endurance (~{$mins} mins/session)";
+    }
+
+    return "{$days} {$dayWord} {$splitLabel} Balanced Training ({$focusNote}, ~{$mins} mins/session)";
 }
 

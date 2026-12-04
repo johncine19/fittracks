@@ -49,16 +49,52 @@ function setup_review_page(): void
                 $activity = (string) ($profile['activity_level'] ?? 'sedentary');
 
                 $pdo = db();
-                $wRule = $pdo->prepare('SELECT recommended_workout_structure FROM workout_rules WHERE experience_level = ? AND (biological_sex = ? OR biological_sex = "any") AND primary_goal = ? AND (activity_level = ? OR activity_level = "any") LIMIT 1');
-                $wRule->execute([$expLevel, $sex, $basicGoal, $activity]);
-                $workoutStruct = $wRule->fetchColumn() ?: 'General full body workout 3 times a week.';
+                $confirmDays = max(1, min(7, (int)($profile['weekly_workout_target'] ?? 3)));
+                $confirmMins = max(15, min(180, (int)($profile['preferred_duration_mins'] ?? 45)));
+                $confirmHm = ((float)($profile['height_cm'] ?? 0)) / 100.0;
+                $confirmWkg = (float)($profile['weight_kg'] ?? 0);
+                $confirmBmi = ($confirmHm > 0 && $confirmWkg > 0) ? round($confirmWkg / ($confirmHm * $confirmHm), 1) : null;
+                $confirmUnderweightFatLoss = ($basicGoal === 'fat_loss' && $confirmBmi !== null && $confirmBmi < 18.5);
+                $confirmWorkoutLocation = resolve_member_workout_location($profile);
+
+                $workoutStruct = build_dynamic_workout_structure($basicGoal, $expLevel, $confirmDays, $confirmMins, $confirmUnderweightFatLoss, $confirmWorkoutLocation);
 
                 $dRule = $pdo->prepare('SELECT protein_pct, carbs_pct, fat_pct, notes FROM diet_rules WHERE experience_level = ? AND (biological_sex = ? OR biological_sex = "any") AND primary_goal = ? AND (activity_level = ? OR activity_level = "any") LIMIT 1');
                 $dRule->execute([$expLevel, $sex, $basicGoal, $activity]);
                 $dietInfo = $dRule->fetch();
-                $dietStruct = $dietInfo ? (sprintf('%d%% Protein / %d%% Carbs / %d%% Fat', (int)$dietInfo['protein_pct'], (int)$dietInfo['carbs_pct'], (int)$dietInfo['fat_pct']) . ' - ' . $dietInfo['notes']) : 'Balanced diet.';
-
+                $dietNote = $confirmUnderweightFatLoss
+                    ? 'Maintenance calories applied (calorie deficit disabled while BMI is below 18.5).'
+                    : (string)($dietInfo['notes'] ?? '');
                 $restLabel = (string) ($profile['dietary_restrictions'] ?? 'none');
+                $confirmHcm = (float)($profile['height_cm'] ?? 170);
+                $confirmAge = (int)($profile['age'] ?? 25);
+                $confirmMults = ['sedentary' => 1.2, 'lightly_active' => 1.375, 'moderately_active' => 1.55, 'very_active' => 1.725, 'extra_active' => 1.9];
+                $confirmBmr = 10 * ($confirmWkg > 0 ? $confirmWkg : 70) + 6.25 * ($confirmHcm > 0 ? $confirmHcm : 170) - 5 * ($confirmAge > 0 ? $confirmAge : 25) + ($sex === 'female' ? -161 : 5);
+                $confirmCals = $confirmBmr * ($confirmMults[$activity] ?? 1.375);
+                $confirmSecLower = strtolower(trim((string)($profile['secondary_focus'] ?? '')));
+                $confirmSixPack = str_contains($confirmSecLower, 'six-pack') || str_contains($confirmSecLower, 'six pack');
+                if ($basicGoal === 'fat_loss' && !$confirmUnderweightFatLoss) {
+                    $confirmCals -= 500;
+                } elseif ($basicGoal === 'muscle_gain') {
+                    $confirmCals += $confirmSixPack ? 150 : 300;
+                } elseif ($basicGoal === 'strength') {
+                    $confirmCals += 200;
+                } elseif ($basicGoal === 'endurance') {
+                    $confirmCals += 150;
+                }
+                $confirmCalsInt = max(1200, (int) round($confirmCals));
+                if ($dietInfo) {
+                    $cMacros = calculate_macro_targets($confirmCalsInt, $confirmWkg, $basicGoal, $dietInfo, $restLabel);
+                    $dietStruct = sprintf(
+                        '%d%% Protein (%dg) / %d%% Carbs (%dg) / %d%% Fat (%dg)',
+                        $cMacros['protein_pct'], $cMacros['protein_g'],
+                        $cMacros['carbs_pct'], $cMacros['carbs_g'],
+                        $cMacros['fat_pct'], $cMacros['fat_g']
+                    ) . ($dietNote !== '' ? ' - ' . $dietNote : '');
+                } else {
+                    $dietStruct = 'Balanced diet.';
+                }
+
                 $restText = ($restLabel !== '' && $restLabel !== 'none') ? " (Tailored for " . ucwords(str_replace('-', ' ', $restLabel)) . " preferences)" : "";
                 $secText = !empty($profile['secondary_focus']) ? "\n\n**Secondary Focus Areas:**\n" . $profile['secondary_focus'] : '';
                 $msgBody = "Based on your goal to **" . $currentGoal . "**, your personalized workout and nutrition plans are now active!\n\n**Workout Structure:**\n$workoutStruct\n\n**Diet & Macros$restText:**\n$dietStruct" . $secText;
@@ -72,28 +108,11 @@ function setup_review_page(): void
                 }
             }
 
-            // If the member skipped circumference measurements, notify them so they remember to measure later
-            $isFemaleConfirm = (($profile['biological_sex'] ?? 'male') === 'female');
-            if (empty($profile['waist_cm']) || empty($profile['neck_cm']) || ($isFemaleConfirm && empty($profile['hip_cm']))) {
-                try {
-                    $alreadySent = scalar('SELECT 1 FROM notifications WHERE user_id = ? AND title LIKE "%Body Measurements%" LIMIT 1', [$user['user_id']]);
-                    if (!$alreadySent) {
-                        $measRequiredText = $isFemaleConfirm ? 'neck, waist & hip' : 'neck & waist';
-                        notify_user(
-                            (int) $user['user_id'],
-                            'system',
-                            '📏 Complete Your Body Measurements',
-                            'You skipped circumference measurements during signup. Add your ' . $measRequiredText . ' in your profile (or have a gym trainer measure you) to unlock Navy Body Fat % tracking.'
-                        );
-                    }
-                } catch (Throwable) {
-                }
-            }
-
             flash('Setup complete! Your personalized fitness journey is ready.', 'success');
             $hasMembership = scalar('SELECT 1 FROM memberships WHERE user_id = ? AND status IN ("active", "pending")', [$user['user_id']]);
             $hasGym = scalar('SELECT 1 FROM gym_members WHERE user_id = ?', [$user['user_id']]);
-            if (!$hasMembership && !$hasGym) {
+            $confirmLoc = resolve_member_workout_location($profile);
+            if ($confirmLoc === 'gym' && !$hasMembership && !$hasGym) {
                 redirect('gym_selection');
             }
             redirect('dashboard');
@@ -194,22 +213,8 @@ function setup_review_page(): void
     $activity = (string) ($profile['activity_level'] ?? 'sedentary');
 
     $pdo = db();
-    $wRule = $pdo->prepare('SELECT recommended_workout_structure FROM workout_rules WHERE experience_level = ? AND (biological_sex = ? OR biological_sex = "any") AND primary_goal = ? AND (activity_level = ? OR activity_level = "any") LIMIT 1');
-    $wRule->execute([$expLevel, $sex, $basicGoal, $activity]);
-    $workoutStruct = $wRule->fetchColumn();
-    if (!$workoutStruct) {
-        $wRule->execute([1, 'any', $basicGoal, 'any']);
-        $workoutStruct = $wRule->fetchColumn() ?: 'General full body workout 3 times a week.';
-    }
-
-    $dRule = $pdo->prepare('SELECT protein_pct, carbs_pct, fat_pct, notes FROM diet_rules WHERE experience_level = ? AND (biological_sex = ? OR biological_sex = "any") AND primary_goal = ? AND (activity_level = ? OR activity_level = "any") LIMIT 1');
-    $dRule->execute([$expLevel, $sex, $basicGoal, $activity]);
-    $dietInfo = $dRule->fetch();
-    if (!$dietInfo) {
-        $dRule->execute([1, 'any', $basicGoal, 'any']);
-        $dietInfo = $dRule->fetch();
-    }
-    $dietStruct = $dietInfo ? (sprintf('%d%% Protein / %d%% Carbs / %d%% Fat', (int)$dietInfo['protein_pct'], (int)$dietInfo['carbs_pct'], (int)$dietInfo['fat_pct']) . ' - ' . $dietInfo['notes']) : 'Balanced diet.';
+    $daysPerWeek = max(1, min(7, (int)($profile['weekly_workout_target'] ?? 3)));
+    $durationMins = max(15, min(180, (int)($profile['preferred_duration_mins'] ?? 45)));
 
     // Biometrics calculation
     $hM = ((float)($profile['height_cm'] ?? 0)) / 100.0;
@@ -232,25 +237,24 @@ function setup_review_page(): void
             $bmiBadgeColor = '#ef4444';
         }
     }
+    $isUnderweightFatLoss = ($basicGoal === 'fat_loss' && $bmi !== null && $bmi < 18.5);
+    $workoutLocation = resolve_member_workout_location($profile);
 
-    // Navy Body Fat % estimate
-    $userNeck = (float)($profile['neck_cm'] ?? 0);
-    $userWaist = (float)($profile['waist_cm'] ?? 0);
-    $userHip = (float)($profile['hip_cm'] ?? 0);
-    $userHeight = (float)($profile['height_cm'] ?? 0);
-    $bfEst = null;
-    if ($userHeight > 0 && $userNeck > 0 && $userWaist > 0) {
-        if ($sex !== 'female' && $userWaist > $userNeck) {
-            $bfCalc = 495 / (1.0324 - 0.19077 * log10($userWaist - $userNeck) + 0.15456 * log10($userHeight)) - 450;
-            if ($bfCalc >= 3 && $bfCalc <= 65) $bfEst = round($bfCalc, 1);
-        } elseif ($sex === 'female' && $userHip > 0 && ($userWaist + $userHip) > $userNeck) {
-            $bfCalc = 495 / (1.29579 - 0.35004 * log10($userWaist + $userHip - $userNeck) + 0.22100 * log10($userHeight)) - 450;
-            if ($bfCalc >= 3 && $bfCalc <= 65) $bfEst = round($bfCalc, 1);
-        }
+    $workoutStruct = build_dynamic_workout_structure($basicGoal, $expLevel, $daysPerWeek, $durationMins, $isUnderweightFatLoss, $workoutLocation);
+
+    $dRule = $pdo->prepare('SELECT protein_pct, carbs_pct, fat_pct, notes FROM diet_rules WHERE experience_level = ? AND (biological_sex = ? OR biological_sex = "any") AND primary_goal = ? AND (activity_level = ? OR activity_level = "any") LIMIT 1');
+    $dRule->execute([$expLevel, $sex, $basicGoal, $activity]);
+    $dietInfo = $dRule->fetch();
+    if (!$dietInfo) {
+        $dRule->execute([1, 'any', $basicGoal, 'any']);
+        $dietInfo = $dRule->fetch();
     }
+    $dietNote = $isUnderweightFatLoss
+        ? 'Maintenance calories applied (calorie deficit disabled while BMI is below 18.5).'
+        : (string)($dietInfo['notes'] ?? '');
+    $dietStruct = $dietInfo ? (sprintf('%d%% Protein / %d%% Carbs / %d%% Fat', (int)$dietInfo['protein_pct'], (int)$dietInfo['carbs_pct'], (int)$dietInfo['fat_pct']) . ($dietNote !== '' ? ' - ' . $dietNote : '')) : 'Balanced diet.';
 
-    $daysPerWeek = max(1, min(7, (int)($profile['weekly_workout_target'] ?? 3)));
-    $durationMins = max(15, min(180, (int)($profile['preferred_duration_mins'] ?? 45)));
+    $userHeight = (float)($profile['height_cm'] ?? 0);
 
     // Caloric Baseline (Mifflin-St Jeor BMR, Activity Multiplier, TDEE, and Goal Target)
     $ageYrs = (int)($profile['age'] ?? 25);
@@ -278,8 +282,12 @@ function setup_review_page(): void
 
         $calRaw = $tdeeRaw;
         if ($basicGoal === 'fat_loss') {
-            $calRaw -= 500;
-            $calDeltaLabel = '−500 kcal';
+            if ($isUnderweightFatLoss) {
+                $calDeltaLabel = 'Maintenance · BMI guardrail';
+            } else {
+                $calRaw -= 500;
+                $calDeltaLabel = '−500 kcal';
+            }
         } elseif ($basicGoal === 'muscle_gain') {
             $surplus = $hasSixPackSec ? 150 : 300;
             $calRaw += $surplus;
@@ -299,6 +307,15 @@ function setup_review_page(): void
         default => 'Starter / Beginner',
     };
     $dietRest = (string)($profile['dietary_restrictions'] ?? 'none');
+    if ($dietInfo && $targetCalEst !== null) {
+        $previewMacros = calculate_macro_targets($targetCalEst, $wKg, $basicGoal, $dietInfo, $dietRest);
+        $dietStruct = sprintf(
+            '%d%% Protein (%dg) / %d%% Carbs (%dg) / %d%% Fat (%dg)',
+            $previewMacros['protein_pct'], $previewMacros['protein_g'],
+            $previewMacros['carbs_pct'], $previewMacros['carbs_g'],
+            $previewMacros['fat_pct'], $previewMacros['fat_g']
+        ) . ($dietNote !== '' ? ' - ' . $dietNote : '');
+    }
 
     render_header('Review Your Setup', null);
 ?>
@@ -894,6 +911,124 @@ function setup_review_page(): void
                 padding: 8px 10px;
             }
         }
+
+        /* Compact 90%-scale desktop proportions so Setup Review fits cleanly at 100% browser zoom */
+        @media (min-width: 901px) {
+            .review-viewport {
+                padding: 20px 20px 24px;
+            }
+            .review-container {
+                max-width: 1180px;
+                padding: 24px 26px 20px;
+                border-radius: 20px;
+                gap: 16px;
+            }
+            .review-header-bar {
+                padding-bottom: 12px;
+                gap: 12px;
+            }
+            .review-brand-icon {
+                width: 32px;
+                height: 32px;
+            }
+            .review-brand-name {
+                font-size: 17px;
+            }
+            .review-brand-badge {
+                font-size: 10px;
+                padding: 2px 8px;
+            }
+            .review-stepper-title {
+                font-size: 11px;
+            }
+            .review-title-text h1 {
+                font-size: 22px;
+                margin-bottom: 2px;
+            }
+            .review-title-text p {
+                font-size: 12.5px;
+            }
+            .review-horizontal-grid {
+                gap: 14px;
+            }
+            .review-section-card {
+                padding: 16px 18px;
+                border-radius: 15px;
+            }
+            .review-section-header {
+                margin-bottom: 12px;
+            }
+            .review-section-title {
+                font-size: 14.5px;
+            }
+            .review-section-desc {
+                font-size: 11.5px;
+                margin-top: 2px;
+            }
+            .review-edit-btn {
+                font-size: 10.5px;
+                padding: 2px 5px;
+            }
+            .review-goal-callout {
+                padding: 11px 13px;
+                margin-bottom: 10px;
+                border-radius: 10px;
+            }
+            .review-goal-name {
+                font-size: 14.5px;
+            }
+            .review-goal-meta {
+                font-size: 11px;
+                margin-top: 3px;
+            }
+            .review-plan-preview {
+                padding: 11px 13px;
+                gap: 8px;
+                border-radius: 10px;
+            }
+            .review-plan-row {
+                font-size: 11.5px;
+                line-height: 1.4;
+            }
+            .review-plan-title {
+                font-size: 10px;
+            }
+            .review-grid-stats {
+                gap: 8px;
+            }
+            .review-stat-box {
+                padding: 6px 4px 8px;
+            }
+            .review-stat-label {
+                font-size: 9.5px;
+            }
+            .review-stat-value {
+                font-size: 13px;
+            }
+            .review-stat-value small {
+                font-size: 10px;
+            }
+            .review-highlight-summary {
+                padding: 10px 12px;
+                margin-top: 10px;
+                font-size: 11px;
+                border-radius: 10px;
+            }
+            .review-actions-bar {
+                padding-top: 14px;
+                margin-top: 2px;
+            }
+            .btn-confirm-all {
+                font-size: 13px;
+                padding: 10px 22px;
+                border-radius: 10px;
+            }
+            .btn-back-setup {
+                font-size: 12px;
+                padding: 8px 12px;
+                border-radius: 8px;
+            }
+        }
     </style>
 
     <div class="review-viewport">
@@ -973,6 +1108,14 @@ function setup_review_page(): void
                                 <?php endif; ?>
                             </div>
                         </div>
+
+                        <?php if ($isUnderweightFatLoss): ?>
+                            <div style="margin-bottom: 12px; padding: 10px 12px; border-radius: 10px; background: rgba(245, 158, 11, 0.1); border: 1px solid rgba(245, 158, 11, 0.35); color: #92400e; font-size: 11.5px; line-height: 1.45;">
+                                <strong style="display: block; margin-bottom: 2px; color: #78350f;">BMI Safety Guardrail (BMI <?= h((string)$bmi) ?> — Underweight)</strong>
+                                A calorie deficit is disabled below BMI 18.5. Your daily target is held at maintenance, and we recommend switching to <strong>Gaining lean body mass</strong> or <strong>Body recomposition</strong>.
+                                <a href="index.php?page=setup_goal&amp;edit=1" style="display: inline-block; margin-left: 4px; color: #b45309; font-weight: 700; text-decoration: underline;">Switch Goal &rarr;</a>
+                            </div>
+                        <?php endif; ?>
 
                         <div class="review-plan-preview">
                             <div class="review-plan-row">
@@ -1067,24 +1210,16 @@ function setup_review_page(): void
                         </div>
                     </div>
 
-                    <div style="display: grid; grid-template-columns: <?= ($bmi !== null && $bfEst !== null) ? 'repeat(2, 1fr)' : '1fr' ?>; gap: 8px; margin-top: 14px;">
-                        <?php if ($bmi !== null): ?>
+                    <?php if ($bmi !== null): ?>
+                        <div style="display: grid; grid-template-columns: 1fr; gap: 8px; margin-top: 14px;">
                             <div class="review-stat-box" style="border-color: rgba(132, 204, 22, 0.4); background: rgba(132, 204, 22, 0.06);">
                                 <span class="review-stat-label">BMI</span>
                                 <span class="review-stat-value" style="color: <?= $bmiBadgeColor ?>;">
                                     <?= $bmi ?> <small style="color: <?= $bmiBadgeColor ?>; font-weight:700;">(<?= $bmiCategory ?>)</small>
                                 </span>
                             </div>
-                        <?php endif; ?>
-                        <?php if ($bfEst !== null): ?>
-                            <div class="review-stat-box" style="border-color: rgba(132, 204, 22, 0.4); background: rgba(132, 204, 22, 0.06);">
-                                <span class="review-stat-label">Est. Body Fat</span>
-                                <span class="review-stat-value" style="color: #65a30d;">
-                                    <?= $bfEst ?> <small>% (Navy)</small>
-                                </span>
-                            </div>
-                        <?php endif; ?>
-                    </div>
+                        </div>
+                    <?php endif; ?>
 
                     <?php if ($bmrEst !== null && $tdeeEst !== null && $targetCalEst !== null): ?>
                         <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 8px;">
@@ -1177,7 +1312,7 @@ function setup_review_page(): void
                                 <p class="review-section-desc">Training frequency, duration &amp; habit baseline</p>
                             </div>
                             <div class="review-edit-actions">
-                                <a href="index.php?page=setup_profile&amp;edit=1&amp;step=5" class="review-edit-btn" title="Edit schedule and training days">
+                                <a href="index.php?page=setup_profile&amp;edit=1&amp;step=4" class="review-edit-btn" title="Edit schedule and training days">
                                     <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg>
                                     Edit
                                 </a>
@@ -1201,14 +1336,18 @@ function setup_review_page(): void
                                 <span class="review-stat-label">Session Length</span>
                                 <span class="review-stat-value"><?= $durationMins ?> <small>mins</small></span>
                             </div>
-                            <div class="review-stat-box" style="grid-column: span 2;">
+                            <div class="review-stat-box">
+                                <span class="review-stat-label">Training Location</span>
+                                <span class="review-stat-value" style="font-size: 13.5px;"><?= $workoutLocation === 'home' ? 'Home Workout' : 'With Gym' ?></span>
+                            </div>
+                            <div class="review-stat-box">
                                 <span class="review-stat-label">Dietary Preference</span>
                                 <span class="review-stat-value" style="font-size: 13.5px;"><?= h(ucwords(str_replace('-', ' ', $dietRest))) ?></span>
                             </div>
                             <div class="review-stat-box" style="grid-column: span 2; padding: 10px 12px;">
                                 <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 7px;">
                                     <span class="review-stat-label">Enforced Training Days</span>
-                                    <a href="index.php?page=setup_profile&amp;edit=1&amp;step=5" style="font-size: 11px; font-weight: 700; color: #65a30d; text-decoration: none; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap;">
+                                    <a href="index.php?page=setup_profile&amp;edit=1&amp;step=4" style="font-size: 11px; font-weight: 700; color: #65a30d; text-decoration: none; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap;">
                                         <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
                                             <path d="M12 20h9" />
                                             <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
@@ -1265,7 +1404,7 @@ function setup_review_page(): void
                     <?= csrf_field() ?>
                     <input type="hidden" name="action" value="confirm_setup">
                     <button type="submit" class="btn-confirm-all">
-                        <span><?= ($hasMembership || $hasGym) ? 'Confirm &amp; Continue to Dashboard' : 'Confirm &amp; Choose Gym' ?></span>
+                        <span><?= $workoutLocation === 'home' ? 'Confirm &amp; Start Home Plan' : (($hasMembership || $hasGym) ? 'Confirm &amp; Continue to Dashboard' : 'Confirm &amp; Choose Gym') ?></span>
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
                             <line x1="5" y1="12" x2="19" y2="12"></line>
                             <polyline points="12 5 19 12 12 19"></polyline>

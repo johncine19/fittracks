@@ -433,6 +433,23 @@ function gym_onboarding_page(): void
         }
         .onboarding-stepper .stepper-item {
             gap: 4px !important;
+            background: transparent !important;
+            border-radius: 8px;
+            transition: background-color 0.15s ease, color 0.15s ease;
+        }
+        .onboarding-stepper .stepper-item:hover,
+        .onboarding-stepper .stepper-item:focus-visible,
+        .onboarding-stepper .stepper-item:active {
+            background: rgba(15, 23, 42, 0.04) !important;
+            box-shadow: none !important;
+            transform: none !important;
+            filter: none !important;
+        }
+        .onboarding-stepper .stepper-item:hover .stepper-label {
+            color: #0f172a !important;
+        }
+        .onboarding-stepper .stepper-item.active:hover .stepper-label {
+            color: #4d7c0f !important;
         }
         .onboarding-stepper .stepper-label {
             font-size: 11.5px !important;
@@ -902,31 +919,124 @@ function gym_onboarding_page(): void
         }
 
         /* Step 2: Required Documents Checklist */
+        .req-docs-top-bar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            flex-wrap: wrap;
+            margin-bottom: 10px;
+        }
         .req-docs-intro {
             font-size: 12.5px;
             color: #475569;
-            margin: 0 0 12px;
+            margin: 0;
             line-height: 1.45;
+        }
+        .req-ready-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 11px;
+            font-weight: 700;
+            padding: 3px 10px;
+            border-radius: 999px;
+            background: #f1f5f9;
+            color: #475569;
+            border: 1px solid #cbd5e1;
+            transition: all 0.2s ease;
+            white-space: nowrap;
+        }
+        .req-ready-pill.is-complete {
+            background: rgba(132, 204, 22, 0.16);
+            color: #3f6212;
+            border-color: rgba(132, 204, 22, 0.45);
+        }
+        .req-flow-strip {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 8px;
+            padding: 9px 11px;
+            border-radius: 10px;
+            background: linear-gradient(135deg, #f8fafc 0%, #f1f5f9 100%);
+            border: 1px solid #e2e8f0;
+            margin-bottom: 12px;
+        }
+        .req-flow-step {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            min-width: 0;
+        }
+        .req-flow-num {
+            width: 22px;
+            height: 22px;
+            border-radius: 999px;
+            background: #0f172a;
+            color: #a3e635;
+            font-size: 11px;
+            font-weight: 800;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+        .req-flow-text {
+            display: flex;
+            flex-direction: column;
+            min-width: 0;
+        }
+        .req-flow-title {
+            font-size: 11.5px;
+            font-weight: 700;
+            color: #0f172a;
+            line-height: 1.2;
+        }
+        .req-flow-sub {
+            font-size: 10px;
+            color: #64748b;
+            line-height: 1.25;
         }
         .req-docs-grid {
             display: grid;
             grid-template-columns: repeat(2, minmax(0, 1fr));
             gap: 10px;
-            margin-bottom: 12px;
+            margin-bottom: 11px;
         }
         .req-doc-card {
-            background: #f8fafc;
-            border: 1px solid #cbd5e1;
-            border-radius: 11px;
-            padding: 11px 13px;
+            background: #ffffff;
+            border: 1.5px solid #e2e8f0;
+            border-radius: 12px;
+            padding: 12px 13px;
             display: flex;
             flex-direction: column;
-            gap: 6px;
+            gap: 7px;
+            transition: border-color 0.18s ease, background-color 0.18s ease, box-shadow 0.18s ease, transform 0.15s ease;
+        }
+        .req-doc-card.is-checkable {
+            cursor: pointer;
+            user-select: none;
+        }
+        .req-doc-card.is-checkable:hover {
+            border-color: #94a3b8;
+            box-shadow: 0 4px 12px rgba(15, 23, 42, 0.05);
         }
         .req-doc-card.is-wide {
             grid-column: 1 / -1;
-            background: rgba(79, 70, 229, 0.04);
+            background: linear-gradient(180deg, rgba(79, 70, 229, 0.04) 0%, #ffffff 100%);
             border-color: rgba(79, 70, 229, 0.25);
+        }
+        .req-doc-card.is-optional-row {
+            grid-column: 1 / -1;
+            background: #f8fafc;
+            border: 1.5px dashed #cbd5e1;
+            padding: 10px 13px;
+            gap: 4px;
+        }
+        .req-doc-card.is-ready {
+            border-color: #84cc16 !important;
+            background: rgba(132, 204, 22, 0.06) !important;
+            box-shadow: 0 0 0 1px rgba(132, 204, 22, 0.25);
         }
         .req-doc-card-head {
             display: flex;
@@ -937,13 +1047,58 @@ function gym_onboarding_page(): void
         .req-doc-card-title {
             display: inline-flex;
             align-items: center;
-            gap: 7px;
+            gap: 9px;
             font-size: 12.5px;
             font-weight: 800;
             color: #0f172a;
         }
+        .req-icon-tile {
+            width: 28px;
+            height: 28px;
+            border-radius: 8px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+        .req-icon-tile.indigo {
+            background: rgba(79, 70, 229, 0.12);
+            color: #4f46e5;
+        }
+        .req-icon-tile.lime {
+            background: rgba(132, 204, 22, 0.16);
+            color: #4d7c0f;
+        }
+        .req-icon-tile.slate {
+            background: #e2e8f0;
+            color: #475569;
+        }
+        .req-doc-head-right {
+            display: inline-flex;
+            align-items: center;
+            gap: 7px;
+            flex-shrink: 0;
+        }
+        .req-check-circle {
+            width: 20px;
+            height: 20px;
+            border-radius: 999px;
+            border: 1.5px solid #cbd5e1;
+            background: #ffffff;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            color: transparent;
+            transition: all 0.18s ease;
+            flex-shrink: 0;
+        }
+        .req-doc-card.is-ready .req-check-circle {
+            border-color: #65a30d;
+            background: #84cc16;
+            color: #090b10;
+        }
         .req-doc-badge {
-            font-size: 10px;
+            font-size: 9.5px;
             font-weight: 800;
             text-transform: uppercase;
             letter-spacing: 0.04em;
@@ -980,31 +1135,77 @@ function gym_onboarding_page(): void
         .req-id-chip {
             display: inline-flex;
             align-items: center;
-            gap: 4px;
+            gap: 5px;
             font-size: 11px;
-            font-weight: 600;
-            color: #1e293b;
+            font-weight: 700;
+            color: #0f172a;
             background: #ffffff;
             border: 1px solid #cbd5e1;
-            border-radius: 6px;
+            border-radius: 7px;
             padding: 3px 8px;
         }
-        .req-docs-tip {
+        .req-id-sub {
+            font-size: 10px;
+            font-weight: 500;
+            color: #64748b;
+            padding-left: 4px;
+            border-left: 1px solid #e2e8f0;
+        }
+        .req-quality-strip {
             display: flex;
-            align-items: flex-start;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
             gap: 8px;
             padding: 9px 12px;
-            border-radius: 9px;
-            background: rgba(132, 204, 22, 0.1);
-            border: 1px solid rgba(132, 204, 22, 0.3);
-            font-size: 11.5px;
-            color: #334155;
-            line-height: 1.4;
+            border-radius: 10px;
+            background: rgba(132, 204, 22, 0.09);
+            border: 1px solid rgba(132, 204, 22, 0.28);
             margin-bottom: 12px;
         }
+        .req-quality-pills {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            align-items: center;
+        }
+        .req-quality-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            font-size: 11px;
+            font-weight: 700;
+            color: #365314;
+        }
+        .req-privacy-note {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            font-size: 10.5px;
+            font-weight: 600;
+            color: #475569;
+        }
         @media (max-width: 640px) {
+            .req-flow-strip,
             .req-docs-grid {
                 grid-template-columns: 1fr;
+            }
+            .req-doc-card-head {
+                flex-wrap: wrap;
+                align-items: flex-start;
+                gap: 6px;
+            }
+            .req-doc-card-title {
+                flex: 1 1 auto;
+                min-width: 0;
+            }
+            .req-doc-card.is-optional-row .req-doc-card-head {
+                flex-direction: column;
+                align-items: flex-start;
+                gap: 6px;
+            }
+            .req-doc-card.is-optional-row .req-doc-badge.optional {
+                margin-left: 37px;
             }
         }
 
@@ -1577,77 +1778,149 @@ function gym_onboarding_page(): void
                         <!-- STEP 2: Required Documents Checklist -->
                         <div class="split-step-pane step-hidden" id="onboarding-pane-2">
                             <div class="onboarding-section-title">What You Need to Register</div>
-                            <p class="req-docs-intro">Please prepare the following documents before proceeding to verification and upload:</p>
+                            <div class="req-docs-top-bar">
+                                <p class="req-docs-intro">Tap each required item once you have it ready on your device:</p>
+                                <span class="req-ready-pill" id="reqReadyPill">0 of 3 required ready</span>
+                            </div>
+
+                            <!-- How Verification Works Mini-Timeline -->
+                            <div class="req-flow-strip">
+                                <div class="req-flow-step">
+                                    <span class="req-flow-num">1</span>
+                                    <div class="req-flow-text">
+                                        <span class="req-flow-title"><?= didit_is_configured() ? 'ID &amp; Selfie via Didit' : 'Owner ID Check' ?></span>
+                                        <span class="req-flow-sub">~2 mins &bull; Automated</span>
+                                    </div>
+                                </div>
+                                <div class="req-flow-step">
+                                    <span class="req-flow-num">2</span>
+                                    <div class="req-flow-text">
+                                        <span class="req-flow-title">Upload Permits</span>
+                                        <span class="req-flow-sub">OCR-assisted scan</span>
+                                    </div>
+                                </div>
+                                <div class="req-flow-step">
+                                    <span class="req-flow-num">3</span>
+                                    <div class="req-flow-text">
+                                        <span class="req-flow-title">FitTrack Review</span>
+                                        <span class="req-flow-sub">Usually &lt; 24 hrs</span>
+                                    </div>
+                                </div>
+                            </div>
 
                             <div class="req-docs-grid">
                                 <!-- 1. Government ID (Didit) -->
-                                <div class="req-doc-card is-wide">
+                                <div class="req-doc-card is-wide is-checkable" role="checkbox" aria-checked="false" tabindex="0" onclick="toggleReqDocReady(this)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleReqDocReady(this);}">
                                     <div class="req-doc-card-head">
                                         <span class="req-doc-card-title">
-                                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#4f46e5" stroke-width="2.2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-                                            <span>1. Valid Government ID <?= didit_is_configured() ? '(via Didit)' : '' ?></span>
+                                            <span class="req-icon-tile indigo">
+                                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                                            </span>
+                                            <span>Valid Government ID <?= didit_is_configured() ? '(via Didit)' : '' ?></span>
                                         </span>
-                                        <span class="req-doc-badge <?= didit_is_configured() ? 'didit' : 'required' ?>"><?= didit_is_configured() ? 'Didit • Choose 1' : 'Required' ?></span>
+                                        <span class="req-doc-head-right">
+                                            <span class="req-doc-badge <?= didit_is_configured() ? 'didit' : 'required' ?>"><?= didit_is_configured() ? 'Didit &bull; Choose 1' : 'Required' ?></span>
+                                            <span class="req-check-circle" aria-hidden="true">
+                                                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2"><polyline points="20 6 9 17 4 12"/></svg>
+                                            </span>
+                                        </span>
                                     </div>
                                     <p class="req-doc-desc">
                                         <?php if (didit_is_configured()): ?>
-                                            In the next step, Didit will let you choose whichever valid ID you have (plus a quick selfie check):
+                                            Choose whichever valid Philippine ID you have (plus a quick selfie). The label on the right is the matching category to pick inside Didit:
                                         <?php else: ?>
                                             Prepare a clear photo or PDF of one Primary Government ID (or one Secondary ID + one Supporting ID):
                                         <?php endif; ?>
                                     </p>
                                     <div class="req-id-chips">
-                                        <span class="req-id-chip">National ID card</span>
+                                        <span class="req-id-chip">PhilSys <span class="req-id-sub">National ID</span></span>
                                         <span class="req-id-chip">Passport</span>
-                                        <span class="req-id-chip">Driving licence</span>
-                                        <span class="req-id-chip">Residence permit</span>
-                                        <span class="req-id-chip">Health Insurance Card</span>
-                                        <span class="req-id-chip">Tax card</span>
-                                        <span class="req-id-chip">Social Security Card</span>
+                                        <span class="req-id-chip">LTO <span class="req-id-sub">Driving licence</span></span>
+                                        <span class="req-id-chip">UMID / SSS <span class="req-id-sub">Social Security Card</span></span>
+                                        <span class="req-id-chip">PhilHealth <span class="req-id-sub">Health Insurance Card</span></span>
+                                        <span class="req-id-chip">TIN ID <span class="req-id-sub">Tax card</span></span>
+                                        <span class="req-id-chip">ACR <span class="req-id-sub">Residence permit</span></span>
                                     </div>
                                 </div>
 
                                 <!-- 2. Business Permit -->
-                                <div class="req-doc-card">
+                                <div class="req-doc-card is-checkable" role="checkbox" aria-checked="false" tabindex="0" onclick="toggleReqDocReady(this)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleReqDocReady(this);}">
                                     <div class="req-doc-card-head">
                                         <span class="req-doc-card-title">
-                                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#65a30d" stroke-width="2.2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
-                                            <span>2. Business Permit</span>
+                                            <span class="req-icon-tile lime">
+                                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+                                            </span>
+                                            <span>Business Permit</span>
                                         </span>
-                                        <span class="req-doc-badge required">Required</span>
+                                        <span class="req-doc-head-right">
+                                            <span class="req-doc-badge required">Required</span>
+                                            <span class="req-check-circle" aria-hidden="true">
+                                                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2"><polyline points="20 6 9 17 4 12"/></svg>
+                                            </span>
+                                        </span>
                                     </div>
                                     <p class="req-doc-desc">DTI Certificate, SEC Registration, or Mayor's Business Permit (PDF, JPG, PNG, or WebP).</p>
                                 </div>
 
                                 <!-- 3. Barangay Clearance -->
-                                <div class="req-doc-card">
+                                <div class="req-doc-card is-checkable" role="checkbox" aria-checked="false" tabindex="0" onclick="toggleReqDocReady(this)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleReqDocReady(this);}">
                                     <div class="req-doc-card-head">
                                         <span class="req-doc-card-title">
-                                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#65a30d" stroke-width="2.2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>
-                                            <span>3. Barangay Clearance</span>
+                                            <span class="req-icon-tile lime">
+                                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>
+                                            </span>
+                                            <span>Barangay Clearance</span>
                                         </span>
-                                        <span class="req-doc-badge required">Required</span>
+                                        <span class="req-doc-head-right">
+                                            <span class="req-doc-badge required">Required</span>
+                                            <span class="req-check-circle" aria-hidden="true">
+                                                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2"><polyline points="20 6 9 17 4 12"/></svg>
+                                            </span>
+                                        </span>
                                     </div>
                                     <p class="req-doc-desc">Current-year Barangay Clearance issued for your gym facility address.</p>
                                 </div>
 
-                                <!-- 4. Optional Supporting Items -->
-                                <div class="req-doc-card is-wide" style="background: #f8fafc; border-color: #cbd5e1;">
+                                <!-- 4. Optional Supporting Items (Compact Secondary Row) -->
+                                <div class="req-doc-card is-optional-row">
                                     <div class="req-doc-card-head">
                                         <span class="req-doc-card-title">
-                                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#64748b" stroke-width="2.2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
-                                            <span>4. Fire Safety Cert. (FSIC) &amp; Facebook Page</span>
+                                            <span class="req-icon-tile slate">
+                                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+                                            </span>
+                                            <span>Fire Safety Cert. (FSIC) &amp; Facebook Page</span>
                                         </span>
-                                        <span class="req-doc-badge optional">Optional</span>
+                                        <span class="req-doc-badge optional">Optional &bull; Faster Review</span>
                                     </div>
-                                    <p class="req-doc-desc">You may also attach your Fire Safety Inspection Certificate (FSIC) and official gym Facebook Page link if available.</p>
+                                    <p class="req-doc-desc">Attach your Fire Safety Inspection Certificate (FSIC) or official gym Facebook Page link if available.</p>
                                 </div>
                             </div>
 
-                            <div class="req-docs-tip">
-                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#65a30d" stroke-width="2.2" style="flex-shrink:0; margin-top:1px;"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
-                                <span><strong>Tip:</strong> Make sure all photos or scans are bright, uncropped, and clearly readable so our team can approve your gym faster.</span>
+                            <div class="req-quality-strip">
+                                <div class="req-quality-pills">
+                                    <span class="req-quality-pill">&check; Bright &amp; glare-free</span>
+                                    <span class="req-quality-pill">&check; All 4 corners visible</span>
+                                    <span class="req-quality-pill">&check; Current-year valid</span>
+                                </div>
+                                <span class="req-privacy-note">
+                                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                                    Encrypted &bull; Used strictly for verification
+                                </span>
                             </div>
+                            <script>
+                                function toggleReqDocReady(card) {
+                                    const next = !card.classList.contains('is-ready');
+                                    card.classList.toggle('is-ready', next);
+                                    card.setAttribute('aria-checked', next ? 'true' : 'false');
+                                    const total = document.querySelectorAll('#onboarding-pane-2 .req-doc-card.is-checkable').length;
+                                    const ready = document.querySelectorAll('#onboarding-pane-2 .req-doc-card.is-checkable.is-ready').length;
+                                    const pill = document.getElementById('reqReadyPill');
+                                    if (pill) {
+                                        pill.textContent = ready === total ? `All ${total} required ready ✓` : `${ready} of ${total} required ready`;
+                                        pill.classList.toggle('is-complete', ready === total);
+                                    }
+                                }
+                            </script>
 
                             <!-- Step 2 Navigation Row -->
                             <div class="onboarding-nav-row">
@@ -2012,9 +2285,9 @@ function gym_onboarding_page(): void
                                 </div>
                             </div>
 
-                            <!-- Step 4 Navigation Row -->
+                            <!-- Step 3 Navigation Row -->
                             <div class="onboarding-nav-row">
-                                <button type="button" class="split-back-btn" onclick="goToStep(3)">
+                                <button type="button" class="split-back-btn" onclick="goToStep(2)">
                                     <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
                                         <line x1="19" y1="12" x2="5" y2="12"></line>
                                         <polyline points="12 19 5 12 12 5"></polyline>
@@ -2832,8 +3105,8 @@ function gym_onboarding_page(): void
     function goToStep(targetStep) {
         if (targetStep === currentStep) return;
 
-        // Moving forward to Step 2: Validate Step 1
-        if (targetStep >= 2) {
+        // Moving forward to Step 2+: Validate Step 1
+        if (targetStep > currentStep && targetStep >= 2) {
             const gn = document.getElementById('gym_name');
             const gc = document.getElementById('gym_contact_info');
             const st = document.getElementById('street');

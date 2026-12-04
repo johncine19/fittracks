@@ -6,6 +6,74 @@ declare(strict_types=1);
  */
 
 /**
+ * Computes daily macro targets (grams & effective %) with a body-weight-based
+ * protein ceiling (g/kg) so lighter members do not get unrealistic 3+ g/kg targets
+ * from pure percentage splits. Remaining calories are distributed between carbs
+ * and fats using the diet_rules carb:fat ratio.
+ *
+ * @return array{protein_g:int, carbs_g:int, fat_g:int, protein_pct:int, carbs_pct:int, fat_pct:int, protein_g_per_kg:float|null}
+ */
+function calculate_macro_targets(
+    int $targetCals,
+    float $weightKg,
+    string $basicGoal,
+    array $dietRule = [],
+    string $dietRestriction = 'none'
+): array {
+    $cals = max(1200, $targetCals);
+    $ruleP = max(10, (int) ($dietRule['protein_pct'] ?? 30));
+    $ruleC = max(10, (int) ($dietRule['carbs_pct'] ?? 45));
+    $ruleF = max(10, (int) ($dietRule['fat_pct'] ?? 25));
+
+    $rawProteinG = ($cals * ($ruleP / 100.0)) / 4.0;
+    $proteinG = $rawProteinG;
+
+    if ($weightKg > 0) {
+        $restLower = strtolower(trim($dietRestriction));
+        $isPlantBased = in_array($restLower, ['vegetarian', 'vegan'], true);
+
+        if (in_array($basicGoal, ['fat_loss', 'muscle_gain', 'strength'], true)) {
+            $minGPerKg = $isPlantBased ? 1.4 : 1.6;
+            $maxGPerKg = $isPlantBased ? 1.8 : 2.2;
+        } else {
+            $minGPerKg = 1.2;
+            $maxGPerKg = $isPlantBased ? 1.6 : 1.8;
+        }
+
+        // Cap protein at healthy g/kg ceiling, and ensure a sensible floor without exceeding 45% of calories
+        $maxProteinFromCals = ($cals * 0.45) / 4.0;
+        $minProteinG = min($weightKg * $minGPerKg, $maxProteinFromCals);
+        $maxProteinG = min($weightKg * $maxGPerKg, $maxProteinFromCals);
+        $proteinG = max($minProteinG, min($rawProteinG, $maxProteinG));
+    }
+
+    $proteinGInt = (int) round($proteinG);
+    $proteinCals = $proteinGInt * 4;
+    $remCals = max(0, $cals - $proteinCals);
+
+    $cfSum = max(1, $ruleC + $ruleF);
+    $carbShare = $ruleC / $cfSum;
+    $fatShare = $ruleF / $cfSum;
+
+    $carbsGInt = (int) round(($remCals * $carbShare) / 4.0);
+    $fatGInt = (int) round(($remCals * $fatShare) / 9.0);
+
+    $proteinPct = (int) round(($proteinCals / $cals) * 100);
+    $carbsPct = (int) round((($carbsGInt * 4) / $cals) * 100);
+    $fatPct = max(1, 100 - $proteinPct - $carbsPct);
+
+    return [
+        'protein_g'        => $proteinGInt,
+        'carbs_g'          => $carbsGInt,
+        'fat_g'            => $fatGInt,
+        'protein_pct'      => $proteinPct,
+        'carbs_pct'        => $carbsPct,
+        'fat_pct'          => $fatPct,
+        'protein_g_per_kg' => $weightKg > 0 ? round($proteinGInt / $weightKg, 2) : null,
+    ];
+}
+
+/**
  * Scales a `food_items` row to a target meal calorie budget using the food's ACTUAL
  * nutritional profile (calories, protein, carbs, fat) and real `serving_size` rather
  * than a hardcoded kcal/g density or forced macro ratio.
@@ -194,13 +262,18 @@ function generate_dietary_plan(int $memberUserId, ?int $trainerId = null, bool $
     ];
     $tdee = $bmr * ($multipliers[$profile['activity_level'] ?? 'moderately_active'] ?? 1.375);
 
-    // 5. Goal Calorie Adjustment (-500 deficit fat_loss, +300 surplus muscle_gain or +150 lean surplus if paired with six-pack, +200 strength, +150 endurance, 0 maintenance; 1200 kcal floor)
+    // 5. Goal Calorie Adjustment (-500 deficit fat_loss unless underweight BMI < 18.5, +300 surplus muscle_gain or +150 lean surplus if paired with six-pack, +200 strength, +150 endurance, 0 maintenance; 1200 kcal floor)
+    $bmi = ($h > 0 && $w > 0) ? round($w / (($h / 100) ** 2), 1) : null;
+    $isUnderweightFatLoss = ($basicGoal === 'fat_loss' && $bmi !== null && $bmi < 18.5);
     $secondaryFocusLower = strtolower(trim((string)($profile['secondary_focus'] ?? '')));
     $hasSixPackFocus = str_contains($secondaryFocusLower, 'six-pack') || str_contains($secondaryFocusLower, 'six pack');
 
     $targetCals = $tdee;
     if ($basicGoal === 'fat_loss') {
-        $targetCals -= 500;
+        // Safety guardrail: do not assign a calorie deficit when BMI is underweight (< 18.5)
+        if (!$isUnderweightFatLoss) {
+            $targetCals -= 500;
+        }
     } elseif ($basicGoal === 'muscle_gain') {
         $targetCals += $hasSixPackFocus ? 150 : 300;
     } elseif ($basicGoal === 'strength') {
@@ -222,14 +295,12 @@ function generate_dietary_plan(int $memberUserId, ?int $trainerId = null, bool $
         $dRule->execute(['general_health', 1]);
         $rule = $dRule->fetch(PDO::FETCH_ASSOC);
     }
-    $p_pct = ((int)($rule['protein_pct'] ?? 35)) / 100;
-    $c_pct = ((int)($rule['carbs_pct'] ?? 35)) / 100;
-    $f_pct = ((int)($rule['fat_pct'] ?? 30)) / 100;
+    $rawRestrictionForMacros = trim((string)($profile['dietary_restrictions'] ?? 'none'));
+    $macroTargets = calculate_macro_targets($targetCals, $w, $basicGoal, is_array($rule) ? $rule : [], $rawRestrictionForMacros);
 
-    // Convert macro calories to daily grams (Protein = 4 kcal/g, Carbs = 4 kcal/g, Fat = 9 kcal/g)
-    $p_g = (int) round(($targetCals * $p_pct) / 4);
-    $c_g = (int) round(($targetCals * $c_pct) / 4);
-    $f_g = (int) round(($targetCals * $f_pct) / 9);
+    $p_g = $macroTargets['protein_g'];
+    $c_g = $macroTargets['carbs_g'];
+    $f_g = $macroTargets['fat_g'];
 
     // 7. Archive any existing active plans FOR THIS GYM ONLY (never overwrite plans from other gyms)
     if ($scopedGymId !== null) {

@@ -35,6 +35,18 @@ function plans_page(): void
             ]);
 
             audit_log($user['user_id'], 'edit', 'plan', (string) post('id'), json_encode(['plan_name' => post('plan_name'), 'price' => $price, 'is_popular' => $isPopular]));
+            if (post('ajax') === '1' || (!empty($_SERVER['HTTP_X_REQUESTED_WITH']) && strtolower((string)$_SERVER['HTTP_X_REQUESTED_WITH']) === 'xmlhttprequest')) {
+                if (ob_get_level()) ob_clean();
+                header('Content-Type: application/json; charset=utf-8');
+                echo json_encode([
+                    'success' => true,
+                    'message' => post('plan_name') . ' updated.',
+                    'plan_id' => (int) post('id'),
+                    'plan_name' => (string) post('plan_name'),
+                    'is_popular' => $isPopular,
+                ]);
+                exit;
+            }
             flash('Membership plan updated.');
         } else {
             $price = (float) post('price');
@@ -70,6 +82,9 @@ function plans_page(): void
                 <p class="plans-header-desc">Configure gym facility access tiers. Personal Training packages, session fees, and trainer commissions are managed separately under <a href="index.php?page=commissions&tab=settings" style="color:var(--lime); font-weight:700; text-decoration:none;">Trainer Commissions &rarr;</a></p>
             </div>
             <div class="plans-header-actions">
+                <button type="button" id="saveAllPlansBtn" onclick="saveAllModifiedPlans()" class="btn-save-all-plans" style="display: none;">
+                    <span>Save All Changes</span>
+                </button>
                 <button type="button" onclick="addPlan()" class="btn-add-plan">
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
                         <line x1="12" y1="5" x2="12" y2="19" />
@@ -157,13 +172,13 @@ function plans_page(): void
                                 <span class="popular-checkbox-text">Highlight as "Most Popular" Plan</span>
                             </label>
 
-                            <label class="plan-label">
+                            <label class="plan-label plan-features-label">
                                 Feature Bullet Points
                                 <span class="field-hint">Enter one feature per line. Checkmarks (✓) will be auto-rendered.</span>
-                                <textarea name="description" rows="6" class="form-control plan-input plan-textarea" placeholder="Full Gym Access&#10;Group Class Bookings&#10;Locker Room Access"><?= h((string)($plan['description'] ?? '')) ?></textarea>
+                                <textarea name="description" rows="7" class="form-control plan-input plan-textarea" placeholder="Full Gym Access&#10;Group Class Bookings&#10;Locker Room Access"><?= h((string)($plan['description'] ?? '')) ?></textarea>
                             </label>
 
-                            <div style="display: flex; gap: 10px; align-items: center; margin-top: 8px;">
+                            <div class="plan-card-actions">
                                 <button type="submit" class="btn btn-primary plan-save-btn" style="flex: 1;">
                                     Save <?= h($plan['plan_name']) ?> Changes
                                 </button>
@@ -230,13 +245,44 @@ function plans_page(): void
             flex-shrink: 0;
         }
 
+        .btn-save-all-plans {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            background: color-mix(in srgb, var(--lime) 14%, transparent);
+            color: var(--lime);
+            font-weight: 700;
+            font-size: 13px;
+            padding: 9px 16px;
+            border-radius: 9px;
+            border: 1px solid color-mix(in srgb, var(--lime) 40%, transparent);
+            cursor: pointer;
+            transition: all 0.15s ease;
+            white-space: nowrap;
+        }
+        .btn-save-all-plans:hover {
+            background: color-mix(in srgb, var(--lime) 24%, transparent);
+        }
+        .plan-dirty-badge {
+            display: inline-block;
+            margin-left: 6px;
+            font-size: 10px;
+            font-weight: 700;
+            padding: 2px 7px;
+            border-radius: 999px;
+            background: rgba(245, 158, 11, 0.16);
+            color: #f59e0b;
+            border: 1px solid rgba(245, 158, 11, 0.35);
+            vertical-align: middle;
+        }
         .btn-add-plan {
             display: inline-flex;
             align-items: center;
             justify-content: center;
             gap: 8px;
             background: var(--lime);
-            color: #0b110e;
+            color: var(--lime-contrast, #080b0d);
             font-weight: 800;
             font-size: 13.5px;
             padding: 10px 20px;
@@ -352,8 +398,8 @@ function plans_page(): void
         }
 
         .plan-edit-card.popular-card {
-            border: 2px solid var(--lime, #84cc16);
-            box-shadow: 0 0 25px rgba(132, 204, 22, 0.15);
+            border: 2px solid var(--lime);
+            box-shadow: 0 0 25px color-mix(in srgb, var(--lime) 18%, transparent);
             background: #111a15;
         }
 
@@ -389,8 +435,8 @@ function plans_page(): void
             display: inline-flex;
             align-items: center;
             gap: 5px;
-            background: var(--lime, #84cc16);
-            color: #0b110e;
+            background: var(--lime);
+            color: var(--lime-contrast, #080b0d);
             font-weight: 800;
             font-size: 11px;
             letter-spacing: 0.4px;
@@ -407,8 +453,21 @@ function plans_page(): void
         .plan-edit-form {
             display: flex;
             flex-direction: column;
-            gap: 16px;
-            margin-top: 18px;
+            flex: 1;
+            gap: 14px;
+            margin-top: 16px;
+        }
+        .plan-features-label {
+            display: flex;
+            flex-direction: column;
+            flex: 1;
+        }
+        .plan-card-actions {
+            display: flex;
+            gap: 10px;
+            align-items: center;
+            margin-top: auto;
+            padding-top: 6px;
         }
 
         .plan-label {
@@ -443,7 +502,7 @@ function plans_page(): void
             outline: none;
             border-color: var(--lime);
             background: rgba(0, 0, 0, 0.5);
-            box-shadow: 0 0 0 3px rgba(199, 255, 34, 0.15);
+            box-shadow: 0 0 0 3px color-mix(in srgb, var(--lime) 18%, transparent);
         }
 
         .price-input-wrap {
@@ -456,7 +515,7 @@ function plans_page(): void
             left: 12px;
             top: 50%;
             transform: translateY(-50%);
-            color: var(--lime, #84cc16);
+            color: var(--lime);
             font-weight: 800;
             font-size: 16px;
             pointer-events: none;
@@ -501,8 +560,10 @@ function plans_page(): void
 
         .plan-textarea {
             resize: vertical;
-            line-height: 1.55;
+            line-height: 1.5;
             font-family: inherit;
+            min-height: 168px;
+            flex: 1;
         }
 
         .plan-save-btn {
@@ -511,17 +572,17 @@ function plans_page(): void
             font-weight: 700;
             border-radius: 8px;
             font-size: 14px;
-            background: var(--lime, #84cc16);
-            color: #0b110e;
+            background: var(--lime);
+            color: var(--lime-contrast, #080b0d);
             border: none;
             cursor: pointer;
-            transition: transform 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+            transition: transform 0.15s ease, box-shadow 0.15s ease, filter 0.15s ease;
         }
 
         .plan-save-btn:hover {
-            background: #73b711;
+            filter: brightness(1.08);
             transform: translateY(-1px);
-            box-shadow: 0 4px 14px rgba(132, 204, 22, 0.35);
+            box-shadow: 0 4px 14px color-mix(in srgb, var(--lime) 35%, transparent);
         }
 
         .plan-save-btn:active {
@@ -543,8 +604,8 @@ function plans_page(): void
 
         [data-theme="light"] .plan-edit-card.popular-card {
             background: #ffffff;
-            border: 2px solid var(--lime, #22c55e);
-            box-shadow: 0 10px 25px -3px rgba(34, 197, 94, 0.18), 0 4px 6px -2px rgba(34, 197, 94, 0.05);
+            border: 2px solid var(--lime);
+            box-shadow: 0 10px 25px -3px color-mix(in srgb, var(--lime) 18%, transparent), 0 4px 6px -2px color-mix(in srgb, var(--lime) 6%, transparent);
         }
 
         [data-theme="light"] .card-header {
@@ -673,7 +734,7 @@ function plans_page(): void
             `,
                 showCancelButton: true,
                 confirmButtonText: 'Add Plan',
-                confirmButtonColor: 'var(--lime-dark, #84cc16)',
+                confirmButtonColor: 'var(--lime)',
                 cancelButtonColor: 'var(--line)',
                 background: 'var(--bg)',
                 color: 'var(--ink)',
@@ -688,8 +749,131 @@ function plans_page(): void
             });
         }
 
-        // Dynamic UI feedback when checking "Highlight as Most Popular Plan"
+        // Save individual plan card via AJAX so edits in other cards are never lost on page reload
+        function updateSaveAllButton() {
+            const dirtyCount = document.querySelectorAll('.plan-edit-form.is-dirty').length;
+            const saveAllBtn = document.getElementById('saveAllPlansBtn');
+            if (saveAllBtn) {
+                saveAllBtn.style.display = dirtyCount > 1 ? 'inline-flex' : 'none';
+                const labelEl = saveAllBtn.querySelector('span');
+                if (labelEl) labelEl.textContent = `Save All Changes (${dirtyCount})`;
+            }
+        }
+
+        function markFormDirty(form, isDirty) {
+            form.classList.toggle('is-dirty', isDirty);
+            const card = form.closest('.plan-edit-card');
+            if (card) {
+                let badge = card.querySelector('.plan-dirty-badge');
+                if (isDirty && !badge) {
+                    const keyBadge = card.querySelector('.plan-key-badge');
+                    if (keyBadge && keyBadge.parentElement) {
+                        badge = document.createElement('span');
+                        badge.className = 'plan-dirty-badge';
+                        badge.textContent = 'Unsaved';
+                        keyBadge.insertAdjacentElement('afterend', badge);
+                    }
+                } else if (!isDirty && badge) {
+                    badge.remove();
+                }
+            }
+            updateSaveAllButton();
+        }
+
+        async function savePlanForm(form, silent = false) {
+            const btn = form.querySelector('.plan-save-btn');
+            const origText = btn ? btn.textContent.trim() : 'Save Changes';
+            if (btn) {
+                btn.disabled = true;
+                btn.textContent = 'Saving...';
+            }
+
+            try {
+                const fd = new FormData(form);
+                fd.set('ajax', '1');
+                const resp = await fetch('index.php?page=plans', {
+                    method: 'POST',
+                    headers: { 'X-Requested-With': 'XMLHttpRequest' },
+                    body: fd
+                });
+                const data = await resp.json();
+                if (!resp.ok || !data || !data.success) {
+                    throw new Error((data && data.message) || 'Failed to save plan');
+                }
+
+                markFormDirty(form, false);
+                const card = form.closest('.plan-edit-card');
+                const titleEl = card ? card.querySelector('.plan-title') : null;
+                if (titleEl && data.plan_name) {
+                    titleEl.textContent = data.plan_name;
+                }
+                if (btn && data.plan_name) {
+                    btn.textContent = `Save ${data.plan_name} Changes`;
+                }
+
+                if (!silent && typeof Swal !== 'undefined') {
+                    Swal.fire({
+                        toast: true,
+                        position: 'top-end',
+                        icon: 'success',
+                        title: data.message || 'Membership plan updated.',
+                        showConfirmButton: false,
+                        timer: 2200,
+                        timerProgressBar: true
+                    });
+                }
+                return true;
+            } catch (err) {
+                if (btn) btn.textContent = origText;
+                if (!silent && typeof Swal !== 'undefined') {
+                    Swal.fire({ icon: 'error', title: 'Save Failed', text: err.message || 'Could not update plan.' });
+                }
+                return false;
+            } finally {
+                if (btn) btn.disabled = false;
+            }
+        }
+
+        async function saveAllModifiedPlans() {
+            const dirtyForms = Array.from(document.querySelectorAll('.plan-edit-form.is-dirty'));
+            if (!dirtyForms.length) return;
+            const saveAllBtn = document.getElementById('saveAllPlansBtn');
+            if (saveAllBtn) saveAllBtn.disabled = true;
+
+            let saved = 0;
+            for (const form of dirtyForms) {
+                if (await savePlanForm(form, true)) {
+                    saved++;
+                }
+            }
+            if (saveAllBtn) saveAllBtn.disabled = false;
+            updateSaveAllButton();
+
+            if (saved > 0 && typeof Swal !== 'undefined') {
+                Swal.fire({
+                    toast: true,
+                    position: 'top-end',
+                    icon: 'success',
+                    title: `${saved} membership plan${saved > 1 ? 's' : ''} saved.`,
+                    showConfirmButton: false,
+                    timer: 2400,
+                    timerProgressBar: true
+                });
+            }
+        }
+
+        // Dynamic UI feedback when checking "Highlight as Most Popular Plan" & AJAX form handling
         document.addEventListener('DOMContentLoaded', () => {
+            document.querySelectorAll('.plan-edit-form').forEach(form => {
+                form.addEventListener('input', () => markFormDirty(form, true));
+                form.addEventListener('change', () => markFormDirty(form, true));
+                form.addEventListener('submit', function(e) {
+                    e.preventDefault();
+                    e.stopImmediatePropagation();
+                    savePlanForm(this, false);
+                });
+            });
+
             document.querySelectorAll('.plan-popular-toggle').forEach(checkbox => {
                 checkbox.addEventListener('change', function() {
                     if (this.checked) {

@@ -791,12 +791,14 @@ function commissions_page(): void
                                     <span style="color:var(--muted); font-size:12px;">—</span>
                                 <?php endif; ?>
                             </td>
-                            <td style="text-align:right">
+                            <td style="text-align:right; white-space:nowrap;">
                                 <?php if ($row['status'] === 'pending'): ?>
-                                    <button class="btn btn-sm" onclick="markPaid(<?= $row['commission_id'] ?>)" style="padding:4px 8px; font-size:12px; background:transparent; color:var(--lime); border:1px solid var(--lime); border-radius:4px; cursor:pointer;">Mark Paid</button>
-                                    <button class="btn btn-sm" onclick="reverseCommission(<?= $row['commission_id'] ?>, 'pending')" style="padding:4px 8px; font-size:12px; background:transparent; color:var(--muted); border:1px solid var(--line); border-radius:4px; cursor:pointer; margin-left:4px;">Cancel</button>
+                                    <div style="display:inline-flex; align-items:center; justify-content:flex-end; gap:6px; flex-wrap:nowrap;">
+                                        <button class="btn btn-sm" onclick="markPaid(<?= $row['commission_id'] ?>)" style="padding:4px 8px; font-size:12px; background:transparent; color:var(--lime); border:1px solid var(--lime); border-radius:4px; cursor:pointer; white-space:nowrap;">Mark Paid</button>
+                                        <button class="btn btn-sm" onclick="reverseCommission(<?= $row['commission_id'] ?>, 'pending')" style="padding:4px 8px; font-size:12px; background:transparent; color:var(--muted); border:1px solid var(--line); border-radius:4px; cursor:pointer; white-space:nowrap;">Cancel</button>
+                                    </div>
                                 <?php elseif ($row['status'] === 'paid' && !$isNegative): ?>
-                                    <button class="btn btn-sm" onclick="reverseCommission(<?= $row['commission_id'] ?>, 'paid')" style="padding:4px 8px; font-size:12px; background:transparent; color:#ef4444; border:1px solid rgba(239, 68, 68, 0.4); border-radius:4px; cursor:pointer;">Reverse</button>
+                                    <button class="btn btn-sm" onclick="reverseCommission(<?= $row['commission_id'] ?>, 'paid')" style="padding:4px 8px; font-size:12px; background:transparent; color:#ef4444; border:1px solid rgba(239, 68, 68, 0.4); border-radius:4px; cursor:pointer; white-space:nowrap;">Reverse</button>
                                 <?php else: ?>
                                     <span style="font-size:12px;color:var(--muted)"><?= $row['status'] === 'reversed' ? 'Reversed' : 'Settled' ?></span>
                                 <?php endif; ?>
@@ -1319,7 +1321,29 @@ function commissions_page(): void
                     <p>No PT session or package payments recorded yet.</p>
                 </div>
             <?php else: ?>
-                <div class="table-wrap">
+                <?php
+                $ptPlatformSetting = get_setting('platform_default_pt_commission_rate', '100.00');
+                $ptPlatformDefault = is_numeric($ptPlatformSetting) ? max(0.0, min(100.0, (float)$ptPlatformSetting)) : 100.00;
+                $fmtPct = static fn(float $v): string => rtrim(rtrim(number_format($v, 2), '0'), '.') . '%';
+                foreach ($ptPayments as &$ptp) {
+                    if ($ptp['applied_comm_rate'] !== null) {
+                        $trainerSharePct = (float)$ptp['applied_comm_rate'];
+                    } elseif ($ptp['trainer_comm_rate'] !== null) {
+                        $trainerSharePct = (float)$ptp['trainer_comm_rate'];
+                    } elseif ($ptp['package_comm_rate'] !== null) {
+                        $trainerSharePct = (float)$ptp['package_comm_rate'];
+                    } elseif ($ptp['gym_comm_rate'] !== null && (float)$ptp['gym_comm_rate'] > 0) {
+                        $trainerSharePct = (float)$ptp['gym_comm_rate'];
+                    } else {
+                        $trainerSharePct = $ptPlatformDefault;
+                    }
+                    $trainerSharePct = max(0.0, min(100.0, $trainerSharePct));
+                    $ptp['_trainer_share_pct'] = $trainerSharePct;
+                    $ptp['_gym_cut_pct'] = max(0.0, 100.0 - $trainerSharePct);
+                }
+                unset($ptp);
+                ?>
+                <div class="table-wrap admin-commission-table">
                     <table>
                         <thead>
                             <tr>
@@ -1336,25 +1360,7 @@ function commissions_page(): void
                             </tr>
                         </thead>
                         <tbody>
-                            <?php
-                            $ptPlatformSetting = get_setting('platform_default_pt_commission_rate', '100.00');
-                            $ptPlatformDefault = is_numeric($ptPlatformSetting) ? max(0.0, min(100.0, (float)$ptPlatformSetting)) : 100.00;
-                            foreach ($ptPayments as $ptp):
-                                if ($ptp['applied_comm_rate'] !== null) {
-                                    $trainerSharePct = (float)$ptp['applied_comm_rate'];
-                                } elseif ($ptp['trainer_comm_rate'] !== null) {
-                                    $trainerSharePct = (float)$ptp['trainer_comm_rate'];
-                                } elseif ($ptp['package_comm_rate'] !== null) {
-                                    $trainerSharePct = (float)$ptp['package_comm_rate'];
-                                } elseif ($ptp['gym_comm_rate'] !== null && (float)$ptp['gym_comm_rate'] > 0) {
-                                    $trainerSharePct = (float)$ptp['gym_comm_rate'];
-                                } else {
-                                    $trainerSharePct = $ptPlatformDefault;
-                                }
-                                $trainerSharePct = max(0.0, min(100.0, $trainerSharePct));
-                                $gymCutPct = max(0.0, 100.0 - $trainerSharePct);
-                                $fmtPct = static fn(float $v): string => rtrim(rtrim(number_format($v, 2), '0'), '.') . '%';
-                            ?>
+                            <?php foreach ($ptPayments as $ptp): ?>
                                 <tr>
                                     <td style="font-family:monospace; font-size:12.5px; color:var(--muted);"><?= h($ptp['receipt_number'] ?? '—') ?></td>
                                     <td style="font-size:13px;"><strong><?= h($ptp['member_name']) ?></strong></td>
@@ -1363,7 +1369,7 @@ function commissions_page(): void
                                     <td style="font-size:13px;"><?= (int)$ptp['sessions_remaining'] ?> / <?= (int)$ptp['sessions_purchased'] ?> left</td>
                                     <td style="font-size:13px;"><strong style="color:var(--lime);"><?= h(money((float)$ptp['amount'])) ?></strong></td>
                                     <td style="font-size:12px; color:var(--muted); white-space:nowrap;">
-                                        Trainer Share (<strong style="color:var(--ink);"><?= h($fmtPct($trainerSharePct)) ?></strong>) / Gym Cut (<strong style="color:var(--ink);"><?= h($fmtPct($gymCutPct)) ?></strong>)
+                                        Trainer Share (<strong style="color:var(--ink);"><?= h($fmtPct($ptp['_trainer_share_pct'])) ?></strong>) / Gym Cut (<strong style="color:var(--ink);"><?= h($fmtPct($ptp['_gym_cut_pct'])) ?></strong>)
                                     </td>
                                     <td style="font-size:12.5px; text-transform:uppercase; color:var(--muted);"><?= h($ptp['payment_method']) ?></td>
                                     <td>
@@ -1389,6 +1395,62 @@ function commissions_page(): void
                             <?php endforeach; ?>
                         </tbody>
                     </table>
+                </div>
+                <div class="admin-commission-mobile-list">
+                    <?php foreach ($ptPayments as $ptp):
+                        $ptStatusClass = $ptp['status'] === 'paid' ? 'badge badge-active' : ($ptp['status'] === 'pending' ? 'badge badge-pending' : 'badge');
+                    ?>
+                        <article class="admin-commission-card">
+                            <div class="admin-commission-card-head">
+                                <h3 class="admin-commission-trainer"><?= h($ptp['member_name']) ?></h3>
+                                <span class="admin-commission-amount"><?= h(money((float)$ptp['amount'])) ?></span>
+                            </div>
+                            <div class="admin-commission-details">
+                                <div>
+                                    <span class="admin-commission-label">Receipt</span>
+                                    <div class="admin-commission-value" style="font-family:monospace;"><?= h($ptp['receipt_number'] ?? '—') ?></div>
+                                </div>
+                                <div>
+                                    <span class="admin-commission-label">Trainer</span>
+                                    <div class="admin-commission-value"><?= h($ptp['trainer_name']) ?></div>
+                                </div>
+                                <div>
+                                    <span class="admin-commission-label">Type / Package</span>
+                                    <div class="admin-commission-value"><?= h($ptp['package_name'] ? ('Package: ' . $ptp['package_name']) : 'Per-Session PT') ?></div>
+                                </div>
+                                <div>
+                                    <span class="admin-commission-label">Sessions</span>
+                                    <div class="admin-commission-value"><?= (int)$ptp['sessions_remaining'] ?> / <?= (int)$ptp['sessions_purchased'] ?> left</div>
+                                </div>
+                                <div style="grid-column: 1 / -1;">
+                                    <span class="admin-commission-label">Split</span>
+                                    <div class="admin-commission-value">
+                                        Trainer Share (<strong><?= h($fmtPct($ptp['_trainer_share_pct'])) ?></strong>) / Gym Cut (<strong><?= h($fmtPct($ptp['_gym_cut_pct'])) ?></strong>)
+                                    </div>
+                                </div>
+                                <div>
+                                    <span class="admin-commission-label">Method</span>
+                                    <div class="admin-commission-value" style="text-transform:uppercase;"><?= h($ptp['payment_method']) ?></div>
+                                </div>
+                                <div>
+                                    <span class="admin-commission-label">Status</span>
+                                    <span class="<?= $ptStatusClass ?>"><?= h(ucfirst($ptp['status'])) ?></span>
+                                </div>
+                            </div>
+                            <?php if ($ptp['status'] === 'pending'): ?>
+                                <form method="post" style="margin:0;">
+                                    <?= csrf_field() ?>
+                                    <input type="hidden" name="action" value="mark_pt_payment_paid">
+                                    <input type="hidden" name="pt_payment_id" value="<?= (int)$ptp['pt_payment_id'] ?>">
+                                    <button type="submit" class="btn btn-sm admin-commission-action" style="background:transparent; color:var(--lime); border:1px solid var(--lime); border-radius:6px; cursor:pointer;">Mark Paid</button>
+                                </form>
+                            <?php elseif ($ptp['status'] === 'paid'): ?>
+                                <button type="button" onclick="refundPtPayment(<?= (int)$ptp['pt_payment_id'] ?>)" class="btn btn-sm admin-commission-action" style="background:transparent; color:#ef4444; border:1px solid rgba(239,68,68,0.4); border-radius:6px; cursor:pointer;">Refund</button>
+                            <?php else: ?>
+                                <div style="margin-top:12px; font-size:12px; color:var(--muted);"><?= h(ucfirst($ptp['status'])) ?></div>
+                            <?php endif; ?>
+                        </article>
+                    <?php endforeach; ?>
                 </div>
             <?php endif; ?>
         </div>

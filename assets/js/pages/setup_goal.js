@@ -12,16 +12,12 @@
 
             const stage1 = document.getElementById('goal-stage-1');
             const stage2 = document.getElementById('goal-stage-2');
-            const stage3 = document.getElementById('goal-stage-3');
             const stepperText = document.getElementById('stepper-step-text');
             const stepperBar1 = document.getElementById('stepper-bar-1');
             const stepperBar2 = document.getElementById('stepper-bar-2');
-            const stepperBar3 = document.getElementById('stepper-bar-3');
             const stage2Pill = document.getElementById('stage2-category-pill');
             const searchInput = document.getElementById('goal-search');
             const goalCards = document.querySelectorAll('.goal-card');
-            const toTargetsBtn = document.getElementById('to-targets-btn');
-            const skipTargetsBtn = document.getElementById('skip-targets-btn');
             const submitBtn = document.getElementById('submit-goal-btn');
             const selectedDisplay = document.getElementById('selected-goal-display');
             const noResults = document.getElementById('no-results-box');
@@ -33,15 +29,10 @@
                 if (stageNum === 1) {
                     if (stage1) stage1.classList.add('active');
                     if (stage2) stage2.classList.remove('active');
-                    if (stage3) stage3.classList.remove('active');
-                    if (stepperText) stepperText.textContent = 'Step 2: Focus Track (1 of 3)';
+                    if (stepperText) stepperText.textContent = 'Step 2: Focus Track (1 of 2)';
                     if (stepperBar2) {
                         stepperBar2.style.background = '#e2e8f0';
                         stepperBar2.style.boxShadow = 'none';
-                    }
-                    if (stepperBar3) {
-                        stepperBar3.style.background = '#e2e8f0';
-                        stepperBar3.style.boxShadow = 'none';
                     }
                     if (searchInput && searchQuery) {
                         searchInput.value = '';
@@ -50,15 +41,10 @@
                 } else if (stageNum === 2) {
                     if (stage1) stage1.classList.remove('active');
                     if (stage2) stage2.classList.add('active');
-                    if (stage3) stage3.classList.remove('active');
-                    if (stepperText) stepperText.textContent = 'Step 2: Target Goal (2 of 3)';
+                    if (stepperText) stepperText.textContent = 'Step 2: Target Goal (2 of 2)';
                     if (stepperBar2) {
                         stepperBar2.style.background = '#84cc16';
                         stepperBar2.style.boxShadow = '0 0 8px rgba(132, 204, 22, 0.4)';
-                    }
-                    if (stepperBar3) {
-                        stepperBar3.style.background = '#e2e8f0';
-                        stepperBar3.style.boxShadow = 'none';
                     }
                     if (categoryKey) {
                         currentCategory = categoryKey;
@@ -70,19 +56,6 @@
                     }
                     syncCategoryTabs(currentCategory);
                     filterGoals();
-                } else if (stageNum === 3) {
-                    if (stage1) stage1.classList.remove('active');
-                    if (stage2) stage2.classList.remove('active');
-                    if (stage3) stage3.classList.add('active');
-                    if (stepperText) stepperText.textContent = 'Step 2: Supporting Targets (3 of 3)';
-                    if (stepperBar2) {
-                        stepperBar2.style.background = '#84cc16';
-                        stepperBar2.style.boxShadow = '0 0 8px rgba(132, 204, 22, 0.4)';
-                    }
-                    if (stepperBar3) {
-                        stepperBar3.style.background = '#84cc16';
-                        stepperBar3.style.boxShadow = '0 0 8px rgba(132, 204, 22, 0.4)';
-                    }
                 }
             };
 
@@ -117,249 +90,6 @@
 
             window.selectCategory = function(catKey) {
                 goToStage(2, catKey);
-            };
-
-            /* Target Modals Management */
-            window.openTargetModal = function(type) {
-                const modal = document.getElementById('modal-target-' + type);
-                if (modal) {
-                    modal.showModal();
-                }
-            };
-
-            window.closeTargetModal = function(type) {
-                const modal = document.getElementById('modal-target-' + type);
-                if (modal) {
-                    modal.close();
-                }
-            };
-
-            function applyWeightTarget(val) {
-                document.getElementById('form-target-weight').value = val;
-                const preview = document.getElementById('preview-target-weight');
-                const card = document.getElementById('card-target-weight');
-                if (val && !isNaN(val)) {
-                    preview.innerHTML = `<span>Target: <strong>${parseFloat(val).toFixed(1)} kg</strong></span>`;
-                    card.classList.add('has-value');
-                } else {
-                    preview.innerHTML = `<span class="tc-empty">Not set &bull; Tap to configure</span>`;
-                    card.classList.remove('has-value');
-                }
-                closeTargetModal('weight');
-            }
-
-            function applyBodyFatTarget(val) {
-                document.getElementById('form-target-bodyfat').value = val;
-                const preview = document.getElementById('preview-target-bodyfat');
-                const card = document.getElementById('card-target-bodyfat');
-                if (val && !isNaN(val)) {
-                    preview.innerHTML = `<span>Target: <strong>${parseFloat(val).toFixed(1)} %</strong></span>`;
-                    card.classList.add('has-value');
-                } else {
-                    preview.innerHTML = `<span class="tc-empty">Not set &bull; Tap to configure</span>`;
-                    card.classList.remove('has-value');
-                }
-                closeTargetModal('bodyfat');
-            }
-
-            window.saveTargetModal = function(type) {
-                const ctx = window.SETUP_GOAL_CONTEXT || {};
-                const pGoal = document.getElementById('input_primary_goal')?.value?.trim() || '';
-
-                if (type === 'weight') {
-                    const input = document.getElementById('modal-field-weight');
-                    const val = input ? input.value.trim() : '';
-                    const num = parseFloat(val);
-                    const curWeight = parseFloat(ctx.weightKg || 0);
-                    const heightCm = parseFloat(ctx.heightCm || 0);
-
-                    if (val && !isNaN(num)) {
-                        if (pGoal === 'Losing excess body fat' && curWeight > 0 && num >= curWeight) {
-                            closeTargetModal('weight');
-                            if (typeof Swal !== 'undefined') {
-                                Swal.fire({
-                                    icon: 'warning',
-                                    title: 'Check Your Target Weight',
-                                    text: `Your primary goal is losing body fat, so your target weight should be lower than your current weight (${curWeight.toFixed(1)} kg).`,
-                                    confirmButtonText: 'Adjust Target',
-                                    confirmButtonColor: '#84cc16'
-                                }).then(() => openTargetModal('weight'));
-                            } else {
-                                alert(`Target weight should be lower than your current weight (${curWeight.toFixed(1)} kg).`);
-                                openTargetModal('weight');
-                            }
-                            return;
-                        }
-                        if (pGoal === 'Gaining lean body mass' && curWeight > 0 && num <= curWeight) {
-                            closeTargetModal('weight');
-                            if (typeof Swal !== 'undefined') {
-                                Swal.fire({
-                                    icon: 'warning',
-                                    title: 'Check Your Target Weight',
-                                    text: `Your primary goal is gaining lean mass, so your target weight should be higher than your current weight (${curWeight.toFixed(1)} kg).`,
-                                    confirmButtonText: 'Adjust Target',
-                                    confirmButtonColor: '#84cc16'
-                                }).then(() => openTargetModal('weight'));
-                            } else {
-                                alert(`Target weight should be higher than your current weight (${curWeight.toFixed(1)} kg).`);
-                                openTargetModal('weight');
-                            }
-                            return;
-                        }
-                        if (heightCm > 0) {
-                            const hM = heightCm / 100;
-                            const targetBmi = num / (hM * hM);
-                            if (targetBmi < 18.5 && typeof Swal !== 'undefined') {
-                                closeTargetModal('weight');
-                                Swal.fire({
-                                    icon: 'warning',
-                                    title: 'Underweight Target BMI',
-                                    text: `${num.toFixed(1)} kg corresponds to a BMI of ${targetBmi.toFixed(1)} (below 18.5 underweight). Would you like to adjust it?`,
-                                    showCancelButton: true,
-                                    confirmButtonText: 'Adjust Target',
-                                    cancelButtonText: 'Keep Anyway',
-                                    confirmButtonColor: '#84cc16'
-                                }).then((res) => {
-                                    if (res.isConfirmed) {
-                                        openTargetModal('weight');
-                                    } else {
-                                        applyWeightTarget(val);
-                                    }
-                                });
-                                return;
-                            }
-                        }
-                    }
-                    applyWeightTarget(val);
-                } else if (type === 'bodyfat') {
-                    const input = document.getElementById('modal-field-bodyfat');
-                    const val = input ? input.value.trim() : '';
-                    const num = parseFloat(val);
-                    const minHealthyBf = ctx.biologicalSex === 'female' ? 12 : 5;
-                    const curBf = ctx.bodyFatPct !== null && ctx.bodyFatPct !== undefined ? parseFloat(ctx.bodyFatPct) : 0;
-
-                    if (val && !isNaN(num)) {
-                        if (num < minHealthyBf && typeof Swal !== 'undefined') {
-                            closeTargetModal('bodyfat');
-                            Swal.fire({
-                                icon: 'warning',
-                                title: 'Very Low Body Fat Target',
-                                text: `Essential body fat below ${minHealthyBf}% is generally not recommended for health. Would you like to adjust your target?`,
-                                showCancelButton: true,
-                                confirmButtonText: 'Adjust Target',
-                                cancelButtonText: 'Keep Anyway',
-                                confirmButtonColor: '#84cc16'
-                            }).then((res) => {
-                                if (res.isConfirmed) {
-                                    openTargetModal('bodyfat');
-                                } else {
-                                    applyBodyFatTarget(val);
-                                }
-                            });
-                            return;
-                        }
-                        if (pGoal === 'Losing excess body fat' && curBf > 0 && num >= curBf && typeof Swal !== 'undefined') {
-                            closeTargetModal('bodyfat');
-                            Swal.fire({
-                                icon: 'warning',
-                                title: 'Check Body Fat Target',
-                                text: `Your primary goal is losing body fat, so your target should typically be lower than your current ${curBf.toFixed(1)}%.`,
-                                showCancelButton: true,
-                                confirmButtonText: 'Adjust Target',
-                                cancelButtonText: 'Keep Anyway',
-                                confirmButtonColor: '#84cc16'
-                            }).then((res) => {
-                                if (res.isConfirmed) {
-                                    openTargetModal('bodyfat');
-                                } else {
-                                    applyBodyFatTarget(val);
-                                }
-                            });
-                            return;
-                        }
-                    }
-                    applyBodyFatTarget(val);
-                } else if (type === 'waist') {
-                    const input = document.getElementById('modal-field-waist');
-                    const val = input ? input.value.trim() : '';
-                    document.getElementById('form-target-waist').value = val;
-                    const preview = document.getElementById('preview-target-waist');
-                    const card = document.getElementById('card-target-waist');
-                    if (val && !isNaN(val)) {
-                        preview.innerHTML = `<span>Target: <strong>${parseFloat(val).toFixed(1)} cm</strong></span>`;
-                        card.classList.add('has-value');
-                    } else {
-                        preview.innerHTML = `<span class="tc-empty">Not set &bull; Tap to configure</span>`;
-                        card.classList.remove('has-value');
-                    }
-                    closeTargetModal('waist');
-                } else if (type === 'pr') {
-                    const ex = document.getElementById('modal-field-pr-exercise').value;
-                    const input = document.getElementById('modal-field-pr-weight');
-                    const val = input ? input.value.trim() : '';
-                    document.getElementById('form-target-exercise').value = ex;
-                    document.getElementById('form-target-pr-weight').value = val;
-                    const preview = document.getElementById('preview-target-pr');
-                    const card = document.getElementById('card-target-pr');
-                    if (val && !isNaN(val)) {
-                        preview.innerHTML = `<span>${escapeHtml(ex)}: <strong>${parseFloat(val).toFixed(1)} kg</strong></span>`;
-                        card.classList.add('has-value');
-                    } else {
-                        preview.innerHTML = `<span class="tc-empty">Not set &bull; Tap to configure</span>`;
-                        card.classList.remove('has-value');
-                    }
-                    closeTargetModal('pr');
-                } else if (type === 'endurance') {
-                    const act = document.getElementById('modal-field-endurance-act').value;
-                    const distInput = document.getElementById('modal-field-endurance-dist');
-                    const timeInput = document.getElementById('modal-field-endurance-time');
-                    const dist = distInput ? distInput.value.trim() : '';
-                    const time = timeInput ? timeInput.value.trim() : '';
-                    document.getElementById('form-endurance-activity').value = act;
-                    document.getElementById('form-endurance-distance').value = dist;
-                    document.getElementById('form-endurance-time').value = time;
-                    const btnText = document.getElementById('preview-endurance-btn-text');
-                    const btn = document.getElementById('btn-open-endurance');
-                    if (dist || time) {
-                        let label = escapeHtml(act) + ': ';
-                        if (dist) label += parseFloat(dist).toFixed(1) + 'km';
-                        if (dist && time) label += ' in ';
-                        if (time) label += parseInt(time) + ' mins';
-                        label += ' (Edit)';
-                        btnText.textContent = label;
-                        btn.classList.add('active');
-                    } else {
-                        btnText.textContent = '+ Add Endurance Target';
-                        btn.classList.remove('active');
-                    }
-                    closeTargetModal('endurance');
-                }
-            };
-
-            window.clearTargetModal = function(type) {
-                if (type === 'weight') {
-                    const input = document.getElementById('modal-field-weight');
-                    if (input) input.value = '';
-                    saveTargetModal('weight');
-                } else if (type === 'bodyfat') {
-                    const input = document.getElementById('modal-field-bodyfat');
-                    if (input) input.value = '';
-                    saveTargetModal('bodyfat');
-                } else if (type === 'waist') {
-                    const input = document.getElementById('modal-field-waist');
-                    if (input) input.value = '';
-                    saveTargetModal('waist');
-                } else if (type === 'pr') {
-                    const input = document.getElementById('modal-field-pr-weight');
-                    if (input) input.value = '';
-                    saveTargetModal('pr');
-                } else if (type === 'endurance') {
-                    const distInput = document.getElementById('modal-field-endurance-dist');
-                    const timeInput = document.getElementById('modal-field-endurance-time');
-                    if (distInput) distInput.value = '';
-                    if (timeInput) timeInput.value = '';
-                    saveTargetModal('endurance');
-                }
             };
 
             // Multi-Goal (Primary + Secondary) Selection Controller
@@ -438,14 +168,10 @@
                 }
 
                 const hasGoal = Boolean(primaryGoal);
-                if (toTargetsBtn) {
-                    toTargetsBtn.disabled = !hasGoal;
-                    toTargetsBtn.style.opacity = hasGoal ? '1' : '0.6';
-                    toTargetsBtn.style.cursor = hasGoal ? 'pointer' : 'not-allowed';
-                }
-                if (skipTargetsBtn) {
-                    skipTargetsBtn.disabled = !hasGoal;
-                    skipTargetsBtn.style.cursor = hasGoal ? 'pointer' : 'not-allowed';
+                if (submitBtn) {
+                    submitBtn.disabled = !hasGoal;
+                    submitBtn.style.opacity = hasGoal ? '1' : '0.6';
+                    submitBtn.style.cursor = hasGoal ? 'pointer' : 'not-allowed';
                 }
             }
 
@@ -513,6 +239,47 @@
                             confirmButtonText: 'Got it',
                             confirmButtonColor: '#84cc16'
                         });
+                    }
+
+                    // BMI Safety Guardrail: warn underweight users (BMI < 18.5) against fat-loss goals
+                    const userBmi = typeof window.SETUP_GOAL_BMI === 'number' ? window.SETUP_GOAL_BMI : null;
+                    const fatLossGoals = ['Losing excess body fat', 'Building a visible six-pack'];
+                    if (userBmi !== null && userBmi < 18.5 && fatLossGoals.includes(goalName) && typeof Swal !== 'undefined') {
+                        const assignSelectedGoal = (chosen) => {
+                            if (!primaryGoal) {
+                                primaryGoal = chosen;
+                            } else if (!secondaryGoal) {
+                                secondaryGoal = chosen;
+                            } else {
+                                secondaryGoal = chosen;
+                            }
+                            renderGoalSelections();
+                        };
+                        Swal.fire({
+                            icon: 'warning',
+                            title: `Underweight BMI Detected (${userBmi.toFixed(1)})`,
+                            text: `At a BMI of ${userBmi.toFixed(1)} (underweight), a calorie deficit for "${goalName}" isn't safe or recommended. Would you like to switch to "Gaining lean body mass" or "Reaching body recomposition" instead?`,
+                            showDenyButton: true,
+                            showCancelButton: true,
+                            confirmButtonText: 'Switch to Lean Muscle Gain',
+                            denyButtonText: 'Use Body Recomposition',
+                            cancelButtonText: 'Keep Anyway (Maintenance Only)',
+                            confirmButtonColor: '#84cc16',
+                            denyButtonColor: '#0f172a'
+                        }).then((res) => {
+                            if (res.isConfirmed) {
+                                primaryGoal = 'Gaining lean body mass';
+                                secondaryGoal = '';
+                                renderGoalSelections();
+                            } else if (res.isDenied) {
+                                primaryGoal = 'Reaching body recomposition';
+                                secondaryGoal = '';
+                                renderGoalSelections();
+                            } else if (res.dismiss === Swal.DismissReason.cancel) {
+                                assignSelectedGoal(goalName);
+                            }
+                        });
+                        return;
                     }
 
                     // Not currently selected
@@ -594,43 +361,4 @@
                     }
                 }
             }
-
-            // Sanitize modal numeric inputs so negative numbers cannot be typed or pasted
-            const targetNumericIds = ['modal-field-weight', 'modal-field-bodyfat', 'modal-field-waist', 'modal-field-pr-weight', 'modal-field-endurance-dist', 'modal-field-endurance-time'];
-            targetNumericIds.forEach(id => {
-                const el = document.getElementById(id);
-                if (!el) return;
-
-                el.addEventListener('keydown', function(e) {
-                    if (e.key === '-' || e.key === '+' || e.key === 'e' || e.key === 'E' || e.code === 'NumpadSubtract' || e.code === 'Minus') {
-                        e.preventDefault();
-                    }
-                });
-
-                el.addEventListener('input', function() {
-                    if (this.value.includes('-')) {
-                        this.value = this.value.replace(/-/g, '');
-                    }
-                    if (this.value.includes('+')) {
-                        this.value = this.value.replace(/\+/g, '');
-                    }
-                    const num = parseFloat(this.value);
-                    if (!isNaN(num) && num < 0) {
-                        this.value = Math.abs(num);
-                    }
-                });
-
-                el.addEventListener('paste', function(e) {
-                    const pasteData = (e.clipboardData || window.clipboardData)?.getData('text');
-                    if (pasteData && (pasteData.includes('-') || pasteData.includes('+') || /[eE]/.test(pasteData))) {
-                        e.preventDefault();
-                        const sanitized = pasteData.replace(/[-+eE]/g, '');
-                        const start = this.selectionStart ?? this.value.length;
-                        const end = this.selectionEnd ?? this.value.length;
-                        const val = this.value;
-                        this.value = val.slice(0, start) + sanitized + val.slice(end);
-                        this.dispatchEvent(new Event('input', { bubbles: true }));
-                    }
-                });
-            });
         })();
