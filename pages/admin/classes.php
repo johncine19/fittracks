@@ -716,7 +716,118 @@ function classes_page(): void
 
     render_header('Classes', $user);
     ?>
+    <link rel="stylesheet" href="<?= h(asset_url('css/flatpickr.min.css')) ?>">
     <style>
+        /* Flatpickr Theme Styling for Schedule Date/Time Pickers */
+        .schedule-dt-input-wrap {
+            position: relative;
+            width: 100%;
+            display: block;
+        }
+        .schedule-dt-input-wrap .form-control,
+        .schedule-dt-input-wrap input.sched-fp-alt {
+            width: 100% !important;
+            box-sizing: border-box !important;
+            padding-right: 34px !important;
+            cursor: pointer;
+        }
+        .schedule-dt-icon {
+            position: absolute;
+            right: 11px;
+            top: 50%;
+            transform: translateY(-50%);
+            color: var(--muted);
+            pointer-events: none;
+            display: inline-flex;
+            align-items: center;
+        }
+        #scheduleModal .flatpickr-calendar,
+        .swal2-container .flatpickr-calendar {
+            position: fixed !important;
+        }
+        dialog#scheduleModal.modal {
+            overflow: visible !important;
+        }
+        .flatpickr-calendar {
+            background: var(--panel, #141923) !important;
+            border: 1px solid var(--line) !important;
+            box-shadow: 0 18px 42px rgba(0, 0, 0, 0.45) !important;
+            border-radius: 12px !important;
+            color: var(--ink) !important;
+            z-index: 10050 !important;
+        }
+        [data-theme="dark"] .flatpickr-calendar {
+            background: #121720 !important;
+        }
+        [data-theme="light"] .flatpickr-calendar {
+            background: #ffffff !important;
+            box-shadow: 0 14px 32px rgba(15, 23, 42, 0.14) !important;
+        }
+        .flatpickr-months .flatpickr-month,
+        .flatpickr-current-month .flatpickr-monthDropdown-months,
+        span.flatpickr-weekday,
+        .flatpickr-current-month input.cur-year {
+            background: transparent !important;
+            color: var(--ink) !important;
+            fill: var(--ink) !important;
+        }
+        .flatpickr-current-month .flatpickr-monthDropdown-months option {
+            background: var(--panel, #121720);
+            color: var(--ink);
+        }
+        .flatpickr-months .flatpickr-prev-month svg,
+        .flatpickr-months .flatpickr-next-month svg {
+            fill: var(--muted) !important;
+        }
+        .flatpickr-months .flatpickr-prev-month:hover svg,
+        .flatpickr-months .flatpickr-next-month:hover svg {
+            fill: var(--lime) !important;
+        }
+        .flatpickr-day {
+            color: var(--ink) !important;
+        }
+        .flatpickr-day:hover,
+        .flatpickr-day:focus {
+            background: var(--panel-soft, rgba(255, 255, 255, 0.08)) !important;
+            border-color: var(--line) !important;
+        }
+        .flatpickr-day.selected,
+        .flatpickr-day.selected:hover {
+            background: var(--lime, #84cc16) !important;
+            border-color: var(--lime, #84cc16) !important;
+            color: var(--lime-contrast, #080b0d) !important;
+            font-weight: 700 !important;
+        }
+        .flatpickr-day.today {
+            border-color: var(--lime, #84cc16) !important;
+        }
+        .flatpickr-day.flatpickr-disabled,
+        .flatpickr-day.prevMonthDay,
+        .flatpickr-day.nextMonthDay {
+            color: var(--muted) !important;
+            opacity: 0.35 !important;
+        }
+        .flatpickr-calendar.hasTime .flatpickr-time {
+            border-top: 1px solid var(--line) !important;
+        }
+        .flatpickr-time input,
+        .flatpickr-time .flatpickr-time-separator,
+        .flatpickr-time .flatpickr-am-pm {
+            color: var(--ink) !important;
+            background: transparent !important;
+        }
+        .flatpickr-time input:hover,
+        .flatpickr-time input:focus,
+        .flatpickr-time .flatpickr-am-pm:hover,
+        .flatpickr-time .flatpickr-am-pm:focus {
+            background: var(--panel-soft, rgba(255, 255, 255, 0.08)) !important;
+        }
+        .flatpickr-time .numInputWrapper span.arrowUp:after {
+            border-bottom-color: var(--muted) !important;
+        }
+        .flatpickr-time .numInputWrapper span.arrowDown:after {
+            border-top-color: var(--muted) !important;
+        }
         .class-tabs { display: inline-flex; gap: 6px; margin-bottom: 24px; padding: 5px; background: var(--panel-soft, rgba(15, 23, 42, 0.06)); border: 1px solid var(--line); border-radius: 12px; width: fit-content; }
         [data-theme="dark"] .class-tabs { background: rgba(255, 255, 255, 0.04); border-color: rgba(255, 255, 255, 0.1); }
         .class-tab-btn { background: transparent; color: var(--muted); border: 1px solid transparent; padding: 8px 16px; border-radius: 8px; font-size: 14px; font-weight: 600; cursor: pointer; transition: all 0.2s; }
@@ -1392,7 +1503,8 @@ function classes_page(): void
                 grid-template-columns: 1fr !important;
                 gap: 8px !important;
             }
-            .schedule-datetime-grid input[type="datetime-local"] {
+            .schedule-datetime-grid input[type="datetime-local"],
+            .schedule-datetime-grid input.form-control {
                 width: 100% !important;
                 box-sizing: border-box !important;
                 min-width: 0 !important;
@@ -2074,8 +2186,24 @@ function classes_page(): void
                 </label>
                 <label>Room / Location <input type="text" name="room_location" class="form-control" placeholder="e.g. Studio A"></label>
                 <div class="schedule-datetime-grid">
-                    <label><span class="label-title">Start Date/Time <span class="req-star">*</span></span> <input type="datetime-local" lang="en-US" name="start_datetime" id="sched_start_datetime" class="form-control" required></label>
-                    <label><span class="label-title">End Date/Time <span class="req-star">*</span></span> <input type="datetime-local" lang="en-US" name="end_datetime" id="sched_end_datetime" class="form-control" required></label>
+                    <label>
+                        <span class="label-title">Start Date/Time <span class="req-star">*</span></span>
+                        <span class="schedule-dt-input-wrap">
+                            <input type="text" name="start_datetime" id="sched_start_datetime" class="form-control" placeholder="mm/dd/yyyy hh:mm AM" autocomplete="off" required>
+                            <span class="schedule-dt-icon" aria-hidden="true">
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                            </span>
+                        </span>
+                    </label>
+                    <label>
+                        <span class="label-title">End Date/Time <span class="req-star">*</span></span>
+                        <span class="schedule-dt-input-wrap">
+                            <input type="text" name="end_datetime" id="sched_end_datetime" class="form-control" placeholder="mm/dd/yyyy hh:mm AM" autocomplete="off" required>
+                            <span class="schedule-dt-icon" aria-hidden="true">
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                            </span>
+                        </span>
+                    </label>
                 </div>
                 <div id="schedDateWarning" style="display: none; padding: 7px 10px; background: rgba(239, 68, 68, 0.12); border: 1px solid rgba(239, 68, 68, 0.3); border-radius: 8px; font-size: 12px; color: #ef4444; margin-top: -4px;"></div>
                 <button type="submit" class="btn btn-primary classes-modal-submit">Save Schedule</button>
@@ -2115,6 +2243,7 @@ function classes_page(): void
         </div>
     </dialog>
 
+    <script src="<?= h(asset_url('js/flatpickr.min.js')) ?>"></script>
     <script>
     let currentClassMembersData = [];
     let currentScheduleMeta = null;
@@ -2702,16 +2831,68 @@ function classes_page(): void
         return `${y}-${m}-${day}T${h}:${min}`;
     }
 
+    let fpSchedStart = null;
+    let fpSchedEnd = null;
+
+    function positionFlatpickrInViewport(instance) {
+        if (!instance || !instance.calendarContainer) return;
+        const anchor = instance.altInput || instance.input;
+        const cal = instance.calendarContainer;
+        const place = () => {
+            if (!anchor || !cal) return;
+            const rect = anchor.getBoundingClientRect();
+            const margin = 12;
+            const gap = 6;
+            const calRect = cal.getBoundingClientRect();
+            const calW = calRect.width || 308;
+            const calH = calRect.height || 340;
+
+            let left = rect.left;
+            if (left + calW > window.innerWidth - margin) {
+                left = window.innerWidth - margin - calW;
+            }
+            if (left < margin) left = margin;
+
+            let top = rect.bottom + gap;
+            if (top + calH > window.innerHeight - margin && rect.top - gap - calH >= margin) {
+                top = rect.top - gap - calH;
+            } else if (top + calH > window.innerHeight - margin) {
+                top = Math.max(margin, window.innerHeight - margin - calH);
+            }
+
+            cal.style.position = 'fixed';
+            cal.style.left = `${Math.round(left)}px`;
+            cal.style.top = `${Math.round(top)}px`;
+            cal.style.right = 'auto';
+            cal.style.bottom = 'auto';
+        };
+        requestAnimationFrame(place);
+    }
+
+    function addOneHourSameDayIso(isoStr) {
+        const baseDate = isoStr.split('T')[0];
+        const d = new Date(isoStr);
+        if (isNaN(d.getTime())) return `${baseDate}T23:59`;
+        d.setHours(d.getHours() + 1);
+        const sy = d.getFullYear();
+        const sm = String(d.getMonth() + 1).padStart(2, '0');
+        const sd = String(d.getDate()).padStart(2, '0');
+        const sh = String(d.getHours()).padStart(2, '0');
+        const smin = String(d.getMinutes()).padStart(2, '0');
+        let calculatedEnd = `${sy}-${sm}-${sd}T${sh}:${smin}`;
+        if (calculatedEnd.split('T')[0] !== baseDate) {
+            calculatedEnd = `${baseDate}T23:59`;
+        }
+        return calculatedEnd;
+    }
+
     function initScheduleModalDateTime() {
         const startInput = document.getElementById('sched_start_datetime');
         const endInput = document.getElementById('sched_end_datetime');
+        const modal = document.getElementById('scheduleModal');
         const warning = document.getElementById('schedDateWarning');
         const form = document.getElementById('createScheduleForm');
         if (!startInput || !endInput) return;
-
-        const nowIso = getNowLocalIsoMinutes();
-        startInput.setAttribute('min', nowIso);
-        endInput.setAttribute('min', nowIso);
 
         function showWarning(msg) {
             if (!warning) return;
@@ -2724,13 +2905,16 @@ function classes_page(): void
             warning.style.display = 'none';
         }
 
-        // Keep track of previous start date to auto-sync end date when start date changes
         let prevStartDate = startInput.value ? startInput.value.split('T')[0] : '';
 
-        startInput.addEventListener('input', () => {
+        function handleStartChange() {
             const currentNow = getNowLocalIsoMinutes();
             if (startInput.value && startInput.value < currentNow) {
-                startInput.value = currentNow;
+                if (fpSchedStart) {
+                    fpSchedStart.setDate(currentNow, false, 'Y-m-d\\TH:i');
+                } else {
+                    startInput.value = currentNow;
+                }
                 showWarning('Cannot schedule in the past. Start time reset to current time.');
                 setTimeout(clearWarning, 4000);
             } else {
@@ -2739,32 +2923,24 @@ function classes_page(): void
 
             if (startInput.value) {
                 const newStartDate = startInput.value.split('T')[0];
-                endInput.setAttribute('min', startInput.value);
-                endInput.setAttribute('max', `${newStartDate}T23:59`); // Restrict end to the same calendar day
-
-                // If end is blank, or earlier than start, or start date just changed:
-                // Auto-sync end date to match start date with +1 hour default (capped at 23:59)
+                const sameDayMax = `${newStartDate}T23:59`;
+                if (fpSchedEnd) {
+                    fpSchedEnd.set('minDate', startInput.value);
+                    fpSchedEnd.set('maxDate', sameDayMax);
+                }
                 if (!endInput.value || endInput.value <= startInput.value || (prevStartDate && prevStartDate !== newStartDate)) {
-                    const startDateObj = new Date(startInput.value);
-                    if (!isNaN(startDateObj.getTime())) {
-                        startDateObj.setHours(startDateObj.getHours() + 1);
-                        const sy = startDateObj.getFullYear();
-                        const sm = String(startDateObj.getMonth() + 1).padStart(2, '0');
-                        const sd = String(startDateObj.getDate()).padStart(2, '0');
-                        const sh = String(startDateObj.getHours()).padStart(2, '0');
-                        const smin = String(startDateObj.getMinutes()).padStart(2, '0');
-                        let calculatedEnd = `${sy}-${sm}-${sd}T${sh}:${smin}`;
-                        if (calculatedEnd.split('T')[0] !== newStartDate) {
-                            calculatedEnd = `${newStartDate}T23:59`;
-                        }
+                    const calculatedEnd = addOneHourSameDayIso(startInput.value);
+                    if (fpSchedEnd) {
+                        fpSchedEnd.setDate(calculatedEnd, false, 'Y-m-d\\TH:i');
+                    } else {
                         endInput.value = calculatedEnd;
                     }
                 }
                 prevStartDate = newStartDate;
             }
-        });
+        }
 
-        endInput.addEventListener('input', () => {
+        function handleEndChange() {
             if (!startInput.value || !endInput.value) return;
             if (endInput.value <= startInput.value) {
                 showWarning('End Date/Time must be after the Start Date/Time.');
@@ -2773,41 +2949,74 @@ function classes_page(): void
             } else {
                 clearWarning();
             }
-        });
+        }
+
+        if (typeof flatpickr === 'function') {
+            const nowIso = getNowLocalIsoMinutes();
+            fpSchedStart = flatpickr(startInput, {
+                enableTime: true,
+                time_24hr: false,
+                dateFormat: 'Y-m-d\\TH:i',
+                altInput: true,
+                altFormat: 'm/d/Y h:i K',
+                altInputClass: 'form-control sched-fp-alt',
+                minDate: nowIso,
+                disableMobile: true,
+                appendTo: modal || document.body,
+                onOpen: (_, __, inst) => positionFlatpickrInViewport(inst),
+                onChange: handleStartChange
+            });
+            fpSchedEnd = flatpickr(endInput, {
+                enableTime: true,
+                time_24hr: false,
+                dateFormat: 'Y-m-d\\TH:i',
+                altInput: true,
+                altFormat: 'm/d/Y h:i K',
+                altInputClass: 'form-control sched-fp-alt',
+                minDate: nowIso,
+                disableMobile: true,
+                appendTo: modal || document.body,
+                onOpen: (_, __, inst) => positionFlatpickrInViewport(inst),
+                onChange: handleEndChange
+            });
+        } else {
+            startInput.addEventListener('change', handleStartChange);
+            endInput.addEventListener('change', handleEndChange);
+        }
 
         if (form && !form.dataset.dateValidationBound) {
             form.dataset.dateValidationBound = 'true';
             form.addEventListener('submit', (e) => {
                 const currentNow = getNowLocalIsoMinutes();
-                if (startInput.value && startInput.value < currentNow) {
+                if (!startInput.value || !endInput.value) {
+                    e.preventDefault();
+                    showWarning('Please select both Start and End Date/Time.');
+                    return false;
+                }
+                if (startInput.value < currentNow) {
                     e.preventDefault();
                     showWarning('Cannot schedule a session in the past. Please choose an upcoming date and time.');
-                    startInput.focus();
                     return false;
                 }
-                if (endInput.value && startInput.value && endInput.value <= startInput.value) {
+                if (endInput.value <= startInput.value) {
                     e.preventDefault();
                     showWarning('End Date/Time must be after Start Date/Time.');
-                    endInput.focus();
                     return false;
                 }
-                if (startInput.value && endInput.value && startInput.value.split('T')[0] !== endInput.value.split('T')[0]) {
+                if (startInput.value.split('T')[0] !== endInput.value.split('T')[0]) {
                     e.preventDefault();
                     showWarning('Sessions must start and end on the same calendar day.');
-                    endInput.focus();
                     return false;
                 }
                 const diffMin = (new Date(endInput.value) - new Date(startInput.value)) / 60000;
                 if (diffMin < 15) {
                     e.preventDefault();
                     showWarning('Class duration must be at least 15 minutes.');
-                    endInput.focus();
                     return false;
                 }
                 if (diffMin > 240) {
                     e.preventDefault();
                     showWarning('Class duration cannot exceed 4 hours.');
-                    endInput.focus();
                     return false;
                 }
             });
@@ -2820,31 +3029,31 @@ function classes_page(): void
         const startInput = document.getElementById('sched_start_datetime');
         const endInput = document.getElementById('sched_end_datetime');
         const nowIso = getNowLocalIsoMinutes();
+        let startVal = nowIso;
+
         if (startInput) {
-            startInput.setAttribute('min', nowIso);
             if (!startInput.value || startInput.value < nowIso) {
-                startInput.value = nowIso;
+                startVal = nowIso;
+            } else {
+                startVal = startInput.value;
+            }
+            if (fpSchedStart) {
+                fpSchedStart.set('minDate', nowIso);
+                fpSchedStart.setDate(startVal, false, 'Y-m-d\\TH:i');
+            } else {
+                startInput.value = startVal;
             }
         }
         if (endInput) {
-            const startVal = (startInput && startInput.value) ? startInput.value : nowIso;
             const startDate = startVal.split('T')[0];
-            endInput.setAttribute('min', startVal);
-            endInput.setAttribute('max', `${startDate}T23:59`);
-
-            // Default end to 1 hour after start (clamped to same day)
-            const d = new Date(startVal);
-            d.setHours(d.getHours() + 1);
-            const ey = d.getFullYear();
-            const em = String(d.getMonth() + 1).padStart(2, '0');
-            const ed = String(d.getDate()).padStart(2, '0');
-            const eh = String(d.getHours()).padStart(2, '0');
-            const emin = String(d.getMinutes()).padStart(2, '0');
-            let defaultEnd = `${ey}-${em}-${ed}T${eh}:${emin}`;
-            if (defaultEnd.split('T')[0] !== startDate) {
-                defaultEnd = `${startDate}T23:59`;
+            const defaultEnd = addOneHourSameDayIso(startVal);
+            if (fpSchedEnd) {
+                fpSchedEnd.set('minDate', startVal);
+                fpSchedEnd.set('maxDate', `${startDate}T23:59`);
+                fpSchedEnd.setDate(defaultEnd, false, 'Y-m-d\\TH:i');
+            } else {
+                endInput.value = defaultEnd;
             }
-            endInput.value = defaultEnd;
         }
         modal.showModal();
     }
@@ -2852,6 +3061,8 @@ function classes_page(): void
     initScheduleModalDateTime();
 
     function editSchedule(s) {
+        let fpEsStart = null;
+        let fpEsEnd = null;
         Swal.fire({
             title: 'Edit Schedule',
             html: `
@@ -2867,8 +3078,22 @@ function classes_page(): void
                         </select>
                     </label>
                     <label style="display:block; color: var(--muted); font-size: 14px;">Room / Location <input name="room_location" id="es_loc" class="form-control" style="width: 100%; box-sizing: border-box;"></label>
-                    <label style="display:block; color: var(--muted); font-size: 14px;">Start * <input name="start_datetime" id="es_start" type="datetime-local" lang="en-US" class="form-control" required style="width: 100%; box-sizing: border-box;"></label>
-                    <label style="display:block; color: var(--muted); font-size: 14px;">End * <input name="end_datetime" id="es_end" type="datetime-local" lang="en-US" class="form-control" required style="width: 100%; box-sizing: border-box;"></label>
+                    <label style="display:block; color: var(--muted); font-size: 14px;">Start *
+                        <span class="schedule-dt-input-wrap" style="margin-top: 4px;">
+                            <input name="start_datetime" id="es_start" type="text" class="form-control" placeholder="mm/dd/yyyy hh:mm AM" autocomplete="off" required style="width: 100%; box-sizing: border-box;">
+                            <span class="schedule-dt-icon" aria-hidden="true">
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                            </span>
+                        </span>
+                    </label>
+                    <label style="display:block; color: var(--muted); font-size: 14px;">End *
+                        <span class="schedule-dt-input-wrap" style="margin-top: 4px;">
+                            <input name="end_datetime" id="es_end" type="text" class="form-control" placeholder="mm/dd/yyyy hh:mm AM" autocomplete="off" required style="width: 100%; box-sizing: border-box;">
+                            <span class="schedule-dt-icon" aria-hidden="true">
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                            </span>
+                        </span>
+                    </label>
                 </form>
             `,
             didOpen: () => {
@@ -2879,30 +3104,70 @@ function classes_page(): void
                 document.getElementById('es_class').value = s.class_id;
                 enhanceScheduleSelect(document.getElementById('es_class'));
                 document.getElementById('es_loc').value = s.room_location || '';
-                // format datetime-local
-                esStart.value = s.start_datetime.substring(0,16);
-                esEnd.value = s.end_datetime.substring(0,16);
-                esStart.setAttribute('min', nowIso);
-                esEnd.setAttribute('min', esStart.value || nowIso);
-                const initDate = esStart.value ? esStart.value.split('T')[0] : '';
-                if (initDate) {
-                    esEnd.setAttribute('max', `${initDate}T23:59`);
-                }
 
+                const initStartVal = (s.start_datetime || '').replace(' ', 'T').substring(0, 16);
+                const initEndVal = (s.end_datetime || '').replace(' ', 'T').substring(0, 16);
+                const initDate = initStartVal ? initStartVal.split('T')[0] : '';
                 let prevEsStart = initDate;
-                esStart.addEventListener('input', () => {
-                    if (esStart.value) {
-                        esEnd.setAttribute('min', esStart.value);
-                        const newDate = esStart.value.split('T')[0];
-                        esEnd.setAttribute('max', `${newDate}T23:59`);
-                        if (prevEsStart && prevEsStart !== newDate) {
-                            // Automatically sync the date portion to match new start date
-                            const eTime = esEnd.value ? esEnd.value.split('T')[1] : '12:00';
-                            esEnd.value = `${newDate}T${eTime}`;
-                        }
-                        prevEsStart = newDate;
+
+                const syncEsStart = () => {
+                    if (!esStart.value) return;
+                    const newDate = esStart.value.split('T')[0];
+                    if (fpEsEnd) {
+                        fpEsEnd.set('minDate', esStart.value);
+                        fpEsEnd.set('maxDate', `${newDate}T23:59`);
                     }
-                });
+                    if (prevEsStart && prevEsStart !== newDate) {
+                        const eTime = esEnd.value && esEnd.value.includes('T') ? esEnd.value.split('T')[1] : '12:00';
+                        const syncedEnd = `${newDate}T${eTime}`;
+                        if (fpEsEnd) {
+                            fpEsEnd.setDate(syncedEnd, false, 'Y-m-d\\TH:i');
+                        } else {
+                            esEnd.value = syncedEnd;
+                        }
+                    }
+                    prevEsStart = newDate;
+                };
+
+                if (typeof flatpickr === 'function') {
+                    const swalHost = document.querySelector('.swal2-container') || document.body;
+                    fpEsStart = flatpickr(esStart, {
+                        enableTime: true,
+                        time_24hr: false,
+                        dateFormat: 'Y-m-d\\TH:i',
+                        altInput: true,
+                        altFormat: 'm/d/Y h:i K',
+                        altInputClass: 'form-control sched-fp-alt',
+                        defaultDate: initStartVal || nowIso,
+                        minDate: nowIso,
+                        disableMobile: true,
+                        appendTo: swalHost,
+                        onOpen: (_, __, inst) => positionFlatpickrInViewport(inst),
+                        onChange: syncEsStart
+                    });
+                    fpEsEnd = flatpickr(esEnd, {
+                        enableTime: true,
+                        time_24hr: false,
+                        dateFormat: 'Y-m-d\\TH:i',
+                        altInput: true,
+                        altFormat: 'm/d/Y h:i K',
+                        altInputClass: 'form-control sched-fp-alt',
+                        defaultDate: initEndVal || addOneHourSameDayIso(initStartVal || nowIso),
+                        minDate: initStartVal || nowIso,
+                        maxDate: initDate ? `${initDate}T23:59` : undefined,
+                        disableMobile: true,
+                        appendTo: swalHost,
+                        onOpen: (_, __, inst) => positionFlatpickrInViewport(inst)
+                    });
+                } else {
+                    esStart.value = initStartVal;
+                    esEnd.value = initEndVal;
+                    esStart.addEventListener('change', syncEsStart);
+                }
+            },
+            willClose: () => {
+                if (fpEsStart) { fpEsStart.destroy(); fpEsStart = null; }
+                if (fpEsEnd) { fpEsEnd.destroy(); fpEsEnd = null; }
             },
             showCancelButton: true,
             confirmButtonText: 'Save Changes',

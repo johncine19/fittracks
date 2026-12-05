@@ -1948,7 +1948,7 @@ function gym_profile_page(): void
                             </div>
                             <div style="flex-shrink: 0;">
                                 <?php if ($secOnlineActive && ($gym['kyc_status'] ?? '') === 'verified'): ?>
-                                    <span style="display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: 700; background: rgba(132, 204, 22, 0.15); color: var(--lime); border: 1px solid rgba(132, 204, 22, 0.35);">
+                                    <span style="display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: 700; background: color-mix(in srgb, var(--lime, #84cc16) 15%, transparent); color: var(--lime); border: 1px solid color-mix(in srgb, var(--lime, #84cc16) 35%, transparent);">
                                         <span style="width: 7px; height: 7px; border-radius: 50%; background: #22c55e;"></span>
                                         <?= h($secActiveBadgeLabel) ?>
                                     </span>
@@ -1972,7 +1972,7 @@ function gym_profile_page(): void
                         </div>
 
                         <!-- Explanatory Banner & Independent Xendit Process -->
-                        <div style="background: rgba(132, 204, 22, 0.05); border: 1px solid rgba(132, 204, 22, 0.2); border-radius: 10px; padding: 14px 16px; margin-bottom: 20px;">
+                        <div style="background: color-mix(in srgb, var(--lime, #84cc16) 6%, transparent); border: 1px solid color-mix(in srgb, var(--lime, #84cc16) 24%, transparent); border-radius: 10px; padding: 14px 16px; margin-bottom: 20px;">
                             <div style="font-size: 13px; font-weight: 700; color: var(--ink); margin-bottom: 6px; display: flex; align-items: center; gap: 8px;">
                                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--lime);"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
                                 Independent Xendit Merchant Gateway
@@ -2009,8 +2009,8 @@ function gym_profile_page(): void
                             <div>
                                 <label class="field-label" for="xendit_api_key_status">Xendit API Credentials (Encrypted at Rest)</label>
                                 <?php if (!empty($gym['has_custom_xendit_key'])): ?>
-                                    <div style="display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-radius: 8px; border: 1px solid rgba(132, 204, 22, 0.35); background: rgba(132, 204, 22, 0.08); font-size: 12.5px; color: var(--ink);">
-                                        <span style="color: #22c55e; font-weight: 700;">AES-256-GCM</span>
+                                    <div style="display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-radius: 8px; border: 1px solid color-mix(in srgb, var(--lime, #84cc16) 35%, transparent); background: color-mix(in srgb, var(--lime, #84cc16) 8%, transparent); font-size: 12.5px; color: var(--ink);">
+                                        <span style="color: var(--lime, #84cc16); font-weight: 700;">AES-256-GCM</span>
                                         <code id="xendit_api_key_status" style="font-size: 12px; color: var(--ink);">
                                             <?= $isPlatformAdmin ? ($secKeyIsLive ? 'Configured (Live Key — Hidden)' : 'Configured (Test Key — Hidden)') : h((string)($gym['xendit_secret_key_masked'] ?? 'Configured')) ?>
                                         </code>
@@ -2668,7 +2668,7 @@ function gym_profile_page(): void
                         <?php endif; ?>
                     </div>
 
-                    <div id="xendit-live-mode-banner" class="xendit-mode-banner" style="display: <?= $defaultGatewayMode === 'custom_keys' ? 'block' : 'none' ?>; background: rgba(132, 204, 22, 0.08); border: 1px solid rgba(132, 204, 22, 0.3);">
+                    <div id="xendit-live-mode-banner" class="xendit-mode-banner" style="display: <?= $defaultGatewayMode === 'custom_keys' ? 'block' : 'none' ?>; background: color-mix(in srgb, var(--lime, #84cc16) 8%, transparent); border: 1px solid color-mix(in srgb, var(--lime, #84cc16) 30%, transparent);">
                         <strong style="color: var(--lime, #84cc16); display: block; margin-bottom: 2px;">Live Production Mode</strong>
                         Requires your own verified Live Xendit Secret API Key (<code>xnd_production_...</code>). Test keys and silent fallbacks are blocked in Live Mode.
                     </div>

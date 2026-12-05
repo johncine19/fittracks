@@ -160,7 +160,8 @@ function get_compatible_dietary_restrictions(string $restriction): array
         case 'gluten-free':
             return ['gluten-free'];
         case 'dairy-free':
-            return ['dairy-free', 'vegan'];
+        case 'lactose-free':
+            return ['dairy-free', 'lactose-free', 'vegan'];
         case 'nut-allergy':
             return ['nut-allergy'];
         case 'none':
@@ -336,10 +337,17 @@ function generate_dietary_plan(int $memberUserId, ?int $trainerId = null, bool $
         log_plan_change('diet', $planId, $scopedGymId, $logUserId, 'created', 'Generated tailored nutrition plan');
     }
 
-    // 9. Food Selection: filter active `food_items` by compatible dietary restrictions & gym scope
+    // 9. Food Selection: filter active `food_items` by compatible dietary restrictions & strict gym scope
     //    (prioritizes gym-custom foods over global staples, randomized via RAND() for variety)
-    $memberGymId = (int) scalar('SELECT gym_id FROM gym_members WHERE user_id = ? LIMIT 1', [$memberUserId]);
+    $effectiveGymId = ($scopedGymId !== null && $scopedGymId > 0)
+        ? (int) $scopedGymId
+        : (int) scalar('SELECT gym_id FROM gym_members WHERE user_id = ? LIMIT 1', [$memberUserId]);
     $compatibleDiets = get_compatible_dietary_restrictions($restriction);
+
+    $gymScopeSql = $effectiveGymId > 0
+        ? '(gym_id = ? OR gym_id IS NULL OR gym_id = 0)'
+        : '(gym_id IS NULL OR gym_id = 0)';
+    $gymScopeParams = $effectiveGymId > 0 ? [$effectiveGymId] : [];
 
     if (!empty($compatibleDiets)) {
         $inClause = implode(',', array_fill(0, count($compatibleDiets), '?'));
@@ -347,20 +355,20 @@ function generate_dietary_plan(int $memberUserId, ?int $trainerId = null, bool $
             SELECT food_id, name, meal_type, serving_size, calories, protein_g, carbs_g, fat_g, image_url, recipe_desc 
             FROM food_items 
             WHERE is_active = 1 
-              AND (gym_id = ? OR gym_id IS NULL OR gym_id = 0)
+              AND {$gymScopeSql}
               AND dietary_restriction IN ({$inClause})
             ORDER BY (gym_id IS NOT NULL AND gym_id > 0) DESC, RAND()
         ";
-        $foodParams = array_merge([$memberGymId ?: null], $compatibleDiets);
+        $foodParams = array_merge($gymScopeParams, $compatibleDiets);
     } else {
         $foodQuery = "
             SELECT food_id, name, meal_type, serving_size, calories, protein_g, carbs_g, fat_g, image_url, recipe_desc 
             FROM food_items 
             WHERE is_active = 1 
-              AND (gym_id = ? OR gym_id IS NULL OR gym_id = 0)
+              AND {$gymScopeSql}
             ORDER BY (gym_id IS NOT NULL AND gym_id > 0) DESC, (dietary_restriction = 'none') DESC, RAND()
         ";
-        $foodParams = [$memberGymId ?: null];
+        $foodParams = $gymScopeParams;
     }
 
     $foodStmt = $pdo->prepare($foodQuery);
@@ -375,32 +383,16 @@ function generate_dietary_plan(int $memberUserId, ?int $trainerId = null, bool $
         }
     }
 
-    // Fallback for meal types with 0 matches
-    foreach (['Breakfast', 'Lunch', 'Dinner', 'Snack'] as $mt) {
-        if (empty($foodsByType[$mt])) {
-            if (!empty($compatibleDiets)) {
-                $inClause = implode(',', array_fill(0, count($compatibleDiets), '?'));
-                $fallbackStmt = $pdo->prepare("
-                    SELECT food_id, name, meal_type, serving_size, calories, protein_g, carbs_g, fat_g, image_url, recipe_desc 
-                    FROM food_items 
-                    WHERE is_active = 1 
-                      AND meal_type = ? 
-                      AND dietary_restriction IN ({$inClause}) 
-                    ORDER BY RAND()
-                ");
-                $fallbackStmt->execute(array_merge([$mt], $compatibleDiets));
-                $foodsByType[$mt] = $fallbackStmt->fetchAll(PDO::FETCH_ASSOC);
-            }
+    // Strict, gym-isolated fallback for meal types with 0 matches:
+    // Reuse foods from the already gym-scoped and dietary-restriction-filtered `$dbFoods` pool
+    // (relaxing only `meal_type`, never bypassing dietary/allergy restrictions or gym isolation).
+    // If no compliant foods exist at all, leave empty so a safe generic placeholder is generated.
+    if (!empty($dbFoods)) {
+        foreach (['Breakfast', 'Lunch', 'Dinner', 'Snack'] as $mt) {
             if (empty($foodsByType[$mt])) {
-                if (!in_array($restriction, ['vegetarian', 'vegan', 'halal'])) {
-                    $fallbackStmt = $pdo->prepare("SELECT food_id, name, meal_type, serving_size, calories, protein_g, carbs_g, fat_g, image_url, recipe_desc FROM food_items WHERE is_active = 1 AND meal_type = ? ORDER BY RAND()");
-                    $fallbackStmt->execute([$mt]);
-                    $foodsByType[$mt] = $fallbackStmt->fetchAll(PDO::FETCH_ASSOC);
-                } else {
-                    $fallbackStmt = $pdo->prepare("SELECT food_id, name, meal_type, serving_size, calories, protein_g, carbs_g, fat_g, image_url, recipe_desc FROM food_items WHERE is_active = 1 AND dietary_restriction IN ('vegetarian', 'vegan') ORDER BY RAND()");
-                    $fallbackStmt->execute();
-                    $foodsByType[$mt] = $fallbackStmt->fetchAll(PDO::FETCH_ASSOC);
-                }
+                $poolCopy = $dbFoods;
+                shuffle($poolCopy);
+                $foodsByType[$mt] = $poolCopy;
             }
         }
     }
@@ -442,7 +434,8 @@ function generate_dietary_plan(int $memberUserId, ?int $trainerId = null, bool $
                 $mC = (int) round($c_g * $pct);
                 $mF = (int) round($f_g * $pct);
                 $mServings = 1.00;
-                $mFood = '1 serving of Balanced ' . $mType;
+                $safePrefix = ($restriction !== 'none') ? ucwords(str_replace('-', ' ', $restriction)) . ' ' : '';
+                $mFood = '1 serving of Balanced ' . $safePrefix . $mType;
                 $mImg = function_exists('get_diet_meal_image_url') ? get_diet_meal_image_url($mFood, $mType) : null;
             }
 

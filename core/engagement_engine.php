@@ -14,6 +14,105 @@ require_once __DIR__ . '/helpers.php';
  * - Fitness progress updates (last 60 days) - 10% default weight
  */
 /**
+ * Resolves effective engagement weights for a member.
+ * When a member's gym(s) have no scheduled classes (and the member has no attended classes),
+ * redistributes class participation points proportionally across the remaining active categories
+ * using largest-remainder rounding so a 100/100 score remains achievable.
+ *
+ * @param array{attendance?:int,classes?:int,consistency?:int,workouts?:int,progress?:int} $baseWeights
+ * @return array{attendance:int,classes:int,consistency:int,workouts:int,progress:int}
+ */
+function resolve_effective_engagement_weights(array $baseWeights, bool $hasAvailableClasses): array
+{
+    $weights = [
+        'attendance'  => max(0, (int) ($baseWeights['attendance'] ?? 10)),
+        'classes'     => max(0, (int) ($baseWeights['classes'] ?? 20)),
+        'consistency' => max(0, (int) ($baseWeights['consistency'] ?? 20)),
+        'workouts'    => max(0, (int) ($baseWeights['workouts'] ?? 40)),
+        'progress'    => max(0, (int) ($baseWeights['progress'] ?? 10)),
+    ];
+
+    if ($hasAvailableClasses || $weights['classes'] <= 0) {
+        return $weights;
+    }
+
+    $poolToDistribute = $weights['classes'];
+    $weights['classes'] = 0;
+
+    $targets = ['attendance', 'consistency', 'workouts', 'progress'];
+    $baseSum = 0;
+    foreach ($targets as $k) {
+        $baseSum += $weights[$k];
+    }
+    if ($baseSum <= 0) {
+        $weights['workouts'] = $poolToDistribute;
+        return $weights;
+    }
+
+    $allocated = 0;
+    $remainders = [];
+    foreach ($targets as $k) {
+        $exactAdd = ($weights[$k] / $baseSum) * $poolToDistribute;
+        $floorAdd = (int) floor($exactAdd);
+        $weights[$k] += $floorAdd;
+        $allocated += $floorAdd;
+        $remainders[$k] = $exactAdd - $floorAdd;
+    }
+
+    $leftover = $poolToDistribute - $allocated;
+    if ($leftover > 0) {
+        arsort($remainders);
+        foreach (array_keys($remainders) as $k) {
+            if ($leftover <= 0) {
+                break;
+            }
+            $weights[$k]++;
+            $leftover--;
+        }
+    }
+
+    return $weights;
+}
+
+/**
+ * Identifies which users belong to at least one gym that has scheduled classes
+ * within the active window (last 30 days through next 30 days).
+ *
+ * @param int[] $userIds
+ * @return array<int, true>
+ */
+function get_users_with_available_classes(array $userIds): array
+{
+    $userIds = array_values(array_unique(array_filter(array_map('intval', $userIds), fn($id) => $id > 0)));
+    if (empty($userIds)) {
+        return [];
+    }
+
+    $inPlaceholders = implode(',', array_fill(0, count($userIds), '?'));
+    try {
+        $stmt = db()->prepare("
+            SELECT DISTINCT ug.user_id
+            FROM (
+                SELECT user_id, gym_id FROM gym_members WHERE user_id IN ($inPlaceholders) AND gym_id > 0
+                UNION
+                SELECT m.user_id, mp.gym_id
+                FROM memberships m
+                JOIN membership_plans mp ON mp.plan_id = m.plan_id
+                WHERE m.user_id IN ($inPlaceholders) AND m.status = 'active' AND mp.gym_id > 0
+            ) ug
+            JOIN classes c ON c.gym_id = ug.gym_id
+            JOIN class_schedules s ON s.class_id = c.class_id
+            WHERE s.start_datetime >= DATE_SUB(CURDATE(), INTERVAL 30 DAY)
+              AND s.start_datetime <= DATE_ADD(CURDATE(), INTERVAL 30 DAY)
+        ");
+        $stmt->execute(array_merge($userIds, $userIds));
+        return array_fill_keys(array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN)), true);
+    } catch (Throwable $e) {
+        return [];
+    }
+}
+
+/**
  * Converts the aggregated activity metrics into the engagement score.
  * Kept separate from database access so the scoring rules can be unit tested.
  *
@@ -163,6 +262,16 @@ function calculate_engagement_scores_batch(array $userIds): array
         $tierData[(int)$r['user_id']] = (int)$r['fitness_tier'];
     }
 
+    // 8. Check which users have scheduled classes available at their gym(s)
+    $usersWithClasses = get_users_with_available_classes($userIds);
+    $baseWeights = [
+        'attendance' => $wAttendance,
+        'classes' => $wClasses,
+        'consistency' => $wConsistency,
+        'workouts' => $wWorkouts,
+        'progress' => $wProgress,
+    ];
+
     // Compute scores and identify badge eligibility
     $scores = [];
     $badgesToInsert = [];
@@ -176,19 +285,16 @@ function calculate_engagement_scores_batch(array $userIds): array
         $userTier = (int) ($tierData[$userId] ?? 1);
         $targets  = get_tier_mission_targets($userTier);
 
+        $hasAvailableClasses = ($clsCount > 0) || isset($usersWithClasses[$userId]);
+        $effectiveWeights = resolve_effective_engagement_weights($baseWeights, $hasAvailableClasses);
+
         $totalScore = engagement_score_from_metrics(
             $attCount,
             $clsCount,
             $actWeeks,
             $wktDays,
             $prgCount > 0,
-            [
-                'attendance' => $wAttendance,
-                'classes' => $wClasses,
-                'consistency' => $wConsistency,
-                'workouts' => $wWorkouts,
-                'progress' => $wProgress,
-            ],
+            $effectiveWeights,
             $targets['attendance'],
             $targets['classes'],
             $targets['consistency'],
@@ -293,6 +399,23 @@ function get_engagement_missions(int $userId): array
     $tier = (int) (scalar('SELECT fitness_tier FROM member_profiles WHERE user_id = ?', [$userId]) ?: 1);
     $targets = get_tier_mission_targets($tier);
 
+    // Classes (check first so weights can redistribute when no classes exist at member's gym)
+    $classCount = (int) scalar('SELECT COUNT(*) FROM class_bookings WHERE user_id = ? AND booking_status = "attended" AND booked_at >= DATE_SUB(CURDATE(), INTERVAL 30 DAY)', [$userId]);
+    $hasAvailableClasses = ($classCount > 0) || !empty(get_users_with_available_classes([$userId]));
+    $effectiveWeights = resolve_effective_engagement_weights([
+        'attendance' => $wAttendance,
+        'classes' => $wClasses,
+        'consistency' => $wConsistency,
+        'workouts' => $wWorkouts,
+        'progress' => $wProgress,
+    ], $hasAvailableClasses);
+
+    $wAttendance  = $effectiveWeights['attendance'];
+    $wClasses     = $effectiveWeights['classes'];
+    $wConsistency = $effectiveWeights['consistency'];
+    $wWorkouts    = $effectiveWeights['workouts'];
+    $wProgress    = $effectiveWeights['progress'];
+
     // Attendance
     $attendanceCount = (int) scalar('SELECT COUNT(*) FROM attendance WHERE user_id = ? AND check_in_time >= DATE_SUB(CURDATE(), INTERVAL 30 DAY)', [$userId]);
     $attendanceTarget = $targets['attendance'];
@@ -300,10 +423,9 @@ function get_engagement_missions(int $userId): array
     $attendanceEarned = (int) round(min($wAttendance, ($attendanceCount / max(1, $attendanceTarget)) * $wAttendance));
 
     // Classes
-    $classCount = (int) scalar('SELECT COUNT(*) FROM class_bookings WHERE user_id = ? AND booking_status = "attended" AND booked_at >= DATE_SUB(CURDATE(), INTERVAL 30 DAY)', [$userId]);
     $classTarget = $targets['classes'];
     $classCurrent = min($classCount, $classTarget);
-    $classEarned = (int) round(min($wClasses, ($classCount / max(1, $classTarget)) * $wClasses));
+    $classEarned = $wClasses > 0 ? (int) round(min($wClasses, ($classCount / max(1, $classTarget)) * $wClasses)) : 0;
 
     // Consistency
     $activeWeeks = (int) scalar('SELECT COUNT(DISTINCT WEEK(check_in_time)) FROM attendance WHERE user_id = ? AND check_in_time >= DATE_SUB(CURDATE(), INTERVAL 30 DAY)', [$userId]);
@@ -323,7 +445,7 @@ function get_engagement_missions(int $userId): array
     $progressCurrent = min($progressCount, $progressTarget);
     $progressEarned = $progressCount > 0 ? $wProgress : 0;
 
-    return [
+    $missions = [
         [
             'icon' => '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4v16"/><path d="M10 4v16"/><path d="M6 12h4"/><path d="M14 4v16"/><path d="M18 4v16"/><path d="M14 12h4"/></svg>',
             'title' => 'Check in to the gym',
@@ -334,7 +456,10 @@ function get_engagement_missions(int $userId): array
             'earnedPoints' => $attendanceEarned,
             'completed' => $attendanceCurrent >= $attendanceTarget,
         ],
-        [
+    ];
+
+    if ($wClasses > 0) {
+        $missions[] = [
             'icon' => '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
             'title' => 'Attend group classes',
             'description' => "Join {$classTarget} classes this month",
@@ -343,38 +468,41 @@ function get_engagement_missions(int $userId): array
             'maxPoints' => $wClasses,
             'earnedPoints' => $classEarned,
             'completed' => $classCurrent >= $classTarget,
-        ],
-        [
-            'icon' => '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></svg>',
-            'title' => 'Keep your weekly streak',
-            'description' => "Be active in {$consistencyTarget} different weeks",
-            'current' => $consistencyCurrent,
-            'target' => $consistencyTarget,
-            'maxPoints' => $wConsistency,
-            'earnedPoints' => $consistencyEarned,
-            'completed' => $consistencyCurrent >= $consistencyTarget,
-        ],
-        [
-            'icon' => '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>',
-            'title' => 'Complete daily workouts',
-            'description' => "Finish workouts on {$workoutTarget} different days",
-            'current' => $workoutCurrent,
-            'target' => $workoutTarget,
-            'maxPoints' => $wWorkouts,
-            'earnedPoints' => $workoutEarned,
-            'completed' => $workoutCurrent >= $workoutTarget,
-        ],
-        [
-            'icon' => '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>',
-            'title' => 'Log your progress',
-            'description' => 'Record your progress at least once (60 days)',
-            'current' => $progressCurrent,
-            'target' => $progressTarget,
-            'maxPoints' => $wProgress,
-            'earnedPoints' => $progressEarned,
-            'completed' => $progressCurrent >= $progressTarget,
-        ],
+        ];
+    }
+
+    $missions[] = [
+        'icon' => '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></svg>',
+        'title' => 'Keep your weekly streak',
+        'description' => "Be active in {$consistencyTarget} different weeks",
+        'current' => $consistencyCurrent,
+        'target' => $consistencyTarget,
+        'maxPoints' => $wConsistency,
+        'earnedPoints' => $consistencyEarned,
+        'completed' => $consistencyCurrent >= $consistencyTarget,
     ];
+    $missions[] = [
+        'icon' => '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>',
+        'title' => 'Complete daily workouts',
+        'description' => "Finish workouts on {$workoutTarget} different days",
+        'current' => $workoutCurrent,
+        'target' => $workoutTarget,
+        'maxPoints' => $wWorkouts,
+        'earnedPoints' => $workoutEarned,
+        'completed' => $workoutCurrent >= $workoutTarget,
+    ];
+    $missions[] = [
+        'icon' => '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>',
+        'title' => 'Log your progress',
+        'description' => 'Record your progress at least once (60 days)',
+        'current' => $progressCurrent,
+        'target' => $progressTarget,
+        'maxPoints' => $wProgress,
+        'earnedPoints' => $progressEarned,
+        'completed' => $progressCurrent >= $progressTarget,
+    ];
+
+    return $missions;
 }
 
 function get_cached_engagement_score(int $userId): int

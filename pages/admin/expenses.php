@@ -396,10 +396,21 @@ function expenses_page(): void
             </div>
             <div class="exp-header-actions">
                 <?php if (!$isStaffRestricted && $tableReady): ?>
-                    <a href="<?= h('index.php?' . http_build_query(array_filter(['page' => 'expenses', 'gym_id' => $gymId, 'from' => $filterFrom, 'to' => $filterTo, 'category' => $filterCategory, 'q' => $search, 'preset' => $isAllPreset ? 'all' : '', 'export' => 'csv']))) ?>" class="btn btn-secondary">Export CSV</a>
+                    <a href="<?= h('index.php?' . http_build_query(array_filter(['page' => 'expenses', 'gym_id' => $gymId, 'from' => $filterFrom, 'to' => $filterTo, 'category' => $filterCategory, 'q' => $search, 'preset' => $isAllPreset ? 'all' : '', 'export' => 'csv']))) ?>" class="btn btn-secondary exp-icon-btn" title="Export CSV" aria-label="Export CSV">
+                        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                            <polyline points="7 10 12 15 17 10"/>
+                            <line x1="12" y1="15" x2="12" y2="3"/>
+                        </svg>
+                    </a>
                 <?php endif; ?>
                 <?php if ($canManageCategories && $catTableReady): ?>
-                    <button type="button" class="btn btn-secondary" onclick="document.getElementById('manageCategoriesModal').showModal()">Manage Categories</button>
+                    <button type="button" class="btn btn-secondary exp-icon-btn" onclick="document.getElementById('manageCategoriesModal').showModal()" title="Manage Categories" aria-label="Manage Categories">
+                        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M12 2H2v10l9.29 9.29c.94.94 2.48.94 3.42 0l6.58-6.58c.94-.94.94-2.48 0-3.42L12 2Z"/>
+                            <path d="M7 7h.01"/>
+                        </svg>
+                    </button>
                 <?php endif; ?>
                 <button type="button" class="btn btn-primary exp-desktop-log-btn" onclick="document.getElementById('logExpenseModal').showModal()" <?= !$tableReady ? 'disabled' : '' ?>>+ Log Expense</button>
             </div>
@@ -894,8 +905,21 @@ function expenses_page(): void
         }
         .exp-header-actions {
             display: flex;
+            align-items: center;
             gap: 8px;
             flex-wrap: wrap;
+        }
+        .exp-icon-btn {
+            width: 38px;
+            height: 38px;
+            min-width: 38px;
+            min-height: 38px;
+            padding: 0 !important;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 10px;
+            box-sizing: border-box;
         }
         .exp-mobile-fab {
             display: none;
@@ -949,12 +973,12 @@ function expenses_page(): void
                 color: var(--muted);
             }
             .exp-header-actions {
-                width: 100%;
-                display: grid;
-                grid-template-columns: 1fr 1fr;
+                width: auto;
+                display: flex;
+                align-items: center;
                 gap: 8px;
             }
-            .exp-header-actions .btn {
+            .exp-header-actions .btn:not(.exp-icon-btn) {
                 width: 100%;
                 justify-content: center;
                 text-align: center;

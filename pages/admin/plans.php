@@ -79,7 +79,7 @@ function plans_page(): void
         <div class="plans-header-row">
             <div class="plans-header-content">
                 <h1 class="plans-header-title">Membership Plans &amp; Pricing</h1>
-                <p class="plans-header-desc">Configure gym facility access tiers. Personal Training packages, session fees, and trainer commissions are managed separately under <a href="index.php?page=commissions&tab=settings" style="color:var(--lime); font-weight:700; text-decoration:none;">Trainer Commissions &rarr;</a></p>
+                <p class="plans-header-desc">Configure gym facility access tiers.</p>
             </div>
             <div class="plans-header-actions">
                 <button type="button" id="saveAllPlansBtn" onclick="saveAllModifiedPlans()" class="btn-save-all-plans" style="display: none;">
