@@ -1846,8 +1846,8 @@ function render_header(string $title, ?array $user = null): void
             transition: all 0.2s ease;
         }
         .trial-compact-banner.is-trial {
-            background: linear-gradient(90deg, rgba(132, 204, 22, 0.12), rgba(16, 185, 129, 0.05));
-            border: 1px solid rgba(132, 204, 22, 0.35);
+            background: linear-gradient(90deg, color-mix(in srgb, var(--lime, #84cc16) 12%, transparent), color-mix(in srgb, var(--lime, #84cc16) 4%, transparent));
+            border: 1px solid color-mix(in srgb, var(--lime, #84cc16) 35%, transparent);
         }
         .trial-compact-banner.is-free {
             background: rgba(255, 255, 255, 0.03);
@@ -1870,7 +1870,7 @@ function render_header(string $title, ?array $user = null): void
             flex-shrink: 0;
         }
         .is-trial .trial-banner-icon {
-            background: rgba(132, 204, 22, 0.2);
+            background: color-mix(in srgb, var(--lime, #84cc16) 18%, transparent);
             color: var(--lime, #84cc16);
         }
         .is-free .trial-banner-icon {
@@ -1909,9 +1909,9 @@ function render_header(string $title, ?array $user = null): void
             white-space: nowrap;
         }
         .is-trial .trial-banner-pill {
-            background: rgba(132, 204, 22, 0.2);
-            color: #84cc16;
-            border: 1px solid rgba(132, 204, 22, 0.3);
+            background: color-mix(in srgb, var(--lime, #84cc16) 16%, transparent);
+            color: var(--lime, #84cc16);
+            border: 1px solid color-mix(in srgb, var(--lime, #84cc16) 32%, transparent);
         }
         .is-free .trial-banner-pill {
             background: rgba(255, 255, 255, 0.08);
@@ -1945,7 +1945,7 @@ function render_header(string $title, ?array $user = null): void
         }
         .trial-banner-btn.btn-trial {
             background: var(--lime, #84cc16);
-            color: #0b110e;
+            color: var(--lime-contrast, #0b110e);
         }
         .trial-banner-btn.btn-free {
             background: rgba(255, 255, 255, 0.08);
@@ -2214,10 +2214,10 @@ function render_header(string $title, ?array $user = null): void
             flex-shrink: 0;
         }
         .nav-sub-pill-trial {
-            background: rgba(132, 204, 22, 0.18);
-            color: #84cc16;
-            border: 1px solid rgba(132, 204, 22, 0.6);
-            box-shadow: 0 0 10px rgba(132, 204, 22, 0.15);
+            background: color-mix(in srgb, var(--lime, #84cc16) 18%, transparent);
+            color: var(--lime, #84cc16);
+            border: 1px solid color-mix(in srgb, var(--lime, #84cc16) 55%, transparent);
+            box-shadow: 0 0 10px color-mix(in srgb, var(--lime, #84cc16) 15%, transparent);
         }
         .nav-sub-pill-free {
             background: rgba(255, 255, 255, 0.08);
