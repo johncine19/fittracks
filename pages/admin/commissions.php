@@ -339,10 +339,6 @@ function commissions_page(): void
     $offset = ($page - 1) * $limit;
     $filterTrainerId = (int) ($_GET['trainer_id'] ?? 0);
     $searchQ = trim((string) ($_GET['q'] ?? ''));
-    $sourceFilter = (string) ($_GET['source'] ?? 'all');
-    if (!in_array($sourceFilter, ['all', 'pt', 'legacy'], true)) {
-        $sourceFilter = 'all';
-    }
 
     $from = 'FROM trainer_commissions c
          JOIN users u ON u.user_id = c.trainer_id
@@ -353,7 +349,7 @@ function commissions_page(): void
          LEFT JOIN memberships m ON m.membership_id = p.membership_id
          LEFT JOIN users mu ON mu.user_id = m.user_id
          LEFT JOIN membership_plans mp ON mp.plan_id = m.plan_id';
-    $where = [];
+    $where = ['c.pt_payment_id IS NOT NULL'];
     $params = [];
     if ($isOwner) {
         $where[] = 'COALESCE(ptp.gym_id, mp.gym_id) = ?';
@@ -363,14 +359,10 @@ function commissions_page(): void
         $where[] = 'c.trainer_id = (SELECT user_id FROM trainer_profiles WHERE trainer_id = ?)';
         $params[] = $filterTrainerId;
     }
-    if ($sourceFilter === 'pt') {
-        $where[] = 'c.pt_payment_id IS NOT NULL';
-    } elseif ($sourceFilter === 'legacy') {
-        $where[] = 'c.pt_payment_id IS NULL';
-    }
     if ($searchQ !== '') {
-        $where[] = '(CONCAT(u.first_name, " ", u.last_name) LIKE ? OR CONCAT(COALESCE(pmu.first_name, mu.first_name, ""), " ", COALESCE(pmu.last_name, mu.last_name, "")) LIKE ? OR COALESCE(ptp.receipt_number, p.receipt_number, "") LIKE ? OR COALESCE(tpkg.package_name, mp.plan_name, "PT Session") LIKE ?)';
+        $where[] = '(CONCAT(u.first_name, " ", u.last_name) LIKE ? OR CONCAT(pmu.first_name, " ", pmu.last_name) LIKE ? OR ptp.receipt_number LIKE ? OR tpkg.package_name LIKE ? OR (tpkg.package_name IS NULL AND "PT Session" LIKE ?))';
         $searchParam = '%' . $searchQ . '%';
+        $params[] = $searchParam;
         $params[] = $searchParam;
         $params[] = $searchParam;
         $params[] = $searchParam;
@@ -683,36 +675,18 @@ function commissions_page(): void
 
         <!-- TAB: Trainer Payouts List -->
         <div id="tab-payouts" class="commissions-tab-content <?= $activeTab === 'payouts' ? 'active' : '' ?>">
-            <?php
-                $baseFilterUrl = 'index.php?page=commissions&tab=payouts'
-                    . ($filterTrainerId > 0 ? '&trainer_id=' . $filterTrainerId : '')
-                    . ($searchQ !== '' ? '&q=' . urlencode($searchQ) : '');
-            ?>
             <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:12px;">
                 <div style="display:flex; align-items:center; flex-wrap:wrap; gap:10px;">
                     <p class="section-label" style="margin:0;">
-                        <?= ($filterTrainerId > 0 || $searchQ !== '' || $sourceFilter !== 'all') ? 'Filtered Payouts' : 'All Trainer Payouts' ?> (<?= $total ?>)
-                        <?php if ($filterTrainerId > 0 || $searchQ !== '' || $sourceFilter !== 'all'): ?>
+                        <?= ($filterTrainerId > 0 || $searchQ !== '') ? 'Filtered Payouts' : 'All Trainer Payouts' ?> (<?= $total ?>)
+                        <?php if ($filterTrainerId > 0 || $searchQ !== ''): ?>
                             · <a href="index.php?page=commissions&tab=payouts" style="color:var(--lime); font-size:12px;">Reset filters</a>
                         <?php endif; ?>
                     </p>
-                    <div style="display:inline-flex; gap:4px; padding:3px; border-radius:8px; border:1px solid var(--line); background:var(--panel-soft, rgba(148,163,184,0.08));">
-                        <?php foreach (['all' => 'All', 'pt' => 'PT Only', 'legacy' => 'Legacy Membership'] as $sKey => $sLabel):
-                            $isActiveSrc = $sourceFilter === $sKey;
-                        ?>
-                            <a href="<?= h($baseFilterUrl . ($sKey !== 'all' ? '&source=' . $sKey : '')) ?>"
-                               style="padding:4px 10px; border-radius:6px; font-size:12px; font-weight:<?= $isActiveSrc ? '700' : '600' ?>; text-decoration:none; <?= $isActiveSrc ? 'background:var(--lime); color:var(--lime-contrast, #080b0d);' : 'color:var(--muted);' ?>">
-                                <?= h($sLabel) ?>
-                            </a>
-                        <?php endforeach; ?>
-                    </div>
                 </div>
                 <form method="get" action="index.php" style="display:flex; align-items:center; gap:8px; margin:0;">
                     <input type="hidden" name="page" value="commissions">
                     <input type="hidden" name="tab" value="payouts">
-                    <?php if ($sourceFilter !== 'all'): ?>
-                        <input type="hidden" name="source" value="<?= h($sourceFilter) ?>">
-                    <?php endif; ?>
                     <?php if ($filterTrainerId > 0): ?>
                         <input type="hidden" name="trainer_id" value="<?= $filterTrainerId ?>">
                     <?php endif; ?>
@@ -720,7 +694,7 @@ function commissions_page(): void
                         <input type="text" name="q" value="<?= h($searchQ) ?>" placeholder="Search trainer, member, receipt..." 
                                class="form-control" style="width:240px; margin:0; padding-right:28px; font-size:13px; height:36px; box-sizing:border-box;">
                         <?php if ($searchQ !== ''): ?>
-                            <a href="index.php?page=commissions&tab=payouts<?= $sourceFilter !== 'all' ? '&source=' . h($sourceFilter) : '' ?><?= $filterTrainerId > 0 ? '&trainer_id=' . $filterTrainerId : '' ?>" 
+                            <a href="index.php?page=commissions&tab=payouts<?= $filterTrainerId > 0 ? '&trainer_id=' . $filterTrainerId : '' ?>" 
                                style="position:absolute; right:8px; top:50%; transform:translateY(-50%); color:var(--muted); text-decoration:none; font-size:16px;">&times;</a>
                         <?php endif; ?>
                     </div>
@@ -865,7 +839,6 @@ function commissions_page(): void
             </div>
             <?php 
             $paginationBase = '?page=commissions&tab=payouts';
-            if ($sourceFilter !== 'all') $paginationBase .= '&source=' . urlencode($sourceFilter);
             if ($filterTrainerId > 0) $paginationBase .= '&trainer_id=' . $filterTrainerId;
             if ($searchQ !== '') $paginationBase .= '&q=' . urlencode($searchQ);
             render_pagination($page, $totalPages, $paginationBase); 
@@ -1041,8 +1014,17 @@ function commissions_page(): void
                     text-overflow: ellipsis;
                     position: relative;
                 }
-                .pt-ss-trigger.placeholder {
-                    color: var(--muted);
+                .pt-ss-trigger:hover,
+                .pt-ss-trigger:focus {
+                    background: var(--bg) !important;
+                    border-color: var(--lime) !important;
+                    color: var(--ink) !important;
+                    outline: none;
+                }
+                .pt-ss-trigger.placeholder,
+                .pt-ss-trigger.placeholder:hover,
+                .pt-ss-trigger.placeholder:focus {
+                    color: var(--muted) !important;
                 }
                 .pt-ss-trigger::after {
                     content: '';
@@ -1062,12 +1044,16 @@ function commissions_page(): void
                     top: calc(100% + 4px);
                     left: 0;
                     right: 0;
-                    z-index: 40;
-                    background: var(--surface, #ffffff);
+                    z-index: 60;
+                    background: #121720 !important;
                     border: 1px solid var(--line);
                     border-radius: 10px;
-                    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.25);
+                    box-shadow: 0 16px 36px rgba(0, 0, 0, 0.55);
                     overflow: hidden;
+                }
+                [data-theme="light"] .pt-ss-menu {
+                    background: #ffffff !important;
+                    box-shadow: 0 12px 28px rgba(15, 23, 42, 0.16);
                 }
                 .pt-ss-menu.open {
                     display: block;
@@ -1075,12 +1061,15 @@ function commissions_page(): void
                 .pt-ss-menu.drop-up {
                     top: auto;
                     bottom: calc(100% + 4px);
-                    box-shadow: 0 -12px 28px rgba(0, 0, 0, 0.25);
+                    box-shadow: 0 -14px 32px rgba(0, 0, 0, 0.5);
                 }
                 .pt-ss-search-box {
                     padding: 8px;
                     border-bottom: 1px solid var(--line);
-                    background: var(--surface, #ffffff);
+                    background: #121720 !important;
+                }
+                [data-theme="light"] .pt-ss-search-box {
+                    background: #ffffff !important;
                 }
                 .pt-ss-search-input {
                     width: 100%;
@@ -1101,6 +1090,10 @@ function commissions_page(): void
                     max-height: 200px;
                     overflow-y: auto;
                     padding: 4px;
+                    background: #121720;
+                }
+                [data-theme="light"] .pt-ss-list {
+                    background: #ffffff;
                 }
                 .pt-ss-option {
                     width: 100%;
@@ -1116,8 +1109,8 @@ function commissions_page(): void
                 }
                 .pt-ss-option:hover,
                 .pt-ss-option.selected {
-                    background: rgba(132, 204, 22, 0.14);
-                    color: var(--ink);
+                    background: color-mix(in srgb, var(--lime, #84cc16) 18%, transparent) !important;
+                    color: var(--ink) !important;
                     font-weight: 600;
                 }
                 .pt-ss-empty {
@@ -1379,12 +1372,7 @@ function commissions_page(): void
                                     </td>
                                     <td style="text-align:right; white-space:nowrap;">
                                         <?php if ($ptp['status'] === 'pending'): ?>
-                                            <form method="post" style="display:inline;">
-                                                <?= csrf_field() ?>
-                                                <input type="hidden" name="action" value="mark_pt_payment_paid">
-                                                <input type="hidden" name="pt_payment_id" value="<?= (int)$ptp['pt_payment_id'] ?>">
-                                                <button type="submit" class="btn btn-sm" style="padding:4px 8px; font-size:12px; background:transparent; color:var(--lime); border:1px solid var(--lime); border-radius:4px; cursor:pointer;">Mark Paid</button>
-                                            </form>
+                                            <button type="button" onclick="markPtPaymentPaid(<?= (int)$ptp['pt_payment_id'] ?>, <?= htmlspecialchars(json_encode((string)$ptp['member_name']), ENT_QUOTES, 'UTF-8') ?>, <?= htmlspecialchars(json_encode(money((float)$ptp['amount'])), ENT_QUOTES, 'UTF-8') ?>)" class="btn btn-sm" style="padding:4px 8px; font-size:12px; background:transparent; color:var(--lime); border:1px solid var(--lime); border-radius:4px; cursor:pointer; white-space:nowrap;">Mark Paid</button>
                                         <?php elseif ($ptp['status'] === 'paid'): ?>
                                             <button type="button" onclick="refundPtPayment(<?= (int)$ptp['pt_payment_id'] ?>)" class="btn btn-sm" style="padding:4px 8px; font-size:12px; background:transparent; color:#ef4444; border:1px solid rgba(239,68,68,0.4); border-radius:4px; cursor:pointer;">Refund</button>
                                         <?php else: ?>
@@ -1438,12 +1426,7 @@ function commissions_page(): void
                                 </div>
                             </div>
                             <?php if ($ptp['status'] === 'pending'): ?>
-                                <form method="post" style="margin:0;">
-                                    <?= csrf_field() ?>
-                                    <input type="hidden" name="action" value="mark_pt_payment_paid">
-                                    <input type="hidden" name="pt_payment_id" value="<?= (int)$ptp['pt_payment_id'] ?>">
-                                    <button type="submit" class="btn btn-sm admin-commission-action" style="background:transparent; color:var(--lime); border:1px solid var(--lime); border-radius:6px; cursor:pointer;">Mark Paid</button>
-                                </form>
+                                <button type="button" onclick="markPtPaymentPaid(<?= (int)$ptp['pt_payment_id'] ?>, <?= htmlspecialchars(json_encode((string)$ptp['member_name']), ENT_QUOTES, 'UTF-8') ?>, <?= htmlspecialchars(json_encode(money((float)$ptp['amount'])), ENT_QUOTES, 'UTF-8') ?>)" class="btn btn-sm admin-commission-action" style="background:transparent; color:var(--lime); border:1px solid var(--lime); border-radius:6px; cursor:pointer;">Mark Paid</button>
                             <?php elseif ($ptp['status'] === 'paid'): ?>
                                 <button type="button" onclick="refundPtPayment(<?= (int)$ptp['pt_payment_id'] ?>)" class="btn btn-sm admin-commission-action" style="background:transparent; color:#ef4444; border:1px solid rgba(239,68,68,0.4); border-radius:6px; cursor:pointer;">Refund</button>
                             <?php else: ?>
@@ -1875,6 +1858,35 @@ function commissions_page(): void
             if (sessInp) sessInp.value = '1';
         }
         updatePtSplitPreview();
+    }
+
+    function markPtPaymentPaid(ptPaymentId, memberName = '', amountLabel = '') {
+        const detail = (memberName && amountLabel)
+            ? `Confirm receipt of <strong>${amountLabel}</strong> from <strong>${memberName}</strong>? This will mark the PT payment as paid and credit the trainer's commission.`
+            : "This will mark the PT payment as paid and credit the trainer's commission.";
+        Swal.fire({
+            title: 'Mark PT Payment as Paid?',
+            html: `<p style="font-size:13.5px; color:var(--muted); margin:0; line-height:1.5;">${detail}</p>`,
+            icon: 'question',
+            showCancelButton: true,
+            confirmButtonText: 'Yes, mark paid',
+            confirmButtonColor: 'var(--lime-dark)',
+            cancelButtonColor: 'var(--line)',
+            background: 'var(--bg)',
+            color: 'var(--ink)'
+        }).then((res) => {
+            if (res.isConfirmed) {
+                const form = document.createElement('form');
+                form.method = 'POST';
+                form.innerHTML = `
+                    <?= csrf_field() ?>
+                    <input type="hidden" name="action" value="mark_pt_payment_paid">
+                    <input type="hidden" name="pt_payment_id" value="${ptPaymentId}">
+                `;
+                document.body.appendChild(form);
+                form.submit();
+            }
+        });
     }
 
     function refundPtPayment(ptPaymentId) {

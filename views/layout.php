@@ -2230,10 +2230,10 @@ function render_header(string $title, ?array $user = null): void
             border: 1px solid var(--line);
         }
         .nav-sub-pill-active {
-            background: color-mix(in srgb, var(--teal) 18%, transparent);
-            color: var(--teal);
-            border: 1px solid color-mix(in srgb, var(--teal) 55%, transparent);
-            box-shadow: 0 0 10px color-mix(in srgb, var(--teal) 15%, transparent);
+            background: color-mix(in srgb, var(--lime, #14b8a6) 18%, transparent);
+            color: var(--lime, #2dd4bf);
+            border: 1px solid color-mix(in srgb, var(--lime, #14b8a6) 55%, transparent);
+            box-shadow: 0 0 10px color-mix(in srgb, var(--lime, #14b8a6) 15%, transparent);
         }
         .nav-sub-pill-pending {
             background: rgba(245, 158, 11, 0.18);
@@ -2253,10 +2253,7 @@ function render_header(string $title, ?array $user = null): void
         }
         .sidebar-bottom a:hover .nav-sub-pill,
         .sidebar-bottom a.active .nav-sub-pill {
-            background: rgba(0, 0, 0, 0.3) !important;
-            color: #080b0d !important;
-            border-color: rgba(0, 0, 0, 0.45) !important;
-            box-shadow: none !important;
+            filter: brightness(1.1);
         }
         .app-frame.collapsed .nav-sub-pill,
         .app-frame.collapsed .sidebar-tier-badge,

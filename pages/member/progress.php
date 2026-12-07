@@ -1002,7 +1002,7 @@ function progress_page(): void
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M18 8h1a4 4 0 0 1 0 8h-1M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8zM6 1v3M10 1v3M14 1v3"/></svg>
             <span>Food Diary</span>
             <?php if ($totalFoodLoggedDays > 0): ?>
-                <span style="font-size: 11px; background: rgba(199,255,34,0.15); color: var(--lime); padding: 1px 6px; border-radius: 10px; font-weight: 700;"><?= $totalFoodLoggedDays ?>d</span>
+                <span style="font-size: 11px; background: color-mix(in srgb, var(--lime, #84cc16) 15%, transparent); color: var(--lime); padding: 1px 6px; border-radius: 10px; font-weight: 700;"><?= $totalFoodLoggedDays ?>d</span>
             <?php endif; ?>
         </button>
         <button type="button" class="hub-tab-btn <?= $initialTab === 'notes' ? 'active' : '' ?>" id="hub-tab-btn-notes" onclick="switchHubTab('notes')">
@@ -1019,9 +1019,30 @@ function progress_page(): void
         <!-- GOAL PROGRESS HERO CARD (Physiological KPIs tailored to Member's 13 Fitness Goals) -->
         <?php render_goal_hero_card($goalProgress, true, $user['role'] === 'trainer'); ?>
 
-        <!-- TOP 4 KPI CARDS -->
+        <!-- TOP 4 GOAL-DRIVEN KPI CARDS -->
+        <?php
+        $earliestKpiLog = !empty($rows) ? $rows[count($rows) - 1] : null;
+        $trendMeta = $goalProgress['trend_meta'] ?? ($goalProgress['verdict']['trend_meta'] ?? []);
+        $weightDir = $goalProgress['directions']['weight'] ?? 'down';
+        $sinceStartWeight = null;
+        if ($weightCurr > 0 && count($rows) >= 2 && $earliestKpiLog && !empty($earliestKpiLog['weight_kg'])) {
+            $sinceStartWeight = round($weightCurr - (float)$earliestKpiLog['weight_kg'], 1);
+        } elseif ($weightCurr > 0 && !empty($member['start_weight_kg']) && (float)$member['start_weight_kg'] > 0) {
+            $diffStart = round($weightCurr - (float)$member['start_weight_kg'], 1);
+            if ($diffStart != 0.0) {
+                $sinceStartWeight = $diffStart;
+            }
+        }
+        $evalDeltaClass = static function (?float $delta, string $dir): string {
+            if ($delta === null || $delta == 0.0) return 'kpi-delta-neutral';
+            if ($dir === 'up') return $delta > 0 ? 'kpi-delta-up-good' : 'kpi-delta-up-warn';
+            if ($dir === 'down') return $delta < 0 ? 'kpi-delta-up-good' : 'kpi-delta-up-warn';
+            if ($dir === 'stable') return abs($delta) <= 0.5 ? 'kpi-delta-up-good' : 'kpi-delta-neutral';
+            return 'kpi-delta-neutral';
+        };
+        ?>
         <div class="hub-kpi-grid">
-            <!-- 1. Weight KPI -->
+            <!-- 1. Weight KPI (with 30-day & Since-Start delta) -->
             <div class="hub-kpi-card">
                 <div class="kpi-header">
                     <span class="kpi-title">Weight</span>
@@ -1033,48 +1054,78 @@ function progress_page(): void
                     <span class="kpi-number"><?= $weightCurr > 0 ? h(number_format($weightCurr, 1)) : '—' ?></span>
                     <span class="kpi-unit">kg</span>
                 </div>
-                <div>
-                    <?php if ($weightDelta !== null):
-                        $weightDir = $goalProgress['directions']['weight'] ?? 'down';
-                        $wDeltaCls = 'kpi-delta-neutral';
-                        if ($weightDir === 'up') {
-                            $wDeltaCls = $weightDelta > 0 ? 'kpi-delta-up-good' : ($weightDelta < 0 ? 'kpi-delta-up-warn' : 'kpi-delta-neutral');
-                        } elseif ($weightDir === 'down') {
-                            $wDeltaCls = $weightDelta < 0 ? 'kpi-delta-up-good' : ($weightDelta > 0 ? 'kpi-delta-up-warn' : 'kpi-delta-neutral');
-                        } elseif ($weightDir === 'stable') {
-                            $wDeltaCls = abs($weightDelta) <= 0.5 ? 'kpi-delta-up-good' : 'kpi-delta-neutral';
-                        }
-                    ?>
-                        <span class="kpi-delta-pill <?= $wDeltaCls ?>">
+                <div class="kpi-delta-row">
+                    <?php if ($weightDelta !== null): ?>
+                        <span class="kpi-delta-pill <?= $evalDeltaClass($weightDelta, $weightDir) ?>">
                             <?= $weightDelta > 0 ? '+' : '' ?><?= $weightDelta ?> kg vs last mo
+                        </span>
+                    <?php elseif ($sinceStartWeight !== null): ?>
+                        <span class="kpi-delta-pill <?= $evalDeltaClass($sinceStartWeight, $weightDir) ?>">
+                            <?= $sinceStartWeight > 0 ? '+' : '' ?><?= $sinceStartWeight ?> kg since start
                         </span>
                     <?php else: ?>
                         <span class="kpi-delta-pill kpi-delta-neutral">Baseline logged</span>
                     <?php endif; ?>
+                    <?php if ($weightDelta !== null && $sinceStartWeight !== null && abs($sinceStartWeight - $weightDelta) >= 0.1): ?>
+                        <span class="kpi-sub-note"><?= $sinceStartWeight > 0 ? '+' : '' ?><?= $sinceStartWeight ?> kg total</span>
+                    <?php endif; ?>
                 </div>
             </div>
 
-            <!-- 2. Height KPI -->
+            <!-- 2. Goal Pace / Weekly Consistency KPI (replaces static Height) -->
+            <?php
+            $weeklyRate = isset($trendMeta['weight_weekly_rate']) ? $trendMeta['weight_weekly_rate'] : null;
+            $etaWeeks = isset($trendMeta['weight_eta_weeks']) ? $trendMeta['weight_eta_weeks'] : null;
+            $hasWeightTrend = ($weeklyRate !== null && ((int)($trendMeta['weight_count'] ?? 0) >= 2));
+            ?>
             <div class="hub-kpi-card">
-                <div class="kpi-header">
-                    <span class="kpi-title">Height</span>
-                    <div class="kpi-icon-pill">
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>
+                <?php if ($hasWeightTrend):
+                    $paceGood = ($weightDir === 'down' && $weeklyRate <= -0.1)
+                        || ($weightDir === 'up' && $weeklyRate >= 0.1)
+                        || ($weightDir === 'stable' && abs($weeklyRate) <= 0.25);
+                    $paceWarn = ($weightDir === 'down' && $weeklyRate >= 0.2)
+                        || ($weightDir === 'up' && $weeklyRate <= -0.2);
+                    $paceCls = $paceGood ? 'kpi-delta-up-good' : ($paceWarn ? 'kpi-delta-up-warn' : 'kpi-delta-neutral');
+                    $pacePillText = ($etaWeeks !== null && $etaWeeks > 0)
+                        ? "Est. ~{$etaWeeks} wks to goal"
+                        : ($paceGood ? 'Trending toward goal' : ($paceWarn ? 'Off target pace' : 'Holding steady'));
+                ?>
+                    <div class="kpi-header">
+                        <span class="kpi-title">Weekly Pace</span>
+                        <div class="kpi-icon-pill">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></svg>
+                        </div>
                     </div>
-                </div>
-                <div class="kpi-value-row">
-                    <span class="kpi-number"><?= $heightCm > 0 ? h(number_format($heightCm, 1)) : '—' ?></span>
-                    <span class="kpi-unit">cm</span>
-                </div>
-                <div>
-                    <span class="kpi-delta-pill kpi-delta-neutral">No change</span>
-                </div>
+                    <div class="kpi-value-row">
+                        <span class="kpi-number"><?= $weeklyRate > 0 ? '+' : '' ?><?= h(number_format((float)$weeklyRate, 2)) ?></span>
+                        <span class="kpi-unit">kg/wk</span>
+                    </div>
+                    <div>
+                        <span class="kpi-delta-pill <?= $paceCls ?>"><?= h($pacePillText) ?></span>
+                    </div>
+                <?php else:
+                    $wkPaceCls = $weeklyPct >= 75 ? 'kpi-delta-up-good' : ($weeklyPct >= 40 ? 'kpi-delta-neutral' : 'kpi-delta-neutral');
+                ?>
+                    <div class="kpi-header">
+                        <span class="kpi-title">Weekly Workouts</span>
+                        <div class="kpi-icon-pill">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6.5 6.5 11 11"/><path d="m21 21-1-1"/><path d="m3 3 1 1"/><path d="m18 22 4-4"/><path d="m2 6 4-4"/></svg>
+                        </div>
+                    </div>
+                    <div class="kpi-value-row">
+                        <span class="kpi-number"><?= (int)$workoutsThisWeek ?></span>
+                        <span class="kpi-unit">/ <?= (int)$weeklyTarget ?> sessions</span>
+                    </div>
+                    <div>
+                        <span class="kpi-delta-pill <?= $wkPaceCls ?>"><?= (int)$weeklyPct ?>% of weekly target</span>
+                    </div>
+                <?php endif; ?>
             </div>
 
-            <!-- 3. BMI KPI -->
+            <!-- 3. BMI Index KPI (with compact Height reference) -->
             <div class="hub-kpi-card">
                 <div class="kpi-header">
-                    <span class="kpi-title">BMI Index</span>
+                    <span class="kpi-title">BMI Index<?= $heightCm > 0 ? ' · ' . h(number_format($heightCm, 0)) . ' cm' : '' ?></span>
                     <div class="kpi-icon-pill">
                         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
                     </div>
@@ -1088,26 +1139,57 @@ function progress_page(): void
                 </div>
             </div>
 
-            <!-- 4. Body Fat KPI -->
+            <!-- 4. Goal-Focused Metric KPI (Waist / Arms / Chest / Optional Body Fat %) -->
+            <?php
+            $focusKpiTitle = 'Body Fat';
+            $focusKpiVal = $bfCurr !== null ? number_format($bfCurr, 1) : '—';
+            $focusKpiUnit = '%';
+            $focusKpiDeltaText = $bfDelta !== null ? (($bfDelta > 0 ? '+' : '') . $bfDelta . '% vs last mo') : ($bfCurr !== null ? 'Logged measurement' : 'Optional · Log anytime');
+            $focusKpiDeltaCls = $bfDelta !== null ? ($bfDelta <= 0 ? 'kpi-delta-up-good' : 'kpi-delta-up-warn') : 'kpi-delta-neutral';
+
+            $isWaistGoal = str_contains($rawGoalText, 'fat') || str_contains($rawGoalText, 'six pack') || str_contains($rawGoalText, 'waist') || str_contains($rawGoalText, 'v taper') || str_contains($rawGoalText, 'lean');
+            $isArmGoal = str_contains($rawGoalText, 'arm') || str_contains($rawGoalText, 'bicep');
+            $isChestGoal = str_contains($rawGoalText, 'chest');
+
+            if ($isArmGoal && $recentArm !== '') {
+                $focusKpiTitle = 'Arms';
+                $focusKpiVal = number_format((float)$recentArm, 1);
+                $focusKpiUnit = 'cm';
+                $armStart = ($earliestKpiLog && !empty($earliestKpiLog['arm_cm'])) ? (float)$earliestKpiLog['arm_cm'] : null;
+                $armDiff = ($armStart !== null && count($rows) >= 2) ? round((float)$recentArm - $armStart, 1) : null;
+                $focusKpiDeltaText = $armDiff !== null ? (($armDiff > 0 ? '+' : '') . $armDiff . ' cm since start') : 'Goal focus metric';
+                $focusKpiDeltaCls = $evalDeltaClass($armDiff, 'up');
+            } elseif ($isChestGoal && $recentChest !== '') {
+                $focusKpiTitle = 'Chest';
+                $focusKpiVal = number_format((float)$recentChest, 1);
+                $focusKpiUnit = 'cm';
+                $chestStart = ($earliestKpiLog && !empty($earliestKpiLog['chest_cm'])) ? (float)$earliestKpiLog['chest_cm'] : null;
+                $chestDiff = ($chestStart !== null && count($rows) >= 2) ? round((float)$recentChest - $chestStart, 1) : null;
+                $focusKpiDeltaText = $chestDiff !== null ? (($chestDiff > 0 ? '+' : '') . $chestDiff . ' cm since start') : 'Goal focus metric';
+                $focusKpiDeltaCls = $evalDeltaClass($chestDiff, 'up');
+            } elseif ($isWaistGoal && $recentWaist !== '') {
+                $focusKpiTitle = 'Waist';
+                $focusKpiVal = number_format((float)$recentWaist, 1);
+                $focusKpiUnit = 'cm';
+                $waistStart = ($earliestKpiLog && !empty($earliestKpiLog['waist_cm'])) ? (float)$earliestKpiLog['waist_cm'] : null;
+                $waistDiff = ($waistStart !== null && count($rows) >= 2) ? round((float)$recentWaist - $waistStart, 1) : null;
+                $focusKpiDeltaText = $waistDiff !== null ? (($waistDiff > 0 ? '+' : '') . $waistDiff . ' cm since start') : 'Goal focus metric';
+                $focusKpiDeltaCls = $evalDeltaClass($waistDiff, 'down');
+            }
+            ?>
             <div class="hub-kpi-card">
                 <div class="kpi-header">
-                    <span class="kpi-title">Body Fat</span>
+                    <span class="kpi-title"><?= h($focusKpiTitle) ?></span>
                     <div class="kpi-icon-pill">
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></svg>
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="4"/></svg>
                     </div>
                 </div>
                 <div class="kpi-value-row">
-                    <span class="kpi-number"><?= $bfCurr !== null ? h(number_format($bfCurr, 1)) : '—' ?></span>
-                    <span class="kpi-unit">%</span>
+                    <span class="kpi-number"><?= h($focusKpiVal) ?></span>
+                    <span class="kpi-unit"><?= h($focusKpiUnit) ?></span>
                 </div>
                 <div>
-                    <?php if ($bfDelta !== null): ?>
-                        <span class="kpi-delta-pill <?= $bfDelta <= 0 ? 'kpi-delta-up-good' : 'kpi-delta-up-warn' ?>">
-                            <?= $bfDelta > 0 ? '+' : '' ?><?= $bfDelta ?>% vs last mo
-                        </span>
-                    <?php else: ?>
-                        <span class="kpi-delta-pill kpi-delta-neutral"><?= $bfCurr ? 'Navy formula estimate' : 'No records yet' ?></span>
-                    <?php endif; ?>
+                    <span class="kpi-delta-pill <?= h($focusKpiDeltaCls) ?>"><?= h($focusKpiDeltaText) ?></span>
                 </div>
             </div>
         </div>
@@ -1393,6 +1475,71 @@ function progress_page(): void
                                 <?php endif; ?>
                             </div>
                         <?php endforeach; ?>
+                    </div>
+                </div>
+                <?php else:
+                    // Smart 1-click suggested 8-week milestone so members immediately unlock progress bars, ETA, & chart goal line
+                    $goalModel = (string)($goalProgress['model'] ?? 'lifestyle');
+                    $suggestedWeight = null;
+                    $suggestedDesc = '';
+                    if ($weightCurr >= 30.0) {
+                        if ($goalModel === 'fat_loss') {
+                            if ($bmi !== null && $bmi < 18.5) {
+                                $suggestedWeight = round($weightCurr + 2.0, 1);
+                                $suggestedDesc = 'BMI safety: healthy +2.0 kg lean weight milestone (+0.25 kg/wk)';
+                            } else {
+                                $lossAmt = min(4.0, max(2.0, round($weightCurr * 0.05, 1)));
+                                $suggestedWeight = round(max(45.0, $weightCurr - $lossAmt), 1);
+                                if ($suggestedWeight < $weightCurr) {
+                                    $suggestedDesc = "Suggested 8-week milestone: -" . number_format($weightCurr - $suggestedWeight, 1) . " kg (~0.5 kg/wk healthy pace)";
+                                } else {
+                                    $suggestedWeight = null;
+                                }
+                            }
+                        } elseif ($goalModel === 'hypertrophy') {
+                            $suggestedWeight = round($weightCurr + 2.0, 1);
+                            $suggestedDesc = 'Suggested 8-week lean gain milestone: +2.0 kg (+0.25 kg/wk)';
+                        } elseif ($bmi !== null && $bmi >= 25.0) {
+                            $suggestedWeight = round(max(45.0, $weightCurr - 3.0), 1);
+                            $suggestedDesc = 'Suggested 8-week healthy weight milestone: -3.0 kg';
+                        } elseif ($bmi !== null && $bmi < 18.5) {
+                            $suggestedWeight = round($weightCurr + 2.5, 1);
+                            $suggestedDesc = 'Suggested 8-week healthy weight milestone: +2.5 kg';
+                        }
+                    }
+                ?>
+                <div class="hub-card suggested-milestone-card">
+                    <div class="suggested-milestone-body">
+                        <div class="suggested-milestone-copy">
+                            <div class="suggested-milestone-eyebrow">Unlock Goal Progress Bar &amp; ETA</div>
+                            <h3 class="suggested-milestone-title">
+                                <?= $suggestedWeight !== null ? 'Start with a ' . h(number_format($suggestedWeight, 1)) . ' kg Milestone' : 'Set Your First Measurable Target' ?>
+                            </h3>
+                            <p class="suggested-milestone-desc">
+                                <?= $suggestedWeight !== null
+                                    ? h($suggestedDesc) . '. Setting a target unlocks your completion %, chart goal line, and estimated weeks to goal.'
+                                    : 'Add a target weight, measurement, or strength PR to unlock live completion %, a dashed goal line on your chart, and estimated time to goal.'
+                                ?>
+                            </p>
+                        </div>
+                        <div class="suggested-milestone-actions">
+                            <?php if ($suggestedWeight !== null): ?>
+                                <form method="post" style="margin: 0;">
+                                    <?= csrf_field() ?>
+                                    <input type="hidden" name="action" value="update_goal_targets">
+                                    <?php if ($user['role'] === 'trainer'): ?>
+                                        <input type="hidden" name="member_user_id" value="<?= (int)$memberId ?>">
+                                    <?php endif; ?>
+                                    <input type="hidden" name="target_weight_kg" value="<?= h((string)$suggestedWeight) ?>">
+                                    <button type="submit" class="btn btn-sm btn-lime suggested-accept-btn">
+                                        Use <?= h(number_format($suggestedWeight, 1)) ?> kg Target
+                                    </button>
+                                </form>
+                            <?php endif; ?>
+                            <button type="button" onclick="openTargetMetricsModal()" class="btn btn-sm btn-secondary suggested-custom-btn">
+                                <?= $suggestedWeight !== null ? 'Customize' : 'Set Targets' ?>
+                            </button>
+                        </div>
                     </div>
                 </div>
                 <?php endif; ?>

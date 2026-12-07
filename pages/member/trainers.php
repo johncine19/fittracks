@@ -264,6 +264,7 @@ function trainers_page(): void
     
     render_header('Trainers', $user);
     ?>
+    <link rel="stylesheet" href="<?= h(asset_url('css/flatpickr.min.css')) ?>">
     <?php render_skeleton_cards(6); ?>
     <section class="panel skeleton-content sk-display-block">
         <div class="page-header">
@@ -283,7 +284,7 @@ function trainers_page(): void
             justify-content: space-between;
             align-items: center;
             gap: 16px;
-            box-shadow: 0 4px 20px rgba(132, 204, 22, 0.08);
+            box-shadow: 0 4px 20px color-mix(in srgb, var(--lime, #84cc16) 10%, transparent);
             transition: all 0.2s ease;
         }
         .active-assignment-content {
@@ -326,9 +327,9 @@ function trainers_page(): void
             display: inline;
         }
         .badge-group {
-            background: rgba(132, 204, 22, 0.12);
+            background: color-mix(in srgb, var(--lime, #84cc16) 12%, transparent);
             color: var(--lime);
-            border: 1px solid rgba(132, 204, 22, 0.25);
+            border: 1px solid color-mix(in srgb, var(--lime, #84cc16) 28%, transparent);
             font-size: 11px;
             font-weight: 700;
             padding: 2px 8px;
@@ -364,9 +365,488 @@ function trainers_page(): void
             white-space: nowrap;
         }
         .btn-message-trainer:hover {
-            background: rgba(132, 204, 22, 0.1);
+            background: color-mix(in srgb, var(--lime, #84cc16) 10%, transparent);
             border-color: var(--lime);
             color: var(--lime);
+        }
+
+        /* === MODERN TRAINER DIRECTORY CARDS === */
+        .trainer-cards-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(min(100%, 310px), 1fr));
+            gap: 20px;
+            margin-top: 20px;
+        }
+
+        .trainer-dir-card {
+            position: relative;
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
+            padding: 20px;
+            border-radius: 16px;
+            background: var(--bg);
+            border: 1px solid var(--line);
+            box-shadow: 0 4px 16px rgba(0, 0, 0, 0.06);
+            transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+            overflow: hidden;
+            box-sizing: border-box;
+        }
+
+        [data-theme="light"] .trainer-dir-card {
+            background: #ffffff;
+            box-shadow: 0 2px 12px rgba(15, 23, 42, 0.05);
+        }
+
+        .trainer-dir-card::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 3px;
+            background: linear-gradient(90deg, var(--lime, #84cc16), color-mix(in srgb, var(--lime, #84cc16) 35%, transparent));
+            opacity: 0.75;
+        }
+
+        .trainer-dir-card:hover {
+            transform: translateY(-3px);
+            border-color: color-mix(in srgb, var(--lime, #84cc16) 45%, var(--line));
+            box-shadow: 0 12px 28px rgba(0, 0, 0, 0.14);
+        }
+
+        [data-theme="light"] .trainer-dir-card:hover {
+            box-shadow: 0 12px 26px rgba(15, 23, 42, 0.09);
+        }
+
+        .trainer-card-head {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+            min-width: 0;
+        }
+
+        .trainer-card-avatar-wrap {
+            position: relative;
+            flex-shrink: 0;
+        }
+
+        .trainer-card-avatar-wrap .avatar {
+            width: 54px !important;
+            height: 54px !important;
+            min-width: 54px !important;
+            min-height: 54px !important;
+            font-size: 18px !important;
+            font-weight: 800 !important;
+        }
+
+        .trainer-live-dot {
+            position: absolute;
+            bottom: 1px;
+            right: 1px;
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background: #22c55e;
+            border: 2px solid var(--bg);
+            box-shadow: 0 0 6px rgba(34, 197, 94, 0.65);
+        }
+
+        [data-theme="light"] .trainer-live-dot {
+            border-color: #ffffff;
+        }
+
+        .trainer-card-identity {
+            flex: 1;
+            min-width: 0;
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+
+        .trainer-card-name-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+        }
+
+        .trainer-card-name {
+            margin: 0;
+            font-size: 16.5px;
+            font-weight: 800;
+            color: var(--ink);
+            letter-spacing: -0.015em;
+            line-height: 1.25;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .trainer-present-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            padding: 2px 8px;
+            border-radius: 999px;
+            background: rgba(34, 197, 94, 0.12);
+            color: #22c55e;
+            border: 1px solid rgba(34, 197, 94, 0.28);
+            font-size: 10.5px;
+            font-weight: 700;
+            white-space: nowrap;
+            flex-shrink: 0;
+        }
+
+        [data-theme="light"] .trainer-present-pill {
+            color: #15803d;
+        }
+
+        .trainer-specialty-pill {
+            display: inline-flex;
+            align-items: center;
+            width: fit-content;
+            max-width: 100%;
+            padding: 2px 9px;
+            border-radius: 999px;
+            background: color-mix(in srgb, var(--lime, #84cc16) 12%, transparent);
+            border: 1px solid color-mix(in srgb, var(--lime, #84cc16) 28%, transparent);
+            color: var(--lime, #84cc16);
+            font-size: 11.5px;
+            font-weight: 700;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .trainer-metrics-strip {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+            padding: 10px 12px;
+            border-radius: 12px;
+            background: var(--panel-soft, rgba(148, 163, 184, 0.06));
+            border: 1px solid var(--line);
+        }
+
+        .trainer-metric-cell {
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+            min-width: 0;
+        }
+
+        .trainer-metric-cell + .trainer-metric-cell {
+            padding-left: 10px;
+            border-left: 1px solid var(--line);
+        }
+
+        .trainer-metric-label {
+            font-size: 10px;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            color: var(--muted);
+        }
+
+        .trainer-metric-val {
+            font-size: 14px;
+            font-weight: 800;
+            color: var(--ink);
+            display: flex;
+            align-items: baseline;
+            gap: 3px;
+            flex-wrap: wrap;
+        }
+
+        .trainer-metric-val.is-accent {
+            color: var(--lime, #84cc16);
+        }
+
+        .trainer-metric-val.is-full {
+            color: #ef4444;
+        }
+
+        .trainer-metric-sub {
+            font-size: 11px;
+            font-weight: 500;
+            color: var(--muted);
+        }
+
+        .trainer-slot-bar {
+            width: 100%;
+            height: 4px;
+            border-radius: 999px;
+            background: color-mix(in srgb, var(--ink) 10%, transparent);
+            overflow: hidden;
+            margin-top: 3px;
+        }
+
+        .trainer-slot-fill {
+            height: 100%;
+            border-radius: 999px;
+            background: var(--lime, #84cc16);
+        }
+
+        .trainer-slot-fill.is-full {
+            background: #ef4444;
+        }
+
+        .trainer-card-bio {
+            margin: 0;
+            font-size: 13.5px;
+            line-height: 1.5;
+            color: var(--muted);
+            display: -webkit-box;
+            -webkit-line-clamp: 3;
+            -webkit-box-orient: vertical;
+            overflow: hidden;
+        }
+
+        .trainer-card-bio.is-fallback {
+            font-style: italic;
+            opacity: 0.82;
+        }
+
+        .trainer-packages-box {
+            width: 100%;
+            background: var(--panel-soft, rgba(148, 163, 184, 0.05));
+            border: 1px solid var(--line);
+            border-radius: 12px;
+            padding: 11px 12px;
+            box-sizing: border-box;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .trainer-packages-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+        }
+
+        .trainer-packages-title {
+            font-size: 10.5px;
+            font-weight: 800;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            color: var(--muted);
+        }
+
+        .trainer-packages-count {
+            font-size: 10.5px;
+            font-weight: 700;
+            color: var(--lime, #84cc16);
+            background: color-mix(in srgb, var(--lime, #84cc16) 12%, transparent);
+            padding: 1px 7px;
+            border-radius: 999px;
+        }
+
+        .trainer-pkg-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            padding: 7px 9px;
+            border-radius: 8px;
+            background: var(--bg);
+            border: 1px solid var(--line);
+        }
+
+        [data-theme="light"] .trainer-pkg-row {
+            background: #ffffff;
+        }
+
+        .trainer-pkg-info {
+            min-width: 0;
+            display: flex;
+            flex-direction: column;
+            gap: 1px;
+        }
+
+        .trainer-pkg-name {
+            font-size: 12.5px;
+            font-weight: 700;
+            color: var(--ink);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .trainer-pkg-meta {
+            font-size: 11px;
+            color: var(--muted);
+        }
+
+        .trainer-pkg-price {
+            font-size: 13px;
+            font-weight: 800;
+            color: var(--lime, #84cc16);
+            white-space: nowrap;
+            flex-shrink: 0;
+        }
+
+        .trainer-card-footer {
+            margin-top: auto;
+            padding-top: 4px;
+            width: 100%;
+        }
+
+        .trainer-book-btn {
+            width: 100%;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 7px;
+            padding: 10px 14px;
+            border-radius: 10px;
+            border: none;
+            background: var(--lime, #84cc16);
+            color: var(--lime-contrast, #080b0d) !important;
+            font-size: 13.5px;
+            font-weight: 700;
+            cursor: pointer;
+            transition: filter 0.16s ease, transform 0.16s ease, box-shadow 0.16s ease;
+            box-shadow: 0 4px 14px color-mix(in srgb, var(--lime, #84cc16) 28%, transparent);
+        }
+
+        .trainer-book-btn:hover {
+            filter: brightness(1.06);
+            transform: translateY(-1px);
+        }
+
+        .trainer-book-btn.is-assigned {
+            background: color-mix(in srgb, var(--lime, #84cc16) 12%, transparent);
+            color: var(--lime, #84cc16) !important;
+            border: 1px solid color-mix(in srgb, var(--lime, #84cc16) 45%, transparent);
+            box-shadow: none;
+            cursor: not-allowed;
+        }
+
+        .trainer-book-btn.is-disabled {
+            background: var(--panel-soft);
+            color: var(--muted) !important;
+            border: 1px solid var(--line);
+            box-shadow: none;
+            cursor: not-allowed;
+        }
+
+        .trainer-book-btn.is-full {
+            background: rgba(239, 68, 68, 0.08);
+            color: #ef4444 !important;
+            border: 1px solid rgba(239, 68, 68, 0.3);
+            box-shadow: none;
+            cursor: not-allowed;
+        }
+
+        .trainer-billing-note {
+            display: block;
+            margin-top: 7px;
+            text-align: center;
+            font-size: 11px;
+            color: var(--muted);
+        }
+
+        /* Compact Book Personal Training Modal Controls & Flatpickr */
+        .pt-modal-wrap label.pt-modal-label {
+            font-size: 12px;
+            color: var(--ink);
+            font-weight: 600;
+            margin-bottom: 5px;
+            display: block;
+        }
+        .pt-modal-wrap .pt-modal-control,
+        .pt-modal-wrap input.pt-fp-alt {
+            width: 100% !important;
+            height: 36px !important;
+            min-height: 36px !important;
+            padding: 6px 11px !important;
+            font-size: 13px !important;
+            line-height: 1.3 !important;
+            border-radius: 8px !important;
+            box-sizing: border-box !important;
+        }
+        .pt-dt-wrap {
+            position: relative;
+            display: block;
+            width: 100%;
+        }
+        .pt-dt-wrap .pt-modal-control,
+        .pt-dt-wrap input.pt-fp-alt {
+            padding-right: 32px !important;
+            cursor: pointer;
+        }
+        .pt-dt-icon {
+            position: absolute;
+            right: 10px;
+            top: 50%;
+            transform: translateY(-50%);
+            color: var(--muted);
+            pointer-events: none;
+            display: inline-flex;
+            align-items: center;
+        }
+        .swal2-container .flatpickr-calendar {
+            position: fixed !important;
+            background: #121720 !important;
+            border: 1px solid var(--line) !important;
+            box-shadow: 0 18px 42px rgba(0, 0, 0, 0.45) !important;
+            border-radius: 12px !important;
+            color: var(--ink) !important;
+            z-index: 10050 !important;
+        }
+        [data-theme="light"] .swal2-container .flatpickr-calendar {
+            background: #ffffff !important;
+            box-shadow: 0 14px 32px rgba(15, 23, 42, 0.14) !important;
+        }
+        .swal2-container .flatpickr-months .flatpickr-month,
+        .swal2-container .flatpickr-current-month .flatpickr-monthDropdown-months,
+        .swal2-container span.flatpickr-weekday,
+        .swal2-container .flatpickr-current-month input.cur-year {
+            background: transparent !important;
+            color: var(--ink) !important;
+            fill: var(--ink) !important;
+        }
+        .swal2-container .flatpickr-day {
+            color: var(--ink) !important;
+        }
+        .swal2-container .flatpickr-day:hover,
+        .swal2-container .flatpickr-day:focus {
+            background: var(--panel-soft, rgba(148, 163, 184, 0.14)) !important;
+            border-color: var(--line) !important;
+        }
+        .swal2-container .flatpickr-day.selected,
+        .swal2-container .flatpickr-day.selected:hover {
+            background: var(--lime, #84cc16) !important;
+            border-color: var(--lime, #84cc16) !important;
+            color: var(--lime-contrast, #080b0d) !important;
+            font-weight: 700 !important;
+        }
+        .swal2-container .flatpickr-day.today {
+            border-color: var(--lime, #84cc16) !important;
+        }
+        .swal2-container .flatpickr-day.flatpickr-disabled,
+        .swal2-container .flatpickr-day.prevMonthDay,
+        .swal2-container .flatpickr-day.nextMonthDay {
+            color: var(--muted) !important;
+            opacity: 0.35 !important;
+        }
+        .swal2-container .flatpickr-calendar.hasTime .flatpickr-time {
+            border-top: 1px solid var(--line) !important;
+        }
+        .swal2-container .flatpickr-time input,
+        .swal2-container .flatpickr-time .flatpickr-time-separator,
+        .swal2-container .flatpickr-time .flatpickr-am-pm {
+            color: var(--ink) !important;
+            background: transparent !important;
+        }
+        .swal2-container .flatpickr-time input:hover,
+        .swal2-container .flatpickr-time input:focus,
+        .swal2-container .flatpickr-time .flatpickr-am-pm:hover,
+        .swal2-container .flatpickr-time .flatpickr-am-pm:focus {
+            background: var(--panel-soft, rgba(148, 163, 184, 0.14)) !important;
         }
 
         /* Mobile Viewport Optimization (<= 640px) */
@@ -486,87 +966,124 @@ function trainers_page(): void
             </div>
         <?php endif; ?>
 
-        <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 20px; margin-top: 20px;">
+        <div class="trainer-cards-grid">
             <?php foreach ($trainers as $trainer):
                 $trainerPkgs = array_values(array_filter($ptPackages, static function (array $pkg) use ($trainer): bool {
                     return $pkg['trainer_id'] === null || (int) $pkg['trainer_id'] === (int) $trainer['trainer_id'];
                 }));
                 $bookedSlots = (int) ($trainer['booked_clients_count'] ?? 0);
                 $maxSlots = max(1, (int) ($trainer['max_clients'] ?? 15));
+                $slotPct = min(100, (int) round(($bookedSlots / $maxSlots) * 100));
+                $openSlots = max(0, $maxSlots - $bookedSlots);
                 $isTrainerFull = $bookedSlots >= $maxSlots;
+                $specLabel = trim((string)($trainer['specialization'] ?? '')) !== '' ? trim((string)$trainer['specialization']) : 'General Fitness';
+                $rawBio = trim((string)($trainer['bio'] ?? ''));
+                $hasBio = $rawBio !== '' && strtolower($rawBio) !== 'no bio available.';
+                $bioText = $hasBio ? $rawBio : "Dedicated {$specLabel} coach available for personalized 1-on-1 training and form guidance.";
             ?>
-                <div class="card" style="padding: 20px; border-radius: 12px; background: var(--bg); border: 1px solid var(--line); display: flex; flex-direction: column; align-items: center; text-align: center; position: relative;">
-                    <?php if ($trainer['is_present']): ?>
-                        <div style="position: absolute; top: 12px; right: 12px; background: rgba(34, 197, 94, 0.1); color: #22c55e; border: 1px solid rgba(34, 197, 94, 0.2); padding: 4px 8px; border-radius: 20px; font-size: 11px; font-weight: 600; display: flex; align-items: center; gap: 4px;" title="Trainer is currently checked in at the gym">
-                            <span style="width: 6px; height: 6px; background: #22c55e; border-radius: 50%; display: inline-block; box-shadow: 0 0 4px #22c55e;"></span> At the gym
-                        </div>
-                    <?php endif; ?>
-                    <?= render_avatar(['first_name' => $trainer['first_name'], 'last_name' => $trainer['last_name'], 'profile_picture' => $trainer['profile_picture']], 'large') ?>
-                    <h3 style="margin: 15px 0 5px;"><?= h($trainer['first_name'] . ' ' . $trainer['last_name']) ?></h3>
-                    <div style="color: var(--lime); font-size: 14px; font-weight: 500; margin-bottom: 8px;"><?= h($trainer['specialization'] ?? 'General Trainer') ?></div>
-                    
-                    <div style="margin-bottom: 12px; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px;">
-                        <div style="display: inline-flex; align-items: center; gap: 6px; background: rgba(132, 204, 22, 0.08); border: 1px solid rgba(132, 204, 22, 0.2); padding: 3px 10px; border-radius: 12px; font-size: 12.5px; font-weight: 600; color: var(--lime);">
-                            <?php if ((float)($trainer['session_rate'] ?? 0) > 0): ?>
-                                <span>₱<?= number_format((float)$trainer['session_rate'], 2) ?></span> <span style="font-weight: 400; font-size: 11px; opacity: 0.85;">/ session</span>
-                            <?php else: ?>
-                                <span>Complimentary</span>
+                <div class="trainer-dir-card">
+                    <!-- Header: Avatar + Identity + Live Presence -->
+                    <div class="trainer-card-head">
+                        <div class="trainer-card-avatar-wrap">
+                            <?= render_avatar(['first_name' => $trainer['first_name'], 'last_name' => $trainer['last_name'], 'profile_picture' => $trainer['profile_picture']], 'large') ?>
+                            <?php if ($trainer['is_present']): ?>
+                                <span class="trainer-live-dot" title="Currently checked in at the gym"></span>
                             <?php endif; ?>
                         </div>
-                        <div style="display: inline-flex; align-items: center; gap: 4px; background: <?= $isTrainerFull ? 'rgba(239, 68, 68, 0.1)' : 'rgba(148, 163, 184, 0.1)' ?>; border: 1px solid <?= $isTrainerFull ? 'rgba(239, 68, 68, 0.3)' : 'var(--line)' ?>; padding: 3px 10px; border-radius: 12px; font-size: 11.5px; font-weight: 600; color: <?= $isTrainerFull ? '#ef4444' : 'var(--muted)' ?>;">
-                            <?= $isTrainerFull ? 'Full' : "{$bookedSlots}/{$maxSlots} slots" ?>
+                        <div class="trainer-card-identity">
+                            <div class="trainer-card-name-row">
+                                <h3 class="trainer-card-name" title="<?= h($trainer['first_name'] . ' ' . $trainer['last_name']) ?>">
+                                    <?= h($trainer['first_name'] . ' ' . $trainer['last_name']) ?>
+                                </h3>
+                                <?php if ($trainer['is_present']): ?>
+                                    <span class="trainer-present-pill" title="Trainer is currently checked in at the gym">At Gym</span>
+                                <?php endif; ?>
+                            </div>
+                            <span class="trainer-specialty-pill"><?= h($specLabel) ?></span>
                         </div>
                     </div>
 
-                    <p style="color: var(--muted); font-size: 14px; flex-grow: 1; margin-bottom: <?= $trainerPkgs ? '14px' : '20px' ?>;"><?= h($trainer['bio'] ?? 'No bio available.') ?></p>
-
-                    <?php if ($trainerPkgs): ?>
-                        <div style="width: 100%; text-align: left; background: rgba(255, 255, 255, 0.03); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 14px; box-sizing: border-box;">
-                            <div style="font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: var(--muted); margin-bottom: 6px;">
-                                PT Packages (<?= count($trainerPkgs) ?>)
-                            </div>
-                            <div style="display: flex; flex-direction: column; gap: 6px;">
-                                <?php foreach (array_slice($trainerPkgs, 0, 2) as $pkg):
-                                    $pkgMeta = $pkg['package_type'] === 'monthly_coaching'
-                                        ? ((int)($pkg['duration_days'] ?: 30) . 'd Monthly')
-                                        : ((int)($pkg['session_count'] ?: 1) . ' Sessions');
-                                ?>
-                                    <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12.5px;">
-                                        <span style="color: var(--ink); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
-                                            <?= h($pkg['package_name']) ?>
-                                            <span style="font-weight: 400; color: var(--muted); font-size: 11.5px;">· <?= h($pkgMeta) ?></span>
-                                        </span>
-                                        <strong style="color: var(--lime); white-space: nowrap;">₱<?= number_format((float)$pkg['price'], 2) ?></strong>
-                                    </div>
-                                <?php endforeach; ?>
-                                <?php if (count($trainerPkgs) > 2): ?>
-                                    <div style="font-size: 11px; color: var(--muted);">+<?= count($trainerPkgs) - 2 ?> more package<?= (count($trainerPkgs) - 2) === 1 ? '' : 's' ?> inside</div>
+                    <!-- Structured Rate & Capacity Strip -->
+                    <div class="trainer-metrics-strip">
+                        <div class="trainer-metric-cell">
+                            <span class="trainer-metric-label">Session Rate</span>
+                            <div class="trainer-metric-val is-accent">
+                                <?php if ((float)($trainer['session_rate'] ?? 0) > 0): ?>
+                                    <span>₱<?= number_format((float)$trainer['session_rate'], 2) ?></span>
+                                    <span class="trainer-metric-sub">/ session</span>
+                                <?php else: ?>
+                                    <span>Complimentary</span>
                                 <?php endif; ?>
                             </div>
                         </div>
+                        <div class="trainer-metric-cell">
+                            <span class="trainer-metric-label">Availability</span>
+                            <div class="trainer-metric-val <?= $isTrainerFull ? 'is-full' : '' ?>">
+                                <span><?= $isTrainerFull ? 'Full' : "{$openSlots} open" ?></span>
+                                <span class="trainer-metric-sub">(<?= $bookedSlots ?>/<?= $maxSlots ?>)</span>
+                            </div>
+                            <div class="trainer-slot-bar" aria-hidden="true">
+                                <div class="trainer-slot-fill <?= $isTrainerFull ? 'is-full' : '' ?>" style="width: <?= $slotPct ?>%;"></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Bio -->
+                    <p class="trainer-card-bio <?= $hasBio ? '' : 'is-fallback' ?>" title="<?= h($bioText) ?>">
+                        <?= h($bioText) ?>
+                    </p>
+
+                    <!-- PT Packages -->
+                    <?php if ($trainerPkgs): ?>
+                        <div class="trainer-packages-box">
+                            <div class="trainer-packages-head">
+                                <span class="trainer-packages-title">PT Packages</span>
+                                <span class="trainer-packages-count"><?= count($trainerPkgs) ?> available</span>
+                            </div>
+                            <?php foreach (array_slice($trainerPkgs, 0, 2) as $pkg):
+                                $pkgMeta = $pkg['package_type'] === 'monthly_coaching'
+                                    ? ((int)($pkg['duration_days'] ?: 30) . '-day Monthly Coaching')
+                                    : ((int)($pkg['session_count'] ?: 1) . ' PT Sessions');
+                            ?>
+                                <div class="trainer-pkg-row">
+                                    <div class="trainer-pkg-info">
+                                        <span class="trainer-pkg-name" title="<?= h($pkg['package_name']) ?>"><?= h($pkg['package_name']) ?></span>
+                                        <span class="trainer-pkg-meta"><?= h($pkgMeta) ?></span>
+                                    </div>
+                                    <strong class="trainer-pkg-price">₱<?= number_format((float)$pkg['price'], 2) ?></strong>
+                                </div>
+                            <?php endforeach; ?>
+                            <?php if (count($trainerPkgs) > 2): ?>
+                                <div style="font-size: 11px; color: var(--muted); text-align: center;">+<?= count($trainerPkgs) - 2 ?> more package<?= (count($trainerPkgs) - 2) === 1 ? '' : 's' ?> available when booking</div>
+                            <?php endif; ?>
+                        </div>
                     <?php endif; ?>
-                    
-                    <form id="form-trainer-<?= $trainer['trainer_id'] ?>" method="post" style="width: 100%;">
+
+                    <!-- Action Footer -->
+                    <form id="form-trainer-<?= $trainer['trainer_id'] ?>" method="post" class="trainer-card-footer">
                         <?= csrf_field() ?>
                         <input type="hidden" name="action" value="request_appointment">
                         <input type="hidden" name="trainer_id" value="<?= (int) $trainer['trainer_id'] ?>">
                         <?php if ($existingAssignment): ?>
                             <?php if ($existingAssignment['trainer_id'] == $trainer['trainer_id']): ?>
-                                <button type="button" class="btn" style="width: 100%; background: rgba(199,255,34,0.1); color: var(--lime); border: 1px solid var(--lime); cursor: not-allowed; font-weight: 600;" disabled>
+                                <button type="button" class="trainer-book-btn is-assigned" disabled>
                                     <?= $existingAssignment['status'] === 'active' ? 'Currently Assigned' : 'Request Pending' ?>
                                 </button>
                             <?php else: ?>
-                                <button type="button" class="btn" style="width: 100%; background: var(--surface); color: var(--muted); border: 1px solid var(--line); cursor: not-allowed;" disabled>Request Appointment</button>
+                                <button type="button" class="trainer-book-btn is-disabled" disabled>Request Appointment</button>
                             <?php endif; ?>
                         <?php elseif ($isTrainerFull): ?>
-                            <button type="button" class="btn" style="width: 100%; background: rgba(239,68,68,0.08); color: #ef4444; border: 1px solid rgba(239,68,68,0.3); cursor: not-allowed; font-weight: 600;" disabled>Fully Booked (<?= $bookedSlots ?>/<?= $maxSlots ?>)</button>
+                            <button type="button" class="trainer-book-btn is-full" disabled>Fully Booked (<?= $bookedSlots ?>/<?= $maxSlots ?>)</button>
                         <?php else: ?>
                             <input type="hidden" name="appointment_type" id="type-<?= $trainer['trainer_id'] ?>" value="single">
                             <input type="hidden" name="package_id" id="pkg-<?= $trainer['trainer_id'] ?>" value="0">
                             <input type="hidden" name="appointment_date" id="date-<?= $trainer['trainer_id'] ?>" value="">
                             <input type="hidden" name="appointment_end_date" id="end-date-<?= $trainer['trainer_id'] ?>" value="">
-                            <button type="button" onclick="requestTrainerDate(<?= (int)$trainer['trainer_id'] ?>, <?= (float)($trainer['session_rate'] ?? 0) ?>, <?= htmlspecialchars(json_encode($trainer['first_name'] . ' ' . $trainer['last_name']), ENT_QUOTES, 'UTF-8') ?>, <?= htmlspecialchars(json_encode($trainerPkgs), ENT_QUOTES, 'UTF-8') ?>)" class="btn" style="width: 100%; background: var(--lime); color: var(--bg); border: none; font-weight: 600;">Book Personal Training</button>
-                            <small style="display:block; margin-top:6px; font-size:11.5px; color:var(--muted);">Billed separately from gym membership</small>
+                            <button type="button" onclick="requestTrainerDate(<?= (int)$trainer['trainer_id'] ?>, <?= (float)($trainer['session_rate'] ?? 0) ?>, <?= htmlspecialchars(json_encode($trainer['first_name'] . ' ' . $trainer['last_name']), ENT_QUOTES, 'UTF-8') ?>, <?= htmlspecialchars(json_encode($trainerPkgs), ENT_QUOTES, 'UTF-8') ?>)" class="trainer-book-btn">
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                                <span>Book Personal Training</span>
+                            </button>
+                            <small class="trainer-billing-note">Billed separately from gym membership</small>
                         <?php endif; ?>
                     </form>
                 </div>
@@ -580,6 +1097,7 @@ function trainers_page(): void
         <?php endif; ?>
     </section>
 
+    <script src="<?= h(asset_url('js/flatpickr.min.js')) ?>"></script>
     <script>
     window.swalAptMode = 'single';
     window.swalSessionRate = 0;
@@ -639,7 +1157,7 @@ function trainers_page(): void
             if (tab) {
                 if (m === mode) {
                     tab.style.background = 'var(--lime)';
-                    tab.style.color = '#000';
+                    tab.style.color = 'var(--lime-contrast, #080b0d)';
                     tab.style.border = '1px solid var(--lime)';
                 } else {
                     tab.style.background = 'transparent';
@@ -671,18 +1189,20 @@ function trainers_page(): void
             return `<option value="${p.package_id}">${p.package_name} — ${meta} (₱${pPrice})</option>`;
         }).join('');
 
+        const calIconSvg = `<span class="pt-dt-icon" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg></span>`;
+
         const modalHtml = `
-            <div style="text-align:left; margin-top:10px;">
-                <label style="font-size: 12px; font-weight: 700; color: var(--muted); margin-bottom: 8px; display: block; text-transform: uppercase; letter-spacing: 0.5px;">Booking Option</label>
-                <div style="display: flex; gap: 6px; margin-bottom: 16px; background: rgba(255,255,255,0.05); padding: 4px; border-radius: 8px; border: 1px solid var(--line);">
+            <div class="pt-modal-wrap" style="text-align:left; margin-top:8px;">
+                <label style="font-size: 11px; font-weight: 700; color: var(--muted); margin-bottom: 6px; display: block; text-transform: uppercase; letter-spacing: 0.5px;">Booking Option</label>
+                <div style="display: flex; gap: 6px; margin-bottom: 14px; background: rgba(148,163,184,0.08); padding: 4px; border-radius: 8px; border: 1px solid var(--line);">
                     ${hasPkgs ? `
-                    <button type="button" id="swal-tab-package" onclick="swalSwitchMode('package')" style="flex: 1; padding: 8px 10px; border-radius: 6px; font-size: 12.5px; font-weight: 600; cursor: pointer; border: 1px solid var(--lime); background: var(--lime); color: #000; transition: all 0.2s;">
+                    <button type="button" id="swal-tab-package" onclick="swalSwitchMode('package')" style="flex: 1; padding: 7px 10px; border-radius: 6px; font-size: 12px; font-weight: 600; cursor: pointer; border: 1px solid var(--lime); background: var(--lime); color: var(--lime-contrast, #080b0d); transition: all 0.2s;">
                         PT Package
                     </button>` : ''}
-                    <button type="button" id="swal-tab-single" onclick="swalSwitchMode('single')" style="flex: 1; padding: 8px 10px; border-radius: 6px; font-size: 12.5px; font-weight: 600; cursor: pointer; border: 1px solid ${hasPkgs ? 'transparent' : 'var(--lime)'}; background: ${hasPkgs ? 'transparent' : 'var(--lime)'}; color: ${hasPkgs ? 'var(--muted)' : '#000'}; transition: all 0.2s;">
+                    <button type="button" id="swal-tab-single" onclick="swalSwitchMode('single')" style="flex: 1; padding: 7px 10px; border-radius: 6px; font-size: 12px; font-weight: 600; cursor: pointer; border: 1px solid ${hasPkgs ? 'transparent' : 'var(--lime)'}; background: ${hasPkgs ? 'transparent' : 'var(--lime)'}; color: ${hasPkgs ? 'var(--muted)' : 'var(--lime-contrast, #080b0d)'}; transition: all 0.2s;">
                         Single Session
                     </button>
-                    <button type="button" id="swal-tab-range" onclick="swalSwitchMode('range')" style="flex: 1; padding: 8px 10px; border-radius: 6px; font-size: 12.5px; font-weight: 600; cursor: pointer; border: 1px solid transparent; background: transparent; color: var(--muted); transition: all 0.2s;">
+                    <button type="button" id="swal-tab-range" onclick="swalSwitchMode('range')" style="flex: 1; padding: 7px 10px; border-radius: 6px; font-size: 12px; font-weight: 600; cursor: pointer; border: 1px solid transparent; background: transparent; color: var(--muted); transition: all 0.2s;">
                         Date Range
                     </button>
                 </div>
@@ -690,41 +1210,53 @@ function trainers_page(): void
                 ${hasPkgs ? `
                 <!-- PT Package Group -->
                 <div id="swal-group-package">
-                    <div style="margin-bottom: 12px;">
-                        <label style="font-size: 13px; color: var(--ink); font-weight: 500; margin-bottom: 6px; display: block;">Select PT Package:</label>
-                        <select id="swal-pkg-select" class="form-control" style="width:100%; box-sizing: border-box;" onchange="swalRenderPtNotice()">
+                    <div style="margin-bottom: 10px;">
+                        <label class="pt-modal-label">Select PT Package:</label>
+                        <select id="swal-pkg-select" class="form-control pt-modal-control" onchange="swalRenderPtNotice()">
                             ${pkgOptionsHtml}
                         </select>
                     </div>
                     <div>
-                        <label style="font-size: 13px; color: var(--ink); font-weight: 500; margin-bottom: 6px; display: block;">Preferred Start Date & Time:</label>
-                        <input type="datetime-local" id="swal-input-pkg-date" class="form-control" style="width:100%; box-sizing: border-box;" min="${minDateTime}">
+                        <label class="pt-modal-label">Preferred Start Date &amp; Time:</label>
+                        <span class="pt-dt-wrap">
+                            <input type="text" id="swal-input-pkg-date" class="form-control pt-modal-control" placeholder="mm/dd/yyyy hh:mm AM" autocomplete="off">
+                            ${calIconSvg}
+                        </span>
                     </div>
-                    <div style="font-size: 12px; color: var(--muted); margin-top: 6px; line-height: 1.4;">
+                    <div style="font-size: 11.5px; color: var(--muted); margin-top: 6px; line-height: 1.4;">
                         Session packs track remaining sessions automatically as your trainer completes each session.
                     </div>
                 </div>` : ''}
 
                 <!-- Single Day Group -->
                 <div id="swal-group-single" style="display: ${hasPkgs ? 'none' : 'block'};">
-                    <label style="font-size: 13px; color: var(--ink); font-weight: 500; margin-bottom: 6px; display: block;">Session Date & Time:</label>
-                    <input type="datetime-local" id="swal-input-date" class="form-control" style="width:100%; box-sizing: border-box;" min="${minDateTime}">
-                    <div style="font-size: 12px; color: var(--muted); margin-top: 6px; line-height: 1.4;">
+                    <label class="pt-modal-label">Session Date &amp; Time:</label>
+                    <span class="pt-dt-wrap">
+                        <input type="text" id="swal-input-date" class="form-control pt-modal-control" placeholder="mm/dd/yyyy hh:mm AM" autocomplete="off">
+                        ${calIconSvg}
+                    </span>
+                    <div style="font-size: 11.5px; color: var(--muted); margin-top: 6px; line-height: 1.4;">
                         Single-day personal training session that automatically concludes at 11:59 PM on the selected day.
                     </div>
                 </div>
 
                 <!-- Date Range Group -->
                 <div id="swal-group-range" style="display: none;">
-                    <div style="margin-bottom: 12px;">
-                        <label style="font-size: 13px; color: var(--ink); font-weight: 500; margin-bottom: 6px; display: block;">Start Date & Time:</label>
-                        <input type="datetime-local" id="swal-input-start-date" class="form-control" style="width:100%; box-sizing: border-box;" min="${minDateTime}" onchange="document.getElementById('swal-input-end-date').min = this.value.split('T')[0]">
+                    <div style="margin-bottom: 10px;">
+                        <label class="pt-modal-label">Start Date &amp; Time:</label>
+                        <span class="pt-dt-wrap">
+                            <input type="text" id="swal-input-start-date" class="form-control pt-modal-control" placeholder="mm/dd/yyyy hh:mm AM" autocomplete="off">
+                            ${calIconSvg}
+                        </span>
                     </div>
                     <div>
-                        <label style="font-size: 13px; color: var(--ink); font-weight: 500; margin-bottom: 6px; display: block;">End Date (Duration Ends):</label>
-                        <input type="date" id="swal-input-end-date" class="form-control" style="width:100%; box-sizing: border-box;" min="${minDate}">
+                        <label class="pt-modal-label">End Date (Duration Ends):</label>
+                        <span class="pt-dt-wrap">
+                            <input type="text" id="swal-input-end-date" class="form-control pt-modal-control" placeholder="mm/dd/yyyy" autocomplete="off">
+                            ${calIconSvg}
+                        </span>
                     </div>
-                    <div style="font-size: 12px; color: var(--muted); margin-top: 6px; line-height: 1.4;">
+                    <div style="font-size: 11.5px; color: var(--muted); margin-top: 6px; line-height: 1.4;">
                         Coaching duration runs until 11:59 PM on the selected end date.
                     </div>
                 </div>
@@ -732,6 +1264,36 @@ function trainers_page(): void
                 <div id="swal-pt-notice"></div>
             </div>
         `;
+
+        const ptPickers = [];
+        const positionPtFlatpickr = (inst) => {
+            if (!inst || !inst.calendarContainer) return;
+            const anchor = inst.altInput || inst.input;
+            const cal = inst.calendarContainer;
+            requestAnimationFrame(() => {
+                if (!anchor || !cal) return;
+                const rect = anchor.getBoundingClientRect();
+                const margin = 12;
+                const gap = 6;
+                const calRect = cal.getBoundingClientRect();
+                const calW = calRect.width || 308;
+                const calH = calRect.height || 340;
+                let left = rect.left;
+                if (left + calW > window.innerWidth - margin) left = window.innerWidth - margin - calW;
+                if (left < margin) left = margin;
+                let top = rect.bottom + gap;
+                if (top + calH > window.innerHeight - margin && rect.top - gap - calH >= margin) {
+                    top = rect.top - gap - calH;
+                } else if (top + calH > window.innerHeight - margin) {
+                    top = Math.max(margin, window.innerHeight - margin - calH);
+                }
+                cal.style.position = 'fixed';
+                cal.style.left = `${Math.round(left)}px`;
+                cal.style.top = `${Math.round(top)}px`;
+                cal.style.right = 'auto';
+                cal.style.bottom = 'auto';
+            });
+        };
 
         Swal.fire({
             title: 'Book Personal Training',
@@ -745,6 +1307,61 @@ function trainers_page(): void
             color: 'var(--ink)',
             didOpen: () => {
                 window.swalRenderPtNotice();
+                if (typeof flatpickr === 'function') {
+                    const swalHost = document.querySelector('.swal2-container') || document.body;
+                    const bindDateTime = (id, onChangeCb = null) => {
+                        const el = document.getElementById(id);
+                        if (!el) return null;
+                        const fp = flatpickr(el, {
+                            enableTime: true,
+                            time_24hr: false,
+                            dateFormat: 'Y-m-d\\TH:i',
+                            altInput: true,
+                            altFormat: 'm/d/Y h:i K',
+                            altInputClass: 'form-control pt-modal-control pt-fp-alt',
+                            minDate: minDateTime,
+                            disableMobile: true,
+                            appendTo: swalHost,
+                            onOpen: (_, __, inst) => positionPtFlatpickr(inst),
+                            onChange: onChangeCb || undefined
+                        });
+                        ptPickers.push(fp);
+                        return fp;
+                    };
+                    bindDateTime('swal-input-pkg-date');
+                    bindDateTime('swal-input-date');
+                    const endEl = document.getElementById('swal-input-end-date');
+                    let fpEnd = null;
+                    if (endEl) {
+                        fpEnd = flatpickr(endEl, {
+                            enableTime: false,
+                            dateFormat: 'Y-m-d',
+                            altInput: true,
+                            altFormat: 'm/d/Y',
+                            altInputClass: 'form-control pt-modal-control pt-fp-alt',
+                            minDate: minDate,
+                            disableMobile: true,
+                            appendTo: swalHost,
+                            onOpen: (_, __, inst) => positionPtFlatpickr(inst)
+                        });
+                        ptPickers.push(fpEnd);
+                    }
+                    bindDateTime('swal-input-start-date', (selectedDates, dateStr) => {
+                        if (fpEnd && dateStr) {
+                            const startDay = dateStr.split('T')[0];
+                            fpEnd.set('minDate', startDay);
+                            if (endEl && endEl.value && endEl.value < startDay) {
+                                fpEnd.setDate(startDay, false, 'Y-m-d');
+                            }
+                        }
+                    });
+                }
+            },
+            willClose: () => {
+                while (ptPickers.length) {
+                    const fp = ptPickers.pop();
+                    if (fp && typeof fp.destroy === 'function') fp.destroy();
+                }
             },
             preConfirm: () => {
                 if (window.swalAptMode === 'package') {

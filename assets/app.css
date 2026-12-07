@@ -665,9 +665,9 @@ input[type="radio"] {
 
 /* Active status pill badge (e.g. Active trainer assigned) */
 .sidebar-nav-badge.sidebar-badge-active {
-    background: rgba(132, 204, 22, 0.18);
-    color: #84cc16;
-    border: 1px solid rgba(132, 204, 22, 0.45);
+    background: color-mix(in srgb, var(--lime, #84cc16) 18%, transparent);
+    color: var(--lime, #84cc16);
+    border: 1px solid color-mix(in srgb, var(--lime, #84cc16) 45%, transparent);
     font-size: 9.5px;
     font-weight: 800;
     padding: 2px 7px;
@@ -692,14 +692,14 @@ input[type="radio"] {
 /* New status pill badge (e.g. newly published plan/announcement) */
 .sidebar-nav-badge.sidebar-badge-new {
     background: var(--lime, #84cc16);
-    color: #080b0d;
+    color: var(--lime-contrast, #080b0d);
     font-size: 9px;
     font-weight: 800;
     padding: 2px 7px;
     height: auto;
     letter-spacing: 0.4px;
     text-transform: uppercase;
-    box-shadow: 0 0 10px rgba(132, 204, 22, 0.45);
+    box-shadow: 0 0 10px color-mix(in srgb, var(--lime, #84cc16) 45%, transparent);
 }
 
 .side-nav a.active .sidebar-badge-new,
@@ -720,9 +720,9 @@ input[type="radio"] {
 
 .side-nav a.active .sidebar-badge-active,
 .side-nav a:hover .sidebar-badge-active {
-    background: #080b0d !important;
-    color: #84cc16 !important;
-    border-color: #080b0d !important;
+    background: color-mix(in srgb, var(--lime, #84cc16) 22%, transparent) !important;
+    color: var(--lime, #84cc16) !important;
+    border-color: color-mix(in srgb, var(--lime, #84cc16) 55%, transparent) !important;
 }
 
 .side-nav a.active .sidebar-badge-pending,
@@ -751,8 +751,8 @@ input[type="radio"] {
 [data-theme="light"] .side-nav a.active .sidebar-badge-active,
 [data-theme="light"] .side-nav a:hover .sidebar-badge-active {
     background: #ffffff !important;
-    color: #65a30d !important;
-    border-color: #ffffff !important;
+    color: var(--lime, #65a30d) !important;
+    border-color: color-mix(in srgb, var(--lime, #65a30d) 45%, transparent) !important;
 }
 
 /* Collapsed Sidebar Dot Indicator */
@@ -985,9 +985,9 @@ input[type="radio"] {
 }
 
 [data-theme="light"] .avatar {
-    background: #ecfccb;
-    border-color: #bef264;
-    color: #365314;
+    background: color-mix(in srgb, var(--lime, #84cc16) 14%, #ffffff);
+    border-color: color-mix(in srgb, var(--lime, #84cc16) 38%, transparent);
+    color: var(--lime, #365314);
 }
 
 .avatar.small {
@@ -3129,8 +3129,8 @@ input::-ms-clear {
 }
 
 .notif-mark-read-btn {
-    border: 1px solid rgba(199, 255, 34, 0.3);
-    background: rgba(199, 255, 34, 0.12);
+    border: 1px solid color-mix(in srgb, var(--lime, #84cc16) 35%, transparent);
+    background: color-mix(in srgb, var(--lime, #84cc16) 12%, transparent);
     color: var(--lime);
     font-size: 11px;
     font-weight: 700;
@@ -3142,7 +3142,7 @@ input::-ms-clear {
 
 .notif-mark-read-btn:hover {
     background: var(--lime);
-    color: #000;
+    color: var(--lime-contrast, #080b0d);
     border-color: var(--lime);
 }
 
@@ -3172,7 +3172,7 @@ input::-ms-clear {
 }
 
 .notif-menu li.unread {
-    background: rgba(199, 255, 34, .06);
+    background: color-mix(in srgb, var(--lime, #84cc16) 7%, transparent);
 }
 
 .notif-menu-meta {
@@ -3212,7 +3212,7 @@ input::-ms-clear {
 }
 
 .notif-menu-link:hover {
-    background: rgba(199, 255, 34, .1);
+    background: color-mix(in srgb, var(--lime, #84cc16) 10%, transparent);
 }
 
 .notif-view-all {

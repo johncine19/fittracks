@@ -4613,9 +4613,9 @@ function render_notification_bell(array $user, string $currentPage, ?int $cached
                 <div style="display:flex;align-items:center;gap:8px;">
                     <strong>Notifications</strong>
                     <?php if ($unread > 0): ?>
-                        <span id="notif-bell-new-badge" style="font-size:10px;font-weight:700;padding:2px 6px;border-radius:10px;background:rgba(199,255,34,0.15);color:var(--lime);"><?= (int) $unread ?> new</span>
+                        <span id="notif-bell-new-badge" style="font-size:10px;font-weight:700;padding:2px 6px;border-radius:10px;background:color-mix(in srgb, var(--lime, #84cc16) 15%, transparent);color:var(--lime);"><?= (int) $unread ?> new</span>
                     <?php else: ?>
-                        <span id="notif-bell-new-badge" style="font-size:10px;font-weight:700;padding:2px 6px;border-radius:10px;background:rgba(199,255,34,0.15);color:var(--lime);display:none;"></span>
+                        <span id="notif-bell-new-badge" style="font-size:10px;font-weight:700;padding:2px 6px;border-radius:10px;background:color-mix(in srgb, var(--lime, #84cc16) 15%, transparent);color:var(--lime);display:none;"></span>
                     <?php endif; ?>
                 </div>
                 <div style="display:flex;align-items:center;gap:6px;">

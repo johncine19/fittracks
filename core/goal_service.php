@@ -1067,6 +1067,51 @@ function evaluate_member_progress_verdict(array $profile, array $progressLogs, a
         $signals[] = $paceSignal;
     }
 
+    // Build 3-Pillar "Effort + Outcome" summary (Training · Nutrition · Body Trend)
+    $trainPillarTone = $weeklyPct >= 75 ? 'good' : ($weeklyPct >= 40 ? 'warn' : 'neutral');
+    $trainPillarVal = "{$workoutsThisWeek}/{$weeklyTarget} this wk" . ($weeklyPct >= 100 ? ' ✓' : '');
+
+    if ($calDiff !== null) {
+        $isFatLossGoal = ($model === 'fat_loss' || str_contains($g, 'six pack'));
+        $isSurplusGoal = ($model === 'hypertrophy' && !$isFatLossGoal);
+        if ($isFatLossGoal) {
+            $nutTone = $calDiff > 200 ? 'bad' : ($calDiff <= 150 && $calDiff >= -500 ? 'good' : 'warn');
+        } elseif ($isSurplusGoal) {
+            $nutTone = $calDiff < -200 ? 'bad' : ($calDiff >= -100 && $calDiff <= 350 ? 'good' : 'warn');
+        } else {
+            $nutTone = abs($calDiff) <= 200 ? 'good' : 'warn';
+        }
+        $nutVal = number_format($avgCals) . ' / ' . number_format($targetCals) . ' kcal';
+        $nutAction = 'diary';
+    } else {
+        $nutTone = 'neutral';
+        $nutVal = 'Log Food Diary';
+        $nutAction = 'diary';
+    }
+
+    if ($primarySignal !== null) {
+        $bodyVal = $primarySignal['value'];
+        if ($weightSeries['eta_weeks'] !== null && $targetWeight > 0 && $statusCode === 'progressing') {
+            $bodyVal .= " · ~{$weightSeries['eta_weeks']} wks";
+        }
+        $bodyTone = $primarySignal['tone'];
+        $bodyAction = 'log_progress';
+    } elseif ($statusCode === 'needs_data') {
+        $bodyVal = 'Log 1 more weigh-in';
+        $bodyTone = 'neutral';
+        $bodyAction = 'log_progress';
+    } else {
+        $bodyVal = $statusCode === 'plateau' ? 'Holding steady' : 'Tracking';
+        $bodyTone = $statusCode === 'plateau' ? 'warn' : 'neutral';
+        $bodyAction = 'log_progress';
+    }
+
+    $pillars = [
+        ['key' => 'training', 'label' => 'Training', 'value' => $trainPillarVal, 'tone' => $trainPillarTone, 'action' => 'workout'],
+        ['key' => 'nutrition', 'label' => 'Nutrition', 'value' => $nutVal, 'tone' => $nutTone, 'action' => $nutAction],
+        ['key' => 'body', 'label' => 'Body Trend', 'value' => $bodyVal, 'tone' => $bodyTone, 'action' => $bodyAction],
+    ];
+
     $def = $statusDefs[$statusCode] ?? $statusDefs['needs_data'];
 
     return [
@@ -1081,6 +1126,14 @@ function evaluate_member_progress_verdict(array $profile, array $progressLogs, a
         'explanation'  => $explanation,
         'next_step'    => $nextStep,
         'signals'      => $signals,
+        'pillars'      => $pillars,
+        'trend_meta'   => [
+            'weight_count'       => $weightSeries['count'],
+            'weight_delta'       => $weightSeries['delta'],
+            'weight_weekly_rate' => $weightSeries['weekly_rate'],
+            'weight_eta_weeks'   => $weightSeries['eta_weeks'],
+            'target_weight'      => $targetWeight > 0 ? $targetWeight : null,
+        ],
         'directions'   => $directions,
     ];
 }
@@ -1611,6 +1664,8 @@ function calculate_member_goal_progress(int $memberId, array $profile, array $pr
         'color'     => $verdict['color'],
     ];
     $result['verdict'] = $verdict;
+    $result['pillars'] = $verdict['pillars'] ?? [];
+    $result['trend_meta'] = $verdict['trend_meta'] ?? [];
     $result['directions'] = $verdict['directions'];
 
     return $result;
@@ -2253,6 +2308,51 @@ function render_goal_hero_card(array $goalProgress, bool $canEdit = true, bool $
             <p class="goal-hero-summary"><?= h($goalProgress['headline_summary']) ?></p>
         <?php endif; ?>
 
+        <!-- Compact 1-Line Progress Takeaway & 3-Pillar Strip (Effort + Outcome) -->
+        <?php
+        $vSummary = $goalProgress['verdict'] ?? null;
+        $pillars = $goalProgress['pillars'] ?? ($vSummary['pillars'] ?? []);
+        if (!empty($vSummary) || !empty($pillars)):
+            $vCode = (string)($vSummary['code'] ?? 'needs_data');
+            $vShortHeadline = (string)($vSummary['headline'] ?? '');
+        ?>
+            <div class="goal-progress-pulse">
+                <?php if ($vShortHeadline !== ''): ?>
+                    <div class="goal-pulse-top">
+                        <span class="goal-pulse-dot pulse-<?= h($vCode) ?>" aria-hidden="true"></span>
+                        <span class="goal-pulse-text"><?= h($vShortHeadline) ?></span>
+                        <?php if ($vCode === 'needs_data' && $canEdit): ?>
+                            <button type="button" class="goal-pulse-cta" onclick="logProgress()">+ Log Weigh-In</button>
+                        <?php elseif ($vCode === 'off_track' && $canEdit): ?>
+                            <button type="button" class="goal-pulse-cta" onclick="document.getElementById('goalVerdictInfoBtn')?.click()">See why</button>
+                        <?php endif; ?>
+                    </div>
+                <?php endif; ?>
+                <?php if (!empty($pillars)): ?>
+                    <div class="goal-pillars-strip">
+                        <?php foreach ($pillars as $pl):
+                            $pTone = (string)($pl['tone'] ?? 'neutral');
+                            $pAction = (string)($pl['action'] ?? '');
+                            $pClick = '';
+                            if ($pAction === 'diary') {
+                                $pClick = "switchHubTab('nutrition')";
+                            } elseif ($pAction === 'log_progress' && $canEdit) {
+                                $pClick = 'logProgress()';
+                            } elseif ($pAction === 'workout' && !$isTrainer) {
+                                $pClick = "window.location.href='index.php?page=my_workout'";
+                            }
+                        ?>
+                            <button type="button" class="goal-pillar-chip pillar-<?= h($pTone) ?>"<?= $pClick !== '' ? ' onclick="' . h($pClick) . '"' : '' ?>>
+                                <span class="pillar-dot" aria-hidden="true"></span>
+                                <span class="pillar-label"><?= h($pl['label'] ?? '') ?>:</span>
+                                <strong class="pillar-val"><?= h($pl['value'] ?? '') ?></strong>
+                            </button>
+                        <?php endforeach; ?>
+                    </div>
+                <?php endif; ?>
+            </div>
+        <?php endif; ?>
+
         <!-- KPI Metrics Grid -->
         <?php if (!empty($metrics)): ?>
             <div class="goal-kpi-grid">
@@ -2294,12 +2394,19 @@ function render_goal_hero_card(array $goalProgress, bool $canEdit = true, bool $
                     <span class="m-shelf-count"><?= (int)count(array_filter($milestones, fn($m) => $m['unlocked'])) ?> / <?= count($milestones) ?> Unlocked</span>
                 </div>
                 <div class="milestones-pills-scroll">
-                    <?php foreach ($milestones as $ms): ?>
+                    <?php foreach ($milestones as $ms):
+                        $msPct = max(0, min(100, (int)($ms['progress_pct'] ?? 0)));
+                    ?>
                         <div class="milestone-pill <?= $ms['unlocked'] ? 'unlocked' : 'locked' ?>" title="<?= h($ms['desc']) . ($ms['unlocked'] ? ' • Unlocked ' . h($ms['unlocked_at']) : ' • ' . h($ms['progress_label'])) ?>">
                             <span class="m-pill-icon"><?= $ms['icon'] ?></span>
                             <div class="m-pill-info">
                                 <span class="m-pill-name"><?= h($ms['name']) ?></span>
                                 <span class="m-pill-meta"><?= $ms['unlocked'] ? 'Unlocked' : h($ms['progress_label']) ?></span>
+                                <?php if (!$ms['unlocked']): ?>
+                                    <span class="m-pill-mini-track" aria-hidden="true">
+                                        <span class="m-pill-mini-fill" style="width: <?= $msPct ?>%;"></span>
+                                    </span>
+                                <?php endif; ?>
                             </div>
                         </div>
                     <?php endforeach; ?>

@@ -912,15 +912,14 @@ function gym_profile_page(): void
     <link rel="stylesheet" href="<?= h(asset_url('css/pages/gym_profile.css')) ?>">
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
     <style>
-    /* Gym Owner Facility Pin Map follows Gym Owner's data-theme preference */
-    [data-theme="dark"] #owner-pin-map .leaflet-tile-pane {
-        filter: invert(100%) hue-rotate(180deg) brightness(88%) contrast(90%);
-    }
-    [data-theme="light"] #owner-pin-map .leaflet-tile-pane {
+    /* Keep Facility Pin Map in crisp standard light mode regardless of app dark/light theme */
+    #owner-pin-map .leaflet-tile-pane {
         filter: none !important;
     }
-    [data-theme="light"] #owner-pin-map {
+    #owner-pin-map {
         background: #f8fafc !important;
+    }
+    [data-theme="light"] #owner-pin-map {
         border-color: #cbd5e1 !important;
     }
     [data-theme="light"] #owner-pin-map .leaflet-bar {

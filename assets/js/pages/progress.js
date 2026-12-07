@@ -756,12 +756,71 @@ const rawChartData = FT_CONFIG.rawChartData || [];
 
         const labels = filtered.map(d => d.label);
         const isDark = document.documentElement.getAttribute('data-theme') !== 'light';
+        const datasets = getDatasetsForMetric(currentMetric, filtered, isDark);
 
         lastFilteredChartData = filtered;
         window.hubChartInstance.data.labels = labels;
-        window.hubChartInstance.data.datasets = getDatasetsForMetric(currentMetric, filtered, isDark);
+        window.hubChartInstance.data.datasets = datasets;
+        const yBounds = getTargetScaleBounds(currentMetric, datasets);
+        window.hubChartInstance.options.scales.y.suggestedMin = yBounds.suggestedMin;
+        window.hubChartInstance.options.scales.y.suggestedMax = yBounds.suggestedMax;
         window.hubChartInstance.update();
         updateChartInsight(filtered);
+    }
+
+    function getActiveChartTarget(metric, isDark) {
+        const targets = FT_CONFIG.targets || {};
+        if (metric === 'weight' && targets.targetWeight) {
+            const v = parseFloat(targets.targetWeight);
+            if (!isNaN(v) && v > 0) {
+                return { value: v, label: 'Goal: ' + v + ' kg', color: '#22c55e' };
+            }
+        } else if (metric === 'body_fat' && targets.targetBodyFat) {
+            const v = parseFloat(targets.targetBodyFat);
+            if (!isNaN(v) && v > 0) {
+                return { value: v, label: 'Goal: ' + v + '%', color: '#22c55e' };
+            }
+        } else if (metric === 'measurements') {
+            if (targets.targetWaist) {
+                const v = parseFloat(targets.targetWaist);
+                if (!isNaN(v) && v > 0) {
+                    return { value: v, label: 'Goal Waist: ' + v + ' cm', color: isDark ? '#38bdf8' : '#0284c7' };
+                }
+            }
+            if (targets.targetChest) {
+                const v = parseFloat(targets.targetChest);
+                if (!isNaN(v) && v > 0) {
+                    return { value: v, label: 'Goal Chest: ' + v + ' cm', color: isDark ? '#a78bfa' : '#7c3aed' };
+                }
+            }
+            if (targets.targetArm) {
+                const v = parseFloat(targets.targetArm);
+                if (!isNaN(v) && v > 0) {
+                    return { value: v, label: 'Goal Arms: ' + v + ' cm', color: '#22c55e' };
+                }
+            }
+        }
+        return null;
+    }
+
+    function getTargetScaleBounds(metric, datasets) {
+        const tgt = getActiveChartTarget(metric, true);
+        if (!tgt) {
+            return { suggestedMin: undefined, suggestedMax: undefined };
+        }
+        const vals = [tgt.value];
+        (datasets || []).forEach(ds => {
+            (ds.data || []).forEach(v => {
+                if (typeof v === 'number' && !isNaN(v)) vals.push(v);
+            });
+        });
+        const minVal = Math.min(...vals);
+        const maxVal = Math.max(...vals);
+        const pad = Math.max(1.0, (maxVal - minVal) * 0.14);
+        return {
+            suggestedMin: Math.max(0, Math.floor((minVal - pad) * 10) / 10),
+            suggestedMax: Math.ceil((maxVal + pad) * 10) / 10
+        };
     }
 
     function initHubChart() {
@@ -840,73 +899,67 @@ const rawChartData = FT_CONFIG.rawChartData || [];
             {
                 id: 'targetLine',
                 afterDraw(chart) {
-                    const targets = FT_CONFIG.targets || {};
-                    let targetVal = null;
-                    let targetLabel = '';
-                    let targetColor = '#22c55e';
+                    const liveDark = document.documentElement.getAttribute('data-theme') !== 'light';
+                    const tgt = getActiveChartTarget(currentMetric, liveDark);
+                    if (!tgt) return;
 
-                    if (currentMetric === 'weight' && targets.targetWeight) {
-                        targetVal = parseFloat(targets.targetWeight);
-                        targetLabel = '🎯 Target ' + targetVal + ' kg';
-                    } else if (currentMetric === 'body_fat' && targets.targetBodyFat) {
-                        targetVal = parseFloat(targets.targetBodyFat);
-                        targetLabel = '🎯 Target ' + targetVal + '%';
-                    } else if (currentMetric === 'measurements' && targets.targetWaist) {
-                        targetVal = parseFloat(targets.targetWaist);
-                        targetLabel = 'Target Waist ' + targetVal + ' cm';
-                        targetColor = isDark ? '#38bdf8' : '#0284c7';
-                    }
+                    const targetVal = tgt.value;
+                    const targetLabel = tgt.label;
+                    const targetColor = tgt.color;
 
-                    if (targetVal && targetVal > 0) {
-                        const { ctx: c, chartArea, scales: { y } } = chart;
-                        if (y && targetVal >= y.min && targetVal <= y.max) {
-                            const yPos = y.getPixelForValue(targetVal);
-                            c.save();
-                            c.setLineDash([5, 5]);
-                            c.lineWidth = 1.4;
-                            c.strokeStyle = hexToRgba(targetColor, isDark ? 0.65 : 0.75);
-                            c.beginPath();
-                            c.moveTo(chartArea.left, yPos);
-                            c.lineTo(chartArea.right, yPos);
-                            c.stroke();
+                    const { ctx: c, chartArea, scales: { y } } = chart;
+                    if (y && targetVal >= y.min && targetVal <= y.max) {
+                        const yPos = y.getPixelForValue(targetVal);
+                        c.save();
+                        c.setLineDash([6, 4]);
+                        c.lineWidth = 1.6;
+                        c.strokeStyle = hexToRgba(targetColor, liveDark ? 0.78 : 0.85);
+                        c.beginPath();
+                        c.moveTo(chartArea.left, yPos);
+                        c.lineTo(chartArea.right, yPos);
+                        c.stroke();
 
-                            c.setLineDash([]);
-                            c.font = "700 10.5px 'Plus Jakarta Sans', 'Outfit', system-ui, sans-serif";
-                            const textWidth = c.measureText(targetLabel).width;
-                            const padX = 7;
-                            const pillW = textWidth + padX * 2;
-                            const pillH = 18;
-                            const pillX = chartArea.right - pillW - 6;
-                            const pillY = Math.max(chartArea.top + 2, yPos - pillH - 4);
+                        c.setLineDash([]);
+                        c.font = "700 10.5px 'Plus Jakarta Sans', 'Outfit', system-ui, sans-serif";
+                        const textWidth = c.measureText(targetLabel).width;
+                        const padX = 8;
+                        const pillW = textWidth + padX * 2;
+                        const pillH = 19;
+                        const pillX = chartArea.right - pillW - 6;
+                        const pillY = (yPos - pillH - 4 >= chartArea.top + 2)
+                            ? (yPos - pillH - 4)
+                            : Math.min(chartArea.bottom - pillH - 2, yPos + 4);
 
-                            c.fillStyle = isDark ? 'rgba(15, 23, 42, 0.9)' : 'rgba(255, 255, 255, 0.94)';
-                            c.strokeStyle = hexToRgba(targetColor, 0.45);
-                            c.lineWidth = 1;
-                            c.beginPath();
-                            if (c.roundRect) {
-                                c.roundRect(pillX, pillY, pillW, pillH, 5);
-                            } else {
-                                c.rect(pillX, pillY, pillW, pillH);
-                            }
-                            c.fill();
-                            c.stroke();
-
-                            c.fillStyle = targetColor;
-                            c.textAlign = 'left';
-                            c.textBaseline = 'middle';
-                            c.fillText(targetLabel, pillX + padX, pillY + pillH / 2);
-                            c.restore();
+                        c.fillStyle = liveDark ? 'rgba(15, 23, 42, 0.94)' : 'rgba(255, 255, 255, 0.96)';
+                        c.strokeStyle = hexToRgba(targetColor, 0.55);
+                        c.lineWidth = 1;
+                        c.beginPath();
+                        if (c.roundRect) {
+                            c.roundRect(pillX, pillY, pillW, pillH, 6);
+                        } else {
+                            c.rect(pillX, pillY, pillW, pillH);
                         }
+                        c.fill();
+                        c.stroke();
+
+                        c.fillStyle = targetColor;
+                        c.textAlign = 'left';
+                        c.textBaseline = 'middle';
+                        c.fillText(targetLabel, pillX + padX, pillY + pillH / 2);
+                        c.restore();
                     }
                 }
             }
         ];
 
+        const initDatasets = getDatasetsForMetric(currentMetric, rawChartData, isDark);
+        const initYBounds = getTargetScaleBounds(currentMetric, initDatasets);
+
         window.hubChartInstance = new Chart(ctx, {
             type: 'line',
             data: {
                 labels: labels,
-                datasets: getDatasetsForMetric(currentMetric, rawChartData, isDark)
+                datasets: initDatasets
             },
             plugins: customPlugins,
             options: {
@@ -951,6 +1004,8 @@ const rawChartData = FT_CONFIG.rawChartData || [];
                 },
                 scales: {
                     y: {
+                        suggestedMin: initYBounds.suggestedMin,
+                        suggestedMax: initYBounds.suggestedMax,
                         grid: {
                             color: gridColor,
                             borderDash: [5, 5]
