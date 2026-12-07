@@ -34,7 +34,28 @@ function gyms_page(): void
         $gymId = (int) post('gym_id');
         $action = post('action');
 
+        $isGymAnonymized = static function (int $targetGymId): bool {
+            $row = query_one(
+                'SELECT g.name, u.status AS owner_status, u.email AS owner_email
+                 FROM gyms g
+                 LEFT JOIN users u ON u.user_id = g.owner_user_id
+                 WHERE g.gym_id = ? LIMIT 1',
+                [$targetGymId]
+            );
+            if (!$row) {
+                return false;
+            }
+            return ($row['owner_status'] ?? '') === 'inactive'
+                || str_starts_with((string)($row['owner_email'] ?? ''), 'deleted_')
+                || str_starts_with(strtolower(trim((string)($row['name'] ?? ''))), 'deleted ');
+        };
+
         if ($action === 'suspend') {
+            if ($isGymAnonymized($gymId)) {
+                flash('Cannot suspend facility: This gym has been permanently anonymized and is locked.', 'danger');
+                redirect('gyms');
+                return;
+            }
             $pdo->beginTransaction();
             $pdo->prepare('UPDATE gyms SET status = "suspended" WHERE gym_id = ?')->execute([$gymId]);
             $pdo->prepare('UPDATE users SET status = "suspended" WHERE user_id = (SELECT owner_user_id FROM gyms WHERE gym_id = ?)')
@@ -71,6 +92,11 @@ function gyms_page(): void
                 flash('An unexpected error occurred while decommissioning this facility. Please try again.', 'danger');
             }
         } elseif ($action === 'update_subscription') {
+            if ($isGymAnonymized($gymId)) {
+                flash('Cannot edit subscription: This gym has been permanently anonymized and is locked.', 'danger');
+                redirect('gyms');
+                return;
+            }
             $plan = trim((string) post('subscription_plan'));
             if ($plan === '' || strtolower($plan) === 'none') {
                 $plan = null;
@@ -259,13 +285,13 @@ function gyms_page(): void
     }
     $offset = ($page - 1) * $perPage;
 
-    // Fetch paginated slice
+    // Fetch paginated slice (always sort anonymized/deleted gyms to the very bottom)
     $dataStmt = $pdo->prepare("
-        SELECT g.*, u.first_name, u.last_name, u.email 
+        SELECT g.*, u.first_name, u.last_name, u.email, u.status AS owner_status
         FROM gyms g 
         JOIN users u ON u.user_id = g.owner_user_id 
         WHERE {$whereSql} 
-        ORDER BY {$orderBySql} 
+        ORDER BY (u.status = 'inactive' OR u.email LIKE 'deleted_%' OR LOWER(g.name) LIKE 'deleted %') ASC, {$orderBySql} 
         LIMIT :limit OFFSET :offset
     ");
     foreach ($params as $k => $v) {
@@ -1429,8 +1455,11 @@ function gyms_page(): void
                             default => 'badge-pending'
                         };
                         $gStats = get_gym_rating_stats((int)$gym['gym_id']);
+                        $isAnonymizedGym = (($gym['owner_status'] ?? '') === 'inactive')
+                            || str_starts_with((string)($gym['email'] ?? ''), 'deleted_')
+                            || str_starts_with(strtolower(trim((string)($gym['name'] ?? ''))), 'deleted ');
                     ?>
-                        <tr>
+                        <tr<?= $isAnonymizedGym ? ' style="opacity: 0.62;"' : '' ?>>
                             <td class="gyms-col-name"><strong><?= h($gym['name']) ?></strong></td>
                             <td style="white-space: nowrap;">
                                 <a href="index.php?page=gym_profile&gym_id=<?= (int)$gym['gym_id'] ?>#sec-ratings" style="text-decoration:none; display:inline-flex; align-items:center; gap:4px;" title="View member ratings &amp; reviews">
@@ -1438,10 +1467,18 @@ function gyms_page(): void
                                     <span style="font-size:10.5px; color:var(--muted);">(<?= $gStats['total_reviews'] ?>)</span>
                                 </a>
                             </td>
-                            <td class="gyms-col-owner"><?= h($gym['first_name'] . ' ' . $gym['last_name']) ?></td>
-                            <td class="gyms-col-email"><?= h($gym['email']) ?></td>
+                            <td class="gyms-col-owner"><?= h($isAnonymizedGym ? 'Anonymized Owner' : ($gym['first_name'] . ' ' . $gym['last_name'])) ?></td>
+                            <td class="gyms-col-email">
+                                <?php if ($isAnonymizedGym): ?>
+                                    <span style="color:var(--muted); font-style:italic;">Anonymized</span>
+                                <?php else: ?>
+                                    <?= h($gym['email']) ?>
+                                <?php endif; ?>
+                            </td>
                             <td style="white-space: nowrap;">
-                                <?php if ($gym['status'] === 'approved'): ?>
+                                <?php if ($isAnonymizedGym): ?>
+                                    <span class="badge" style="background: rgba(148, 163, 184, 0.16); color: var(--muted); border: 1px solid rgba(148, 163, 184, 0.35);">Anonymized</span>
+                                <?php elseif ($gym['status'] === 'approved'): ?>
                                     <span class="badge badge-active">Approved</span>
                                 <?php elseif ($gym['status'] === 'suspended'): ?>
                                     <span class="badge badge-inactive" style="color:var(--danger)">Suspended</span>
@@ -1500,6 +1537,9 @@ function gyms_page(): void
                             </td>
                             <td style="white-space: nowrap;"><small style="color:var(--muted); font-size: 11px;"><?= h($renewal) ?></small></td>
                             <td style="white-space: nowrap; width: 110px; min-width: 110px; text-align: right;">
+                                <?php if ($isAnonymizedGym): ?>
+                                    <span class="badge" style="background: rgba(148, 163, 184, 0.12); color: var(--muted); border: 1px solid var(--line); font-size: 11px; padding: 4px 10px;" title="Permanently anonymized facility — editing is locked">Locked</span>
+                                <?php else: ?>
                                 <div class="gym-actions-wrap">
                                     <button type="button" 
                                             class="btn-sm btn-primary" 
@@ -1587,6 +1627,7 @@ function gyms_page(): void
                                         </div>
                                     </div>
                                 </div>
+                                <?php endif; ?>
                             </td>
                         </tr>
                     <?php endforeach; ?>
@@ -1616,8 +1657,11 @@ function gyms_page(): void
                     default => 'badge-pending'
                 };
                 $gStats = get_gym_rating_stats((int)$gym['gym_id']);
+                $isAnonymizedGym = (($gym['owner_status'] ?? '') === 'inactive')
+                    || str_starts_with((string)($gym['email'] ?? ''), 'deleted_')
+                    || str_starts_with(strtolower(trim((string)($gym['name'] ?? ''))), 'deleted ');
             ?>
-                <div class="gym-card-item">
+                <div class="gym-card-item"<?= $isAnonymizedGym ? ' style="opacity: 0.65;"' : '' ?>>
                     <div class="gym-card-header">
                         <div class="gym-card-identity">
                             <div class="gym-card-avatar">
@@ -1629,7 +1673,9 @@ function gyms_page(): void
                             </div>
                         </div>
                         <div class="gym-card-badges">
-                            <?php if ($gym['status'] === 'approved'): ?>
+                            <?php if ($isAnonymizedGym): ?>
+                                <span class="badge" style="background: rgba(148, 163, 184, 0.16); color: var(--muted); border: 1px solid rgba(148, 163, 184, 0.35);">Anonymized</span>
+                            <?php elseif ($gym['status'] === 'approved'): ?>
                                 <span class="badge badge-active">Approved</span>
                             <?php elseif ($gym['status'] === 'suspended'): ?>
                                 <span class="badge badge-inactive" style="color:var(--danger)">Suspended</span>
@@ -1661,7 +1707,7 @@ function gyms_page(): void
                                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
                                 Owner
                             </span>
-                            <span class="gym-card-detail-value"><?= h($gym['first_name'] . ' ' . $gym['last_name']) ?></span>
+                            <span class="gym-card-detail-value"><?= h($isAnonymizedGym ? 'Anonymized Owner' : ($gym['first_name'] . ' ' . $gym['last_name'])) ?></span>
                         </div>
 
                         <div class="gym-card-detail-item">
@@ -1669,7 +1715,7 @@ function gyms_page(): void
                                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
                                 Email
                             </span>
-                            <span class="gym-card-detail-value email-value" title="<?= h($gym['email']) ?>"><?= h($gym['email']) ?></span>
+                            <span class="gym-card-detail-value email-value" title="<?= h($isAnonymizedGym ? 'Anonymized' : $gym['email']) ?>"><?= $isAnonymizedGym ? 'Anonymized' : h($gym['email']) ?></span>
                         </div>
 
                         <div class="gym-card-detail-item">
@@ -1737,6 +1783,9 @@ function gyms_page(): void
                     </div>
 
                     <div class="gym-card-actions">
+                        <?php if ($isAnonymizedGym): ?>
+                            <span class="badge" style="width:100%; text-align:center; padding:8px 12px; background: rgba(148, 163, 184, 0.12); color: var(--muted); border: 1px solid var(--line); font-size: 12px;">Locked — Permanently Anonymized</span>
+                        <?php else: ?>
                         <button type="button" 
                                 class="btn-sm btn-primary" 
                                 data-gym-id="<?= (int)$gym['gym_id'] ?>"
@@ -1785,6 +1834,7 @@ function gyms_page(): void
                                 Delete
                             </button>
                         </form>
+                        <?php endif; ?>
                     </div>
                 </div>
             <?php endforeach; ?>

@@ -12,7 +12,18 @@ function gym_map_page(): void
         verify_csrf();
         $gymId = (int) ($_POST['gym_id'] ?? 0);
         if ($gymId > 0) {
-            $targetGym = db()->query("SELECT * FROM gyms WHERE gym_id = " . $gymId)->fetch(PDO::FETCH_ASSOC);
+            $targetStmt = db()->prepare("
+                SELECT g.*
+                FROM gyms g
+                LEFT JOIN users u ON u.user_id = g.owner_user_id
+                WHERE g.gym_id = ?
+                  AND g.status = 'approved'
+                  AND (g.owner_user_id IS NULL OR (u.status = 'active' AND u.email NOT LIKE 'deleted_%'))
+                  AND LOWER(g.name) NOT LIKE 'deleted %'
+                LIMIT 1
+            ");
+            $targetStmt->execute([$gymId]);
+            $targetGym = $targetStmt->fetch(PDO::FETCH_ASSOC);
             if (!$targetGym || gym_subscription_tier($targetGym) === 'none' || !gym_can_add_member($gymId, $targetGym)) {
                 $limit = gym_member_limit($targetGym);
                 $current = gym_active_member_count($gymId);
@@ -40,10 +51,14 @@ function gym_map_page(): void
         }
     }
 
-    // Display approved gyms on platform
+    // Display approved gyms with active (non-deleted) owners on platform
     $gyms = db()->query("
-        SELECT * FROM gyms 
-        WHERE status = 'approved'
+        SELECT g.*
+        FROM gyms g
+        LEFT JOIN users u ON u.user_id = g.owner_user_id
+        WHERE g.status = 'approved'
+          AND (g.owner_user_id IS NULL OR (u.status = 'active' AND u.email NOT LIKE 'deleted_%'))
+          AND LOWER(g.name) NOT LIKE 'deleted %'
     ")->fetchAll();
 
     $gymData = load_gym_selection_data($gyms, (int)$user['user_id']);

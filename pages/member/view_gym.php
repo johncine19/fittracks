@@ -59,7 +59,15 @@ function view_gym_page(): void
 
     } else {
 
-        $stmt = $pdo->prepare('SELECT * FROM gyms WHERE gym_id = ? AND status = "approved"');
+        $stmt = $pdo->prepare('
+            SELECT g.*
+            FROM gyms g
+            LEFT JOIN users u ON u.user_id = g.owner_user_id
+            WHERE g.gym_id = ?
+              AND g.status = "approved"
+              AND (g.owner_user_id IS NULL OR (u.status = "active" AND u.email NOT LIKE "deleted_%"))
+              AND LOWER(g.name) NOT LIKE "deleted %"
+        ');
 
         $stmt->execute([$gymId]);
 

@@ -1742,5 +1742,54 @@
             100% { transform: translate(-50%, -50%) scale(1.6); opacity: 0; }
         }
 
+        /* 90%-Zoom Desktop Proportions at 100% Browser Zoom */
+        @media (min-width: 901px) {
+            .panel.gym-select,
+            [data-theme="light"] .panel.gym-select,
+            html[data-theme="light"] .panel.gym-select,
+            [data-theme="dark"] .panel.gym-select {
+                padding: 24px clamp(16px, 3.2vw, 56px) 32px !important;
+            }
+            .gym-hero {
+                margin-bottom: 18px;
+            }
+            .gym-hero .eyebrow {
+                font-size: 0.66rem;
+                margin-bottom: 8px;
+            }
+            .gym-hero h1 {
+                font-size: clamp(1.65rem, 3.4vw, 2.55rem);
+                margin-bottom: 8px;
+            }
+            .gym-hero p.sub {
+                font-size: 0.87rem;
+            }
+            .pulse-line {
+                max-width: 400px;
+                height: 24px;
+                margin: 12px auto 2px;
+            }
+            .gym-toolbar {
+                margin-bottom: 18px;
+                gap: 10px;
+            }
+            .gym-search-wrap input {
+                padding-top: 9px;
+                padding-bottom: 9px;
+                font-size: 0.86rem;
+            }
+            .gym-select .carousel-wrap {
+                max-width: 1320px;
+            }
+            .gym-card {
+                padding: 18px !important;
+                border-radius: 16px !important;
+            }
+            .gym-card h2,
+            .gym-card .gym-card-name {
+                font-size: 1.05rem !important;
+            }
+        }
+
 
 
