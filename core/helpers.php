@@ -2306,8 +2306,9 @@ function sync_trainer_assignments_with_memberships(?int $memberUserId = null): a
     try {
         $userCondition = $memberUserId !== null ? ' AND ca.member_user_id = ' . (int)$memberUserId : '';
 
-        // 1. Extend active assignments to match renewed/current active plan expiration dates
+        // 1. Extend active membership-covered assignments to match renewed/current active plan expiration dates
         // Only applies to plans that include trainer coverage (allow_trainer_commission = 1)
+        // and excludes paid standalone PT bookings (pt_payment_id IS NULL) so fixed-date PT sessions are never extended.
         $extendSql = "UPDATE trainer_assignments ca
                       SET ca.ended_date = (
                           SELECT MAX(m.end_date) 
@@ -2319,6 +2320,7 @@ function sync_trainer_assignments_with_memberships(?int $memberUserId = null): a
                             AND mp.allow_trainer_commission = 1
                       )
                       WHERE ca.status = 'active'
+                        AND ca.pt_payment_id IS NULL
                         AND EXISTS (
                           SELECT 1 
                           FROM memberships m2 
@@ -2331,7 +2333,23 @@ function sync_trainer_assignments_with_memberships(?int $memberUserId = null): a
                         )" . $userCondition;
         $extended = (int) $pdo->exec($extendSql);
 
-        // 2. Automatically end active assignments when:
+        // 2a. Auto-complete paid PT assignments whose scheduled end date has passed (< CURDATE()).
+        // Covers Single-Day PT sessions, Date-Range PT sessions, and fixed-duration PT packages whose window expired.
+        // Packages with no end_date (ended_date IS NULL) remain active while sessions_remaining > 0.
+        $expiredPtSql = "UPDATE trainer_assignments ca
+                         LEFT JOIN pt_payments ptp ON ptp.pt_payment_id = ca.pt_payment_id
+                         SET ca.status = 'ended',
+                             ptp.sessions_remaining = CASE
+                                 WHEN ptp.pt_payment_id IS NOT NULL AND ptp.sessions_remaining > 0 THEN 0
+                                 ELSE ptp.sessions_remaining
+                             END
+                         WHERE ca.status = 'active'
+                           AND ca.pt_payment_id IS NOT NULL
+                           AND ca.ended_date IS NOT NULL
+                           AND ca.ended_date < CURDATE()" . $userCondition;
+        $ended += (int) $pdo->exec($expiredPtSql);
+
+        // 2b. Automatically end non-PT (membership-included or complimentary) active assignments when:
         // - Appointment scheduled end date and assigned date have passed (< CURDATE()), and
         // - Member has no active membership plan covering trainer sessions.
         $endSql = "UPDATE trainer_assignments ca
@@ -2342,6 +2360,7 @@ function sync_trainer_assignments_with_memberships(?int $memberUserId = null): a
                            CURDATE()
                        )
                    WHERE ca.status = 'active'
+                     AND ca.pt_payment_id IS NULL
                      AND (ca.ended_date IS NULL OR ca.ended_date < CURDATE())
                      AND (ca.assigned_date IS NULL OR ca.assigned_date < CURDATE())
                      AND NOT EXISTS (
@@ -2352,15 +2371,8 @@ function sync_trainer_assignments_with_memberships(?int $memberUserId = null): a
                          AND m_active.status = 'active' 
                          AND m_active.end_date >= CURDATE()
                          AND mp_active.allow_trainer_commission = 1
-                     )
-                     AND NOT EXISTS (
-                       SELECT 1
-                       FROM pt_payments ptp_active
-                       WHERE ptp_active.pt_payment_id = ca.pt_payment_id
-                         AND ptp_active.status = 'paid'
-                         AND ptp_active.sessions_remaining > 0
                      )" . $userCondition;
-        $ended = (int) $pdo->exec($endSql);
+        $ended += (int) $pdo->exec($endSql);
     } catch (Throwable $e) {
         error_log('sync_trainer_assignments_with_memberships error: ' . $e->getMessage());
     }

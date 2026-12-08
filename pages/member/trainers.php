@@ -14,6 +14,10 @@ function trainers_page(): void
     
     $currentGym = get_user_gym($user);
     $gymId = $currentGym ? (int) $currentGym['gym_id'] : 0;
+
+    if (function_exists('sync_trainer_assignments_with_memberships')) {
+        sync_trainer_assignments_with_memberships((int) $user['user_id']);
+    }
     
     $ptPackages = $gymId > 0
         ? query_all(

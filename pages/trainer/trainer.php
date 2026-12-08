@@ -577,19 +577,16 @@ function trainer_members_page(): void
                     <!-- Primary Plan Builder Buttons -->
                     <div class="tm-action-primary-grid">
                         <a href="index.php?page=workout_builder&member_user_id=<?= $memberId ?>" class="tm-btn-builder" title="Design custom workout routines">
-                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
                                 <path d="M6 5h12M6 19h12M6 12h12M4 7v10M20 7v10"/>
                             </svg>
-                            <span>Workout Builder</span>
-                            <svg class="tm-btn-arrow" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
-                                <polyline points="9 18 15 12 9 6"/>
-                            </svg>
+                            <span>Workout Plan</span>
                         </a>
                         <a href="index.php?page=diet_builder&member_user_id=<?= $memberId ?>" class="tm-btn-diet" title="Build customized meal and nutrition plans">
-                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
                                 <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/>
                             </svg>
-                            Diet Plan
+                            <span>Diet Plan</span>
                         </a>
                     </div>
 
@@ -606,25 +603,25 @@ function trainer_members_page(): void
                         </button>
                         <a href="index.php?page=training&member_user_id=<?= $memberId ?>" class="tm-btn-tool" title="View assigned training plan">
                             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
-                            Routines
+                            <span>Routines</span>
                         </a>
                         <a href="index.php?page=progress&member_user_id=<?= $memberId ?>" class="tm-btn-tool" title="View weight and fitness logs">
                             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg>
-                            Progress <?= $logsCount > 0 ? "({$logsCount})" : "" ?>
+                            <span>Progress <?= $logsCount > 0 ? "({$logsCount})" : "" ?></span>
                         </a>
                         <a href="index.php?page=progress&member_user_id=<?= $memberId ?>&tab=nutrition" class="tm-btn-tool" title="View client's logged meals and nutrition history">
                             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8h1a4 4 0 0 1 0 8h-1M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8zM6 1v3M10 1v3M14 1v3"/></svg>
-                            Food Diary <?= $foodLogsCount > 0 ? "({$foodLogsCount}d)" : "" ?>
+                            <span>Food Diary <?= $foodLogsCount > 0 ? "({$foodLogsCount}d)" : "" ?></span>
                         </a>
                     </div>
 
-                    <div style="display: flex; gap: 8px;">
+                    <div class="tm-action-footer-grid <?= $tab === 'active' ? '' : 'is-single' ?>">
                         <!-- Direct Client Chat -->
-                        <a href="index.php?page=messages&chat=<?= $memberId ?>" class="tm-btn-chat" style="flex: 1;" title="Send direct message to <?= $firstName ?>">
+                        <a href="index.php?page=messages&chat=<?= $memberId ?>" class="tm-btn-chat" title="Send direct message to <?= $firstName ?>">
                             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                                 <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
                             </svg>
-                            Message <?= $firstName ?>
+                            <span>Message</span>
                         </a>
                         <?php if ($tab === 'active'): ?>
                             <form method="post" id="complete-form-<?= (int)$member['assignment_id'] ?>" style="display:none;">
@@ -637,14 +634,14 @@ function trainer_members_page(): void
                                 $remCount = (int)($member['sessions_remaining'] ?? 0);
                             ?>
                             <?php if ($isFutureSession && !$isMultiSessionRemaining): ?>
-                                <button type="button" class="tm-btn-tool" style="padding: 0 12px; opacity: 0.55; cursor: not-allowed; background: rgba(255,255,255,0.03);" disabled title="Session is scheduled for <?= date('M j, Y g:i A', $assignedTs) ?>. Cannot complete before it occurs.">
+                                <button type="button" class="tm-btn-footer-action" style="opacity: 0.55; cursor: not-allowed;" disabled title="Session is scheduled for <?= date('M j, Y g:i A', $assignedTs) ?>. Cannot complete before it occurs.">
                                     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
                                     <span>Upcoming</span>
                                 </button>
                             <?php else: ?>
-                                <button type="button" class="tm-btn-tool" style="padding: 0 12px; <?= (!$isMultiSessionRemaining && $isEarlyRange) ? 'color: #f59e0b !important;' : '' ?>" onclick="confirmCompleteSession(<?= (int)$member['assignment_id'] ?>, <?= htmlspecialchars(json_encode($name), ENT_QUOTES, 'UTF-8') ?>, <?= (!$isMultiSessionRemaining && $isEarlyRange) ? 'true' : 'false' ?>, <?= htmlspecialchars(json_encode($endDateFormatted), ENT_QUOTES, 'UTF-8') ?>, <?= $isMultiSessionRemaining ? $remCount : 0 ?>)" title="<?= $isMultiSessionRemaining ? 'Deduct 1 session from this PT package (' . $remCount . ' remaining)' : ($isEarlyRange ? 'Coaching duration not finished yet - click to end early' : 'Mark this coaching session as completed') ?>">
+                                <button type="button" class="tm-btn-footer-action" style="<?= (!$isMultiSessionRemaining && $isEarlyRange) ? 'color: #f59e0b !important;' : '' ?>" onclick="confirmCompleteSession(<?= (int)$member['assignment_id'] ?>, <?= htmlspecialchars(json_encode($name), ENT_QUOTES, 'UTF-8') ?>, <?= (!$isMultiSessionRemaining && $isEarlyRange) ? 'true' : 'false' ?>, <?= htmlspecialchars(json_encode($endDateFormatted), ENT_QUOTES, 'UTF-8') ?>, <?= $isMultiSessionRemaining ? $remCount : 0 ?>)" title="<?= $isMultiSessionRemaining ? 'Deduct 1 session from this PT package (' . $remCount . ' remaining)' : ($isEarlyRange ? 'Coaching duration not finished yet - click to end early' : 'Mark this coaching session as completed') ?>">
                                     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
-                                    <span><?= $isMultiSessionRemaining ? 'Log Session (' . $remCount . ')' : 'Complete' ?></span>
+                                    <span><?= $isMultiSessionRemaining ? 'Log (' . $remCount . ' left)' : 'Complete' ?></span>
                                 </button>
                             <?php endif; ?>
                         <?php endif; ?>
