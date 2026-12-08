@@ -241,6 +241,9 @@ function memberships_page(): void
             // 1. Update payment to paid
             db()->prepare('UPDATE payments SET status = "paid", payment_method = ?, payment_date = ?, receipt_number = ?, processed_by = ? WHERE payment_id = ?')
                 ->execute([$paymentMethod, $paymentDate, $finalReceipt, $user['user_id'], $paymentId]);
+            if (function_exists('finalize_reward_for_payment')) {
+                finalize_reward_for_payment((int)$paymentId, (int)$user['user_id']);
+            }
 
             // Clear any duplicate pending payments for this membership
             db()->prepare('UPDATE payments SET status = "paid" WHERE membership_id = ? AND status = "pending"')->execute([$membershipId]);
@@ -603,6 +606,19 @@ function memberships_page(): void
                 $pdo->exec("UPDATE memberships SET status = 'cancelled' WHERE membership_id IN ($inList) AND status = 'pending'");
             }
 
+            // Auto-apply gym-scoped Engagement Renewal Discount voucher if member has an available one for THIS gym
+            $appliedRenewalReward = ($finalPrice > 0 && $planGymId > 0 && function_exists('get_available_renewal_discount_reward'))
+                ? get_available_renewal_discount_reward((int)$user['user_id'], (int)$planGymId)
+                : null;
+            $checkoutPlanLabel = (string) $plan['plan_name'];
+            if ($appliedRenewalReward) {
+                $discPct = min(50.0, max(1.0, (float)($appliedRenewalReward['perk_value'] ?? 0)));
+                $discAmt = round($finalPrice * ($discPct / 100.0), 2);
+                $finalPrice = max(1.00, round($finalPrice - $discAmt, 2));
+                $pctStr = rtrim(rtrim(number_format($discPct, 2), '0'), '.');
+                $checkoutPlanLabel = $plan['plan_name'] . " (-{$pctStr}% Engagement Perk)";
+            }
+
             if ($paymentMethod === 'xendit') {
                 $subaccountId = trim((string)($plan['xendit_subaccount_id'] ?? ''));
                 $gymSecretKeyEnc = $plan['xendit_secret_key_enc'] ?? null;
@@ -624,12 +640,15 @@ function memberships_page(): void
                         ->execute([$membershipId, $finalPrice, $referenceId]);
                     $paymentId = (int)$pdo->lastInsertId();
                     $pdo->commit();
+                    if ($appliedRenewalReward && $paymentId > 0 && function_exists('attach_reward_to_payment')) {
+                        attach_reward_to_payment((int)$appliedRenewalReward['reward_id'], $paymentId, (int)$user['user_id'], (int)$planGymId);
+                    }
                     $_SESSION['current_gym_id'] = $planGymId;
 
                     $checkout = xendit_create_checkout_session([
                         'xendit_reference_id' => $referenceId,
                         'amount' => $finalPrice,
-                        'plan_name' => $plan['plan_name'],
+                        'plan_name' => $checkoutPlanLabel,
                         'billing_cycle' => 'monthly',
                     ], $user, (string)$plan['gym_name'], xendit_member_for_user_id($subaccountId), 'memberships', xendit_resolve_gym_secret_key($planGymId, $gymSecretKeyEnc, $subaccountId));
                     $pdo->prepare('UPDATE payments SET xendit_session_id = ? WHERE payment_id = ? AND status = "pending"')
@@ -670,6 +689,9 @@ function memberships_page(): void
             db()->prepare('INSERT INTO payments (membership_id, amount, payment_date, payment_method, status, receipt_number) VALUES (?, ?, ?, ?, ?, ?)')
                 ->execute([$membershipId, $finalPrice, $start->format('Y-m-d'), $paymentMethod, $paymentStatus, $receipt]);
             $paymentId = (int) db()->lastInsertId();
+            if ($appliedRenewalReward && $paymentId > 0 && $planGymId > 0 && function_exists('attach_reward_to_payment')) {
+                attach_reward_to_payment((int)$appliedRenewalReward['reward_id'], $paymentId, (int)$user['user_id'], (int)$planGymId);
+            }
 
             $planGymId = (int) ($plan['gym_id'] ?? 0);
             $ownerUserId = (int) scalar('SELECT owner_user_id FROM gyms WHERE gym_id = ?', [$planGymId]);
@@ -1356,6 +1378,21 @@ function memberships_page(): void
                         <p class="membership-hero-subtitle">
                             Select the plan that fits your gym journey. You can upgrade, downgrade, or renew at any time.
                         </p>
+                        <?php
+                        $activeRenewalDiscount = (!empty($memberGymId) && function_exists('get_available_renewal_discount_reward'))
+                            ? get_available_renewal_discount_reward((int)$user['user_id'], (int)$memberGymId)
+                            : null;
+                        if ($activeRenewalDiscount):
+                            $perkPctTxt = rtrim(rtrim(number_format((float)$activeRenewalDiscount['perk_value'], 2), '0'), '.');
+                        ?>
+                            <div style="margin: 14px auto 0; max-width: 580px; display: inline-flex; align-items: center; gap: 10px; padding: 9px 14px; border-radius: 10px; background: color-mix(in srgb, var(--lime, #84cc16) 10%, transparent); border: 1px solid color-mix(in srgb, var(--lime, #84cc16) 35%, transparent); font-size: 12.5px; color: var(--ink); text-align: left;">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--lime)" stroke-width="2.2" style="flex-shrink:0;"><polyline points="20 12 20 22 4 22 4 12"/><rect x="2" y="7" width="20" height="5"/><line x1="12" y1="22" x2="12" y2="7"/><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"/><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"/></svg>
+                                <span>
+                                    <strong style="color: var(--lime);"><?= h($perkPctTxt) ?>% Engagement Perk Active</strong>
+                                    (<code><?= h($activeRenewalDiscount['claim_code']) ?></code>) — automatically applied when you check out for <?= h($gymName ?: 'this gym') ?>!
+                                </span>
+                            </div>
+                        <?php endif; ?>
                     </div>
 
                     <?php if (empty($plans)): ?>

@@ -161,6 +161,7 @@ require __DIR__ . '/rate_limiter.php';
 require __DIR__ . '/file_handler.php';
 require __DIR__ . '/email_verification.php';
 require __DIR__ . '/engagement_engine.php';
+require __DIR__ . '/perks_service.php';
 require __DIR__ . '/food_ingredients.php';
 require __DIR__ . '/notifications.php';
 require __DIR__ . '/subscription_service.php';

@@ -841,6 +841,124 @@ function reports_page(): void
         redirect('reports');
     }
 
+    // Resolve concrete gym ID for Gym-Scoped Engagement Perks & Rewards
+    $perksGymId = $isPlatformAdmin
+        ? (($selectedGymId !== 'all' && $selectedGymId !== 'platform' && is_numeric((string)$selectedGymId)) ? (int)$selectedGymId : 0)
+        : (int)$gymId;
+
+    // Handle AJAX / Form Issue Engagement Perk (Moderately / Highly Engaged)
+    if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && post('action') === 'issue_perk') {
+        verify_csrf();
+        $isAjaxReq = !empty($_SERVER['HTTP_X_REQUESTED_WITH']) && strtolower($_SERVER['HTTP_X_REQUESTED_WITH']) === 'xmlhttprequest';
+        $tier = strtolower(trim((string) post('tier')));
+        $isBulk = post('reward_all') === '1';
+        $targetUserId = (int) post('user_id');
+
+        if ($perksGymId <= 0) {
+            $err = 'Please select a specific gym before issuing engagement perks.';
+            if ($isAjaxReq) { header('Content-Type: application/json'); echo json_encode(['success' => false, 'message' => $err]); exit; }
+            flash($err, 'warning');
+            redirect('reports');
+        }
+        if (!in_array($tier, ['moderate', 'high'], true)) {
+            $err = 'Invalid engagement tier.';
+            if ($isAjaxReq) { header('Content-Type: application/json'); echo json_encode(['success' => false, 'message' => $err]); exit; }
+            flash($err, 'danger');
+            redirect('reports');
+        }
+
+        $catKey = $tier === 'high' ? 'Highly Engaged' : 'Moderately Engaged';
+        if ($isBulk) {
+            $issued = 0;
+            $skipped = 0;
+            $firstErr = '';
+            foreach ($memberLists[$catKey] as $m) {
+                $uid = (int) ($m['user_id'] ?? 0);
+                if ($uid <= 0) continue;
+                $res = issue_member_engagement_reward($perksGymId, $uid, $tier, (int)($m['score'] ?? 0), (int)$user['user_id']);
+                if (!empty($res['ok'])) {
+                    $issued++;
+                } else {
+                    if (!empty($res['cooldown'])) {
+                        $skipped++;
+                    } elseif ($firstErr === '') {
+                        $firstErr = (string) ($res['error'] ?? 'Could not issue perk.');
+                    }
+                }
+            }
+            if ($issued > 0) {
+                $msg = "Issued {$catKey} perk to {$issued} member" . ($issued === 1 ? '' : 's') . ($skipped > 0 ? " ({$skipped} already rewarded in cooldown)." : '!');
+                if ($isAjaxReq) { header('Content-Type: application/json'); echo json_encode(['success' => true, 'message' => $msg]); exit; }
+                flash($msg, 'success');
+            } else {
+                $msg = $firstErr !== '' ? $firstErr : ($skipped > 0 ? "All {$skipped} {$catKey} member(s) were already rewarded within the cooldown window." : 'No eligible members found.');
+                if ($isAjaxReq) { header('Content-Type: application/json'); echo json_encode(['success' => false, 'message' => $msg]); exit; }
+                flash($msg, 'warning');
+            }
+        } else {
+            $memberScore = 0;
+            foreach ($memberLists[$catKey] as $m) {
+                if ((int)($m['user_id'] ?? 0) === $targetUserId) {
+                    $memberScore = (int)($m['score'] ?? 0);
+                    break;
+                }
+            }
+            $res = issue_member_engagement_reward($perksGymId, $targetUserId, $tier, $memberScore, (int)$user['user_id']);
+            if (!empty($res['ok'])) {
+                $msg = !empty($res['auto_applied'])
+                    ? "Reward \"{$res['title']}\" issued! {$res['note']}"
+                    : "Reward \"{$res['title']}\" issued! Claim code: {$res['claim_code']}";
+                if ($isAjaxReq) { header('Content-Type: application/json'); echo json_encode(['success' => true, 'message' => $msg, 'claim_code' => $res['claim_code']]); exit; }
+                flash($msg, 'success');
+            } else {
+                $err = (string) ($res['error'] ?? 'Could not issue engagement perk.');
+                if ($isAjaxReq) { header('Content-Type: application/json'); echo json_encode(['success' => false, 'message' => $err]); exit; }
+                flash($err, 'warning');
+            }
+        }
+        redirect('reports');
+    }
+
+    // Handle AJAX / Form Front-Desk Redemption of Engagement Reward
+    if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && post('action') === 'redeem_perk') {
+        verify_csrf();
+        $isAjaxReq = !empty($_SERVER['HTTP_X_REQUESTED_WITH']) && strtolower($_SERVER['HTTP_X_REQUESTED_WITH']) === 'xmlhttprequest';
+        if ($perksGymId <= 0) {
+            $err = 'Please select a specific gym to redeem a reward voucher.';
+            if ($isAjaxReq) { header('Content-Type: application/json'); echo json_encode(['success' => false, 'message' => $err]); exit; }
+            flash($err, 'warning');
+            redirect('reports');
+        }
+        $claimCode = trim((string) post('claim_code', ''));
+        $rewardId = (int) post('reward_id', 0);
+        $res = $claimCode !== ''
+            ? redeem_member_reward_by_code($perksGymId, $claimCode, (int)$user['user_id'])
+            : redeem_member_reward_by_id($perksGymId, $rewardId, (int)$user['user_id']);
+
+        if (!empty($res['ok'])) {
+            $msg = "Redeemed \"{$res['title']}\" ({$res['claim_code']}) for {$res['member_name']}!";
+            if ($isAjaxReq) { header('Content-Type: application/json'); echo json_encode(['success' => true, 'message' => $msg]); exit; }
+            flash($msg, 'success');
+        } else {
+            $err = (string) ($res['error'] ?? 'Could not redeem voucher.');
+            if ($isAjaxReq) { header('Content-Type: application/json'); echo json_encode(['success' => false, 'message' => $err]); exit; }
+            flash($err, 'danger');
+        }
+        redirect('reports');
+    }
+
+    // Preload gym engagement perks config & recent rewards for UI rendering
+    $gymPerksConfig = $perksGymId > 0 ? get_gym_engagement_perks($perksGymId) : [];
+    $recentRewardedByTier = ['moderate' => [], 'high' => []];
+    $recentIssuedRewards = [];
+    if ($perksGymId > 0) {
+        $modIds = array_map(fn($m) => (int)($m['user_id'] ?? 0), $memberLists['Moderately Engaged'] ?? []);
+        $highIds = array_map(fn($m) => (int)($m['user_id'] ?? 0), $memberLists['Highly Engaged'] ?? []);
+        $recentRewardedByTier['moderate'] = get_recently_rewarded_user_ids($perksGymId, 'moderate', $modIds, (int)($gymPerksConfig['moderate']['cooldown_days'] ?? 30));
+        $recentRewardedByTier['high'] = get_recently_rewarded_user_ids($perksGymId, 'high', $highIds, (int)($gymPerksConfig['high']['cooldown_days'] ?? 30));
+        $recentIssuedRewards = get_gym_recent_engagement_rewards($perksGymId, 12);
+    }
+
     // Handle AJAX: End-of-Day (Z-Reading) Settlement Data
     if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && post('action') === 'get_eod_data') {
         header('Content-Type: application/json');
@@ -2724,19 +2842,31 @@ function reports_page(): void
                 <div class="engagement-list-col">
                     <?php foreach ($categories as $catName => $count): 
                         $catColor = $catName === 'Highly Engaged' ? '#10b981' : ($catName === 'Moderately Engaged' ? '#f59e0b' : '#ef4444');
+                        $perkTierKey = $catName === 'Highly Engaged' ? 'high' : ($catName === 'Moderately Engaged' ? 'moderate' : null);
+                        $tierPerkCfg = ($perkTierKey && $perksGymId > 0 && isset($gymPerksConfig[$perkTierKey])) ? $gymPerksConfig[$perkTierKey] : null;
+                        $isPerkEnabled = $tierPerkCfg && !empty($tierPerkCfg['is_enabled']);
                     ?>
                         <div class="engagement-category-card">
-                            <div style="padding: 14px 18px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; gap: 10px;">
+                            <div style="padding: 14px 18px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
                                 <h3 style="margin:0; font-size: 15px; color: var(--ink); display: flex; align-items: center; gap: 8px;">
                                     <span style="width: 10px; height: 10px; border-radius: 50%; background: <?= $catColor ?>; flex-shrink: 0;"></span>
                                     <?= h($catName) ?>
                                 </h3>
-                                <div style="display: flex; align-items: center; gap: 8px;">
+                                <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
                                     <?php if ($catName === 'At-Risk' && $count > 0): ?>
                                         <button type="button" onclick="sendNudgeAll(<?= $count ?>)" class="btn-sm" style="font-size: 11.5px; padding: 3px 9px; background: rgba(245, 158, 11, 0.12); color: #f59e0b; border: 1px solid rgba(245, 158, 11, 0.28); border-radius: 6px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 4px;" title="Send an encouraging check-in reminder to all at-risk members">
                                             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
                                             Nudge All
                                         </button>
+                                    <?php elseif ($perkTierKey && $perksGymId > 0 && $isPerkEnabled && $count > 0): ?>
+                                        <button type="button" onclick="issueEngagementPerkBulk('<?= $perkTierKey ?>', <?= $count ?>, <?= htmlspecialchars(json_encode((string)$tierPerkCfg['perk_title']), ENT_QUOTES, 'UTF-8') ?>)" class="btn-sm" style="font-size: 11.5px; padding: 3px 9px; background: color-mix(in srgb, var(--lime, #84cc16) 14%, transparent); color: var(--lime); border: 1px solid color-mix(in srgb, var(--lime, #84cc16) 35%, transparent); border-radius: 6px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 4px;" title="Issue '<?= h($tierPerkCfg['perk_title']) ?>' to all eligible <?= h($catName) ?> members">
+                                            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 12 20 22 4 22 4 12"/><rect x="2" y="7" width="20" height="5"/><line x1="12" y1="22" x2="12" y2="7"/><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"/><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"/></svg>
+                                            Reward All
+                                        </button>
+                                    <?php elseif ($perkTierKey && $perksGymId > 0 && !$isPerkEnabled && ($user['role'] ?? '') === 'gym_owner'): ?>
+                                        <a href="index.php?page=gym_profile&tab=perks#sec-perks" style="font-size: 11px; color: var(--lime); font-weight: 700; text-decoration: none; padding: 3px 8px; border-radius: 6px; border: 1px dashed color-mix(in srgb, var(--lime, #84cc16) 40%, transparent);">
+                                            Configure Perk &rarr;
+                                        </a>
                                     <?php endif; ?>
                                     <?php if ($catName === 'At-Risk' && $count > 4): ?>
                                         <button type="button" id="atRiskToggle" aria-expanded="false" aria-controls="atRiskMemberList" onclick="toggleAtRiskMembers()" class="btn-sm" style="font-size: 11.5px; padding: 4px 9px; background: transparent; color: var(--muted); border: 1px solid var(--line); border-radius: 6px; font-weight: 600; cursor: pointer;">
@@ -2751,7 +2881,10 @@ function reports_page(): void
                             
                             <?php if ($count > 0): ?>
                                 <div class="engagement-member-list" <?= $catName === 'At-Risk' ? 'id="atRiskMemberList"' : '' ?>>
-                                    <?php foreach ($memberLists[$catName] as $memberIndex => $m): ?>
+                                    <?php foreach ($memberLists[$catName] as $memberIndex => $m):
+                                        $mUid = (int)($m['user_id'] ?? 0);
+                                        $alreadyRewarded = $perkTierKey ? isset($recentRewardedByTier[$perkTierKey][$mUid]) : false;
+                                    ?>
                                         <div class="engagement-member-item" <?= $catName === 'At-Risk' && $memberIndex >= 4 ? 'data-at-risk-extra hidden' : '' ?>>
                                             <div class="engagement-member-profile">
                                                 <?= render_avatar($m) ?>
@@ -2770,10 +2903,19 @@ function reports_page(): void
                                                     Score: <?= (int)($m['score'] ?? 0) ?>
                                                 </span>
                                                 <?php if ($catName === 'At-Risk'): ?>
-                                                    <button type="button" onclick="sendMemberNudge(<?= (int)$m['user_id'] ?>, '<?= h(addslashes($m['first_name'] . ' ' . $m['last_name'])) ?>')" class="btn-sm" style="font-size: 11.5px; padding: 4px 9px; background: rgba(245, 158, 11, 0.12); color: #f59e0b; border: 1px solid rgba(245, 158, 11, 0.25); border-radius: 6px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 4px;" title="Send an encouraging check-in reminder">
+                                                    <button type="button" onclick="sendMemberNudge(<?= $mUid ?>, '<?= h(addslashes($m['first_name'] . ' ' . $m['last_name'])) ?>')" class="btn-sm" style="font-size: 11.5px; padding: 4px 9px; background: rgba(245, 158, 11, 0.12); color: #f59e0b; border: 1px solid rgba(245, 158, 11, 0.25); border-radius: 6px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 4px;" title="Send an encouraging check-in reminder">
                                                         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
                                                         Nudge
                                                     </button>
+                                                <?php elseif ($perkTierKey && $isPerkEnabled): ?>
+                                                    <?php if ($alreadyRewarded): ?>
+                                                        <span style="font-size: 11px; padding: 3px 8px; border-radius: 6px; background: rgba(34, 197, 94, 0.12); color: #22c55e; border: 1px solid rgba(34, 197, 94, 0.25); font-weight: 700; white-space: nowrap;" title="Already rewarded within the cooldown window">✓ Rewarded</span>
+                                                    <?php else: ?>
+                                                        <button type="button" onclick="issueEngagementPerkSingle(<?= $mUid ?>, <?= htmlspecialchars(json_encode($m['first_name'] . ' ' . $m['last_name']), ENT_QUOTES, 'UTF-8') ?>, '<?= $perkTierKey ?>', <?= htmlspecialchars(json_encode((string)$tierPerkCfg['perk_title']), ENT_QUOTES, 'UTF-8') ?>)" class="btn-sm" style="font-size: 11.5px; padding: 4px 9px; background: color-mix(in srgb, var(--lime, #84cc16) 14%, transparent); color: var(--lime); border: 1px solid color-mix(in srgb, var(--lime, #84cc16) 35%, transparent); border-radius: 6px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap;" title="Issue '<?= h($tierPerkCfg['perk_title']) ?>'">
+                                                            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 12 20 22 4 22 4 12"/><rect x="2" y="7" width="20" height="5"/><line x1="12" y1="22" x2="12" y2="7"/><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"/><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"/></svg>
+                                                            Send Perk
+                                                        </button>
+                                                    <?php endif; ?>
                                                 <?php endif; ?>
                                                 <a href="index.php?page=users&tab=member" class="btn-engagement-manage">
                                                     Manage
@@ -2791,6 +2933,77 @@ function reports_page(): void
                     <?php endforeach; ?>
                 </div>
             </div>
+
+            <?php if ($perksGymId > 0): ?>
+                <!-- Front-Desk Reward Voucher Redemption & Recent Issued Perks -->
+                <div class="engagement-category-card" style="margin-top: 20px;">
+                    <div style="padding: 14px 18px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;">
+                        <div>
+                            <h3 style="margin:0; font-size: 15px; color: var(--ink); display: flex; align-items: center; gap: 8px;">
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--lime)" stroke-width="2.2"><polyline points="20 12 20 22 4 22 4 12"/><rect x="2" y="7" width="20" height="5"/><line x1="12" y1="22" x2="12" y2="7"/><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"/><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"/></svg>
+                                Issued Engagement Perks &amp; Front-Desk Redemption
+                            </h3>
+                            <p style="margin: 2px 0 0; font-size: 12px; color: var(--muted);">
+                                Redeem front-desk vouchers by claim code, or manage perk rules in
+                                <a href="index.php?page=gym_profile&tab=perks#sec-perks" style="color: var(--lime); font-weight: 700; text-decoration: none;">Gym Profile &rarr; Engagement Perks</a>.
+                            </p>
+                        </div>
+                        <form onsubmit="redeemPerkByCodeSubmit(event)" style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                            <input type="text" id="frontdesk-perk-code" class="form-control" placeholder="Enter code (e.g. PRK-XXXXXX)" style="width: 210px; height: 34px; font-size: 12.5px; margin: 0; text-transform: uppercase;">
+                            <button type="submit" class="btn btn-sm btn-primary" style="height: 34px; padding: 0 14px; font-size: 12.5px; font-weight: 700;">Redeem Code</button>
+                        </form>
+                    </div>
+                    <?php if (!empty($recentIssuedRewards)): ?>
+                        <div class="table-wrap" style="padding: 4px 12px 12px;">
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th>Member</th>
+                                        <th>Tier</th>
+                                        <th>Perk</th>
+                                        <th>Claim Code</th>
+                                        <th>Expires</th>
+                                        <th>Status</th>
+                                        <th style="text-align:right;">Action</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <?php foreach ($recentIssuedRewards as $rw):
+                                        $rwStatus = (string)($rw['status'] ?? 'available');
+                                        $rwBadgeCls = $rwStatus === 'redeemed' ? 'green' : ($rwStatus === 'available' ? 'blue' : 'red');
+                                    ?>
+                                        <tr>
+                                            <td><strong style="font-size: 13px;"><?= h($rw['member_name']) ?></strong></td>
+                                            <td>
+                                                <span class="pill-badge <?= $rw['engagement_tier'] === 'high' ? 'green' : 'blue' ?>" style="font-size: 10.5px; padding: 2px 7px;">
+                                                    <?= $rw['engagement_tier'] === 'high' ? 'Highly Engaged' : 'Moderately Engaged' ?> (<?= (int)$rw['engagement_score_at_issue'] ?>)
+                                                </span>
+                                            </td>
+                                            <td style="font-size: 13px;"><?= h($rw['title']) ?></td>
+                                            <td><code style="font-size: 12px; font-weight: 700; color: var(--lime); background: color-mix(in srgb, var(--lime, #84cc16) 10%, transparent); padding: 2px 7px; border-radius: 5px;"><?= h($rw['claim_code']) ?></code></td>
+                                            <td style="font-size: 12px; color: var(--muted);"><?= !empty($rw['expires_at']) ? h(date('M j, Y', strtotime((string)$rw['expires_at']))) : '—' ?></td>
+                                            <td><span class="pill-badge <?= $rwBadgeCls ?>" style="font-size: 10.5px; padding: 2px 8px; text-transform: uppercase;"><?= h($rwStatus) ?></span></td>
+                                            <td style="text-align:right;">
+                                                <?php if ($rwStatus === 'available'): ?>
+                                                    <button type="button" onclick="redeemPerkById(<?= (int)$rw['reward_id'] ?>, <?= htmlspecialchars(json_encode((string)$rw['claim_code']), ENT_QUOTES, 'UTF-8') ?>, <?= htmlspecialchars(json_encode((string)$rw['member_name']), ENT_QUOTES, 'UTF-8') ?>)" class="btn-sm" style="font-size: 11.5px; padding: 4px 9px; background: transparent; color: var(--lime); border: 1px solid var(--lime); border-radius: 6px; font-weight: 700; cursor: pointer; white-space: nowrap;">
+                                                        Mark Redeemed
+                                                    </button>
+                                                <?php else: ?>
+                                                    <span style="font-size: 11.5px; color: var(--muted);"><?= $rwStatus === 'redeemed' && !empty($rw['redeemed_at']) ? h(date('M j', strtotime((string)$rw['redeemed_at']))) : '—' ?></span>
+                                                <?php endif; ?>
+                                            </td>
+                                        </tr>
+                                    <?php endforeach; ?>
+                                </tbody>
+                            </table>
+                        </div>
+                    <?php else: ?>
+                        <div style="padding: 18px; text-align: center; color: var(--muted); font-size: 13px;">
+                            No engagement perks issued yet. Enable perks in Gym Profile and click <strong>Send Perk</strong> or <strong>Reward All</strong> above.
+                        </div>
+                    <?php endif; ?>
+                </div>
+            <?php endif; ?>
             <?php endif; ?>
         </div>
     </div>
@@ -2846,6 +3059,125 @@ function reports_page(): void
         list.querySelectorAll('[data-at-risk-extra]').forEach(row => { row.hidden = expanded; });
         button.setAttribute('aria-expanded', String(!expanded));
         button.textContent = expanded ? 'View all (<?= (int)$categories['At-Risk'] ?>)' : 'Show less';
+    }
+
+    async function postReportPerkAction(payload) {
+        const fd = new FormData();
+        fd.append('csrf_token', window.REPORTS_CONFIG?.csrfToken || <?= json_encode(csrf_token()) ?>);
+        Object.keys(payload).forEach(k => fd.append(k, payload[k]));
+        const res = await fetch(window.location.href, {
+            method: 'POST',
+            headers: { 'X-Requested-With': 'XMLHttpRequest' },
+            body: fd
+        });
+        return res.json();
+    }
+
+    function issueEngagementPerkSingle(userId, memberName, tier, perkTitle) {
+        Swal.fire({
+            title: 'Send Engagement Perk?',
+            html: `<p style="font-size:13.5px;color:var(--muted);margin:0;line-height:1.5;">Issue <strong>${perkTitle}</strong> to <strong>${memberName}</strong>? They will receive an instant notification and claim voucher.</p>`,
+            icon: 'question',
+            showCancelButton: true,
+            confirmButtonText: 'Send Perk',
+            confirmButtonColor: 'var(--lime-dark)',
+            cancelButtonColor: 'var(--line)',
+            background: 'var(--bg)',
+            color: 'var(--ink)'
+        }).then(async (r) => {
+            if (!r.isConfirmed) return;
+            try {
+                const data = await postReportPerkAction({ action: 'issue_perk', user_id: String(userId), tier: tier });
+                Swal.fire({
+                    icon: data.success ? 'success' : 'warning',
+                    title: data.success ? 'Perk Issued!' : 'Notice',
+                    text: data.message || '',
+                    background: 'var(--bg)',
+                    color: 'var(--ink)'
+                }).then(() => { if (data.success) window.location.reload(); });
+            } catch (e) {
+                Swal.fire({ icon: 'error', title: 'Error', text: 'Failed to issue perk.', background: 'var(--bg)', color: 'var(--ink)' });
+            }
+        });
+    }
+
+    function issueEngagementPerkBulk(tier, count, perkTitle) {
+        const tierLabel = tier === 'high' ? 'Highly Engaged' : 'Moderately Engaged';
+        Swal.fire({
+            title: `Reward All ${tierLabel}?`,
+            html: `<p style="font-size:13.5px;color:var(--muted);margin:0;line-height:1.5;">Issue <strong>${perkTitle}</strong> to up to <strong>${count}</strong> ${tierLabel} member(s)? Members already rewarded within the cooldown window are automatically skipped.</p>`,
+            icon: 'question',
+            showCancelButton: true,
+            confirmButtonText: 'Reward Eligible Members',
+            confirmButtonColor: 'var(--lime-dark)',
+            cancelButtonColor: 'var(--line)',
+            background: 'var(--bg)',
+            color: 'var(--ink)'
+        }).then(async (r) => {
+            if (!r.isConfirmed) return;
+            try {
+                const data = await postReportPerkAction({ action: 'issue_perk', reward_all: '1', tier: tier });
+                Swal.fire({
+                    icon: data.success ? 'success' : 'warning',
+                    title: data.success ? 'Perks Issued!' : 'Notice',
+                    text: data.message || '',
+                    background: 'var(--bg)',
+                    color: 'var(--ink)'
+                }).then(() => { if (data.success) window.location.reload(); });
+            } catch (e) {
+                Swal.fire({ icon: 'error', title: 'Error', text: 'Failed to issue perks.', background: 'var(--bg)', color: 'var(--ink)' });
+            }
+        });
+    }
+
+    function redeemPerkById(rewardId, claimCode, memberName) {
+        Swal.fire({
+            title: 'Mark Reward Redeemed?',
+            html: `<p style="font-size:13.5px;color:var(--muted);margin:0;line-height:1.5;">Confirm front-desk redemption of voucher <strong>${claimCode}</strong> for <strong>${memberName}</strong>?</p>`,
+            icon: 'question',
+            showCancelButton: true,
+            confirmButtonText: 'Mark Redeemed',
+            confirmButtonColor: 'var(--lime-dark)',
+            cancelButtonColor: 'var(--line)',
+            background: 'var(--bg)',
+            color: 'var(--ink)'
+        }).then(async (r) => {
+            if (!r.isConfirmed) return;
+            try {
+                const data = await postReportPerkAction({ action: 'redeem_perk', reward_id: String(rewardId) });
+                Swal.fire({
+                    icon: data.success ? 'success' : 'warning',
+                    title: data.success ? 'Redeemed!' : 'Could Not Redeem',
+                    text: data.message || '',
+                    background: 'var(--bg)',
+                    color: 'var(--ink)'
+                }).then(() => { if (data.success) window.location.reload(); });
+            } catch (e) {
+                Swal.fire({ icon: 'error', title: 'Error', text: 'Redemption request failed.', background: 'var(--bg)', color: 'var(--ink)' });
+            }
+        });
+    }
+
+    async function redeemPerkByCodeSubmit(e) {
+        e.preventDefault();
+        const input = document.getElementById('frontdesk-perk-code');
+        const code = (input?.value || '').trim().toUpperCase();
+        if (!code) {
+            Swal.fire({ icon: 'warning', title: 'Enter Claim Code', text: 'Please enter a voucher code such as PRK-XXXXXX.', background: 'var(--bg)', color: 'var(--ink)' });
+            return;
+        }
+        try {
+            const data = await postReportPerkAction({ action: 'redeem_perk', claim_code: code });
+            Swal.fire({
+                icon: data.success ? 'success' : 'warning',
+                title: data.success ? 'Voucher Redeemed!' : 'Invalid Voucher',
+                text: data.message || '',
+                background: 'var(--bg)',
+                color: 'var(--ink)'
+            }).then(() => { if (data.success) window.location.reload(); });
+        } catch (err) {
+            Swal.fire({ icon: 'error', title: 'Error', text: 'Could not redeem voucher code.', background: 'var(--bg)', color: 'var(--ink)' });
+        }
     }
     </script>
 

@@ -1005,6 +1005,15 @@ function xendit_activate_membership_payment(PDO $pdo, array $payment, string $xe
         throw $e;
     }
 
+    // Finalize any gym-scoped engagement renewal discount voucher attached to this payment
+    try {
+        if (function_exists('finalize_reward_for_payment')) {
+            finalize_reward_for_payment((int)$lockedPayment['payment_id'], (int)$payment['member_user_id']);
+        }
+    } catch (Throwable $perkErr) {
+        error_log('Could not finalize engagement reward for payment: ' . $perkErr->getMessage());
+    }
+
     // Note: Trainer commissions are decoupled from membership plans and processed via pt_payments.
 
     try {

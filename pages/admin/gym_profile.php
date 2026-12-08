@@ -244,6 +244,47 @@ function gym_profile_page(): void
         redirect('gym_profile', $redirParams, '#sec-documents');
     }
 
+    // Handle Engagement Perks & Rewards POST save without touching other profile fields
+    if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && post('save_engagement_perks') === '1') {
+        $gymIdInt = (int) ($gym['gym_id'] ?? 0);
+        $redirParams = ['tab' => 'perks'];
+        if ($isPlatformAdmin) {
+            $redirParams['gym_id'] = $gymIdInt;
+        }
+        $resMod = save_gym_engagement_perk($gymIdInt, 'moderate', [
+            'is_enabled'       => post('perk_mod_enabled') === '1',
+            'perk_type'        => post('perk_mod_type', 'guest_pass'),
+            'perk_value'       => post('perk_mod_value', '1'),
+            'perk_title'       => post('perk_mod_title', ''),
+            'perk_description' => post('perk_mod_desc', ''),
+            'validity_days'    => post('perk_mod_validity', '30'),
+            'cooldown_days'    => post('perk_mod_cooldown', '30'),
+        ]);
+        $resHigh = save_gym_engagement_perk($gymIdInt, 'high', [
+            'is_enabled'       => post('perk_high_enabled') === '1',
+            'perk_type'        => post('perk_high_type', 'renewal_discount'),
+            'perk_value'       => post('perk_high_value', '10'),
+            'perk_title'       => post('perk_high_title', ''),
+            'perk_description' => post('perk_high_desc', ''),
+            'validity_days'    => post('perk_high_validity', '30'),
+            'cooldown_days'    => post('perk_high_cooldown', '30'),
+        ]);
+        if (!empty($resMod['ok']) && !empty($resHigh['ok'])) {
+            if (function_exists('audit_log')) {
+                audit_log((int) $user['user_id'], 'update_engagement_perks', 'gym', (string) $gymIdInt, json_encode([
+                    'moderate_enabled' => post('perk_mod_enabled') === '1',
+                    'moderate_type'    => post('perk_mod_type'),
+                    'high_enabled'     => post('perk_high_enabled') === '1',
+                    'high_type'        => post('perk_high_type'),
+                ]), $gymIdInt);
+            }
+            flash('Engagement Perks & Rewards settings saved.', 'success');
+        } else {
+            flash($resMod['error'] ?? $resHigh['error'] ?? 'Could not save engagement perks.', 'danger');
+        }
+        redirect('gym_profile', $redirParams, '#sec-perks');
+    }
+
     // Handle Didit Start / Refresh POST actions without touching other profile fields
     if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && in_array(post('didit_action'), ['start', 'refresh'], true)) {
         $diditAction = (string)post('didit_action');
@@ -873,7 +914,7 @@ function gym_profile_page(): void
             } else {
                 flash('Gym settings updated successfully.', 'success');
                 $postedTab = trim((string) post('active_tab'));
-                $validTabs = ['general', 'branding', 'documents', 'payout', 'reminders', 'gallery', 'ratings', 'all'];
+                $validTabs = ['general', 'branding', 'documents', 'payout', 'reminders', 'perks', 'gallery', 'ratings', 'all'];
                 $redirectTab = in_array($postedTab, $validTabs, true) ? $postedTab : (trim((string) get('tab')) ?: 'general');
                 if (!in_array($redirectTab, $validTabs, true)) {
                     $redirectTab = 'general';
@@ -1175,6 +1216,11 @@ function gym_profile_page(): void
                                 <span class="settings-tab-label nav-label">Reminders</span>
                                 <span class="menu-item-check">✓</span>
                             </button>
+                            <button type="button" class="mobile-menu-item" data-tab="perks" onclick="selectMobileTab('perks')">
+                                <span class="nav-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 12 20 22 4 22 4 12"/><rect x="2" y="7" width="20" height="5"/><line x1="12" y1="22" x2="12" y2="7"/><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"/><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"/></svg></span>
+                                <span class="settings-tab-label nav-label">Engagement Perks</span>
+                                <span class="menu-item-check">✓</span>
+                            </button>
                             <button type="button" class="mobile-menu-item" data-tab="gallery" onclick="selectMobileTab('gallery')">
                                 <span class="nav-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg></span>
                                 <span class="settings-tab-label nav-label">Photo Gallery</span>
@@ -1227,6 +1273,12 @@ function gym_profile_page(): void
                                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path><path d="M13.73 21a2 2 0 0 1-3.46 0"></path></svg>
                                 </span>
                                 <span class="settings-tab-label nav-label">Reminders</span>
+                            </button>
+                            <button type="button" class="settings-nav-link" data-tab="perks" onclick="switchSettingsTab('perks', this)">
+                                <span class="nav-icon">
+                                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 12 20 22 4 22 4 12"/><rect x="2" y="7" width="20" height="5"/><line x1="12" y1="22" x2="12" y2="7"/><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"/><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"/></svg>
+                                </span>
+                                <span class="settings-tab-label nav-label">Engagement Perks</span>
                             </button>
                             <button type="button" class="settings-nav-link" data-tab="gallery" onclick="switchSettingsTab('gallery', this)">
                                 <span class="nav-icon">
@@ -2218,6 +2270,177 @@ function gym_profile_page(): void
                         </div>
                     <?php endif; ?>
                 </section>
+
+                <!-- 5B. ENGAGEMENT PERKS & REWARDS -->
+                <?php
+                    $gymPerks = get_gym_engagement_perks((int)$gym['gym_id']);
+                    $perkMod = $gymPerks['moderate'];
+                    $perkHigh = $gymPerks['high'];
+                    $perkTypeLabels = get_engagement_perk_type_labels();
+                ?>
+                <section class="profile-card settings-tab-pane span-full" id="sec-perks" style="display: none;">
+                    <div class="profile-card-header" style="display:flex; justify-content:space-between; align-items:flex-start; gap:12px; flex-wrap:wrap;">
+                        <div>
+                            <h3 class="profile-card-title" style="margin-bottom: 2px;">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 12 20 22 4 22 4 12"/><rect x="2" y="7" width="20" height="5"/><line x1="12" y1="22" x2="12" y2="7"/><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"/><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"/></svg>
+                                Engagement Perks &amp; Rewards
+                            </h3>
+                            <span style="font-size: 12px; color: var(--muted);">Configure opt-in loyalty perks for Moderately Engaged (40–79) and Highly Engaged (80–100) members. Issue rewards in 1 click from <a href="index.php?page=reports" style="color: var(--lime); font-weight: 700; text-decoration: none;">Reports &rarr;</a></span>
+                        </div>
+                        <button type="submit" name="save_engagement_perks" value="1" formnovalidate class="btn btn-primary" style="font-size: 12.5px; padding: 8px 16px; border-radius: 9px; font-weight: 700;">
+                            Save Engagement Perks
+                        </button>
+                    </div>
+
+                    <div style="background: color-mix(in srgb, var(--lime, #84cc16) 6%, transparent); border: 1px solid color-mix(in srgb, var(--lime, #84cc16) 24%, transparent); border-radius: 10px; padding: 11px 14px; margin-bottom: 16px; font-size: 12px; color: var(--muted); line-height: 1.5;">
+                        <strong style="color: var(--ink);">Gym-Isolated &amp; Owner-Controlled:</strong> Perks configured here are strictly scoped to <strong><?= h($gym['name']) ?></strong>. Renewal discounts auto-apply during online Xendit checkout at your gym (or via claim code at the front desk), and bonus days automatically extend active memberships.
+                    </div>
+
+                    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px;">
+                        <?php
+                        $perkTiersUi = [
+                            [
+                                'prefix' => 'perk_mod',
+                                'label'  => 'Moderately Engaged',
+                                'range'  => 'Score 40 – 79',
+                                'accent' => '#38bdf8',
+                                'data'   => $perkMod,
+                            ],
+                            [
+                                'prefix' => 'perk_high',
+                                'label'  => 'Highly Engaged',
+                                'range'  => 'Score 80 – 100',
+                                'accent' => 'var(--lime, #84cc16)',
+                                'data'   => $perkHigh,
+                            ],
+                        ];
+                        foreach ($perkTiersUi as $pt):
+                            $p = $pt['data'];
+                            $pfx = $pt['prefix'];
+                            $valLabel = match ($p['perk_type']) {
+                                'renewal_discount' => 'Discount % (1–50)',
+                                'bonus_days'       => 'Bonus Days (1–30)',
+                                default            => 'Guest Passes (1–5)',
+                            };
+                        ?>
+                        <div style="background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 12px;">
+                            <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--line);">
+                                <div>
+                                    <div style="font-size: 14px; font-weight: 800; color: var(--ink);"><?= h($pt['label']) ?></div>
+                                    <span style="font-size: 11px; font-weight: 700; color: <?= $pt['accent'] ?>;"><?= h($pt['range']) ?></span>
+                                </div>
+                                <label style="display: inline-flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 700; color: var(--ink); cursor: pointer; margin: 0;">
+                                    <input type="checkbox" name="<?= $pfx ?>_enabled" value="1" <?= !empty($p['is_enabled']) ? 'checked' : '' ?> style="width: 16px; height: 16px; accent-color: var(--lime); cursor: pointer;">
+                                    <span>Enabled</span>
+                                </label>
+                            </div>
+
+                            <div>
+                                <label class="field-label" style="font-size: 12px;">Perk Type</label>
+                                <select id="<?= $pfx ?>_type" name="<?= $pfx ?>_type" class="form-control" style="font-size: 13px;" onchange="onPerkTypeChange(this, '<?= $pfx ?>')">
+                                    <?php foreach ($perkTypeLabels as $tk => $tl): ?>
+                                        <option value="<?= h($tk) ?>" <?= ($p['perk_type'] === $tk) ? 'selected' : '' ?>><?= h($tl) ?></option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </div>
+
+                            <div style="display: grid; grid-template-columns: 1fr 1.6fr; gap: 10px;">
+                                <div>
+                                    <label class="field-label" id="<?= $pfx ?>_val_label" style="font-size: 12px;"><?= h($valLabel) ?></label>
+                                    <input type="number" step="1" min="0" id="<?= $pfx ?>_value" name="<?= $pfx ?>_value" value="<?= h(rtrim(rtrim(number_format((float)$p['perk_value'], 2, '.', ''), '0'), '.')) ?>" class="form-control" style="font-size: 13px;" oninput="onPerkValueChange('<?= $pfx ?>')">
+                                </div>
+                                <div>
+                                    <label class="field-label" style="font-size: 12px;">Reward Title</label>
+                                    <input type="text" maxlength="120" id="<?= $pfx ?>_title" name="<?= $pfx ?>_title" value="<?= h($p['perk_title']) ?>" placeholder="e.g. 10% Off Next Renewal" class="form-control" style="font-size: 13px;" data-custom="1" oninput="this.dataset.custom='1'">
+                                </div>
+                            </div>
+
+                            <div>
+                                <label class="field-label" style="font-size: 12px;">Member Instructions</label>
+                                <input type="text" maxlength="255" id="<?= $pfx ?>_desc" name="<?= $pfx ?>_desc" value="<?= h($p['perk_description']) ?>" placeholder="e.g. Show code at front desk or checkout online" class="form-control" style="font-size: 12.5px;">
+                            </div>
+
+                            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+                                <div>
+                                    <label class="field-label" style="font-size: 11.5px;">Voucher Validity (days)</label>
+                                    <input type="number" min="7" max="180" name="<?= $pfx ?>_validity" value="<?= (int)$p['validity_days'] ?>" class="form-control" style="font-size: 12.5px;">
+                                </div>
+                                <div>
+                                    <label class="field-label" style="font-size: 11.5px;">Cooldown / Member (days)</label>
+                                    <input type="number" min="7" max="180" name="<?= $pfx ?>_cooldown" value="<?= (int)$p['cooldown_days'] ?>" class="form-control" style="font-size: 12.5px;">
+                                </div>
+                            </div>
+                        </div>
+                        <?php endforeach; ?>
+                    </div>
+                </section>
+                <script>
+                function getPerkPreset(type, prefix) {
+                    const isHigh = prefix === 'perk_high';
+                    const presets = {
+                        renewal_discount: {
+                            label: 'Discount % (1–50)',
+                            min: 1,
+                            max: 50,
+                            defaultVal: isHigh ? 10 : 5,
+                            title: (v) => `${v}% Off Next Membership Renewal`,
+                            desc: 'Auto-applies on online Xendit renewal or present claim code at the front desk.'
+                        },
+                        bonus_days: {
+                            label: 'Bonus Days (1–30)',
+                            min: 1,
+                            max: 30,
+                            defaultVal: isHigh ? 5 : 3,
+                            title: (v) => `+${v} Bonus Membership ${Number(v) === 1 ? 'Day' : 'Days'}`,
+                            desc: 'Automatically extends your active membership end date when issued.'
+                        },
+                        guest_pass: {
+                            label: 'Guest Passes (1–5)',
+                            min: 1,
+                            max: 5,
+                            defaultVal: isHigh ? 2 : 1,
+                            title: (v) => Number(v) === 1 ? 'Free 1-Day Buddy Pass' : `Free ${v} Guest Passes`,
+                            desc: 'Bring a friend for a free workout session. Show claim code at the front desk.'
+                        }
+                    };
+                    return presets[type] || (isHigh ? presets.renewal_discount : presets.guest_pass);
+                }
+
+                function onPerkTypeChange(sel, prefix) {
+                    const preset = getPerkPreset(sel.value, prefix);
+                    const labelEl = document.getElementById(prefix + '_val_label');
+                    const valEl = document.getElementById(prefix + '_value');
+                    const titleEl = document.getElementById(prefix + '_title');
+                    const descEl = document.getElementById(prefix + '_desc');
+
+                    if (labelEl) labelEl.textContent = preset.label;
+                    if (valEl) {
+                        valEl.min = String(preset.min);
+                        valEl.max = String(preset.max);
+                        valEl.value = String(preset.defaultVal);
+                    }
+                    const effectiveVal = valEl ? valEl.value : preset.defaultVal;
+                    if (titleEl) {
+                        titleEl.value = preset.title(effectiveVal);
+                        titleEl.dataset.custom = '';
+                    }
+                    if (descEl) {
+                        descEl.value = preset.desc;
+                    }
+                }
+
+                function onPerkValueChange(prefix) {
+                    const typeEl = document.getElementById(prefix + '_type');
+                    const valEl = document.getElementById(prefix + '_value');
+                    const titleEl = document.getElementById(prefix + '_title');
+                    if (!typeEl || !valEl || !titleEl || titleEl.dataset.custom === '1') return;
+
+                    const num = parseInt(valEl.value, 10);
+                    if (isNaN(num) || num < 0) return;
+                    const preset = getPerkPreset(typeEl.value, prefix);
+                    titleEl.value = preset.title(num);
+                }
+                </script>
 
                 <!-- 6. MEMBER REVIEWS & RATINGS TAB -->
                 <section class="profile-card settings-tab-pane" id="sec-ratings" style="display: none;">

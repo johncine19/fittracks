@@ -323,9 +323,23 @@ function get_dashboard_attendance_activity_data(array $user, array $params = [])
 function member_dashboard(PDO $pdo, array $user): void
 {
     $uid = (int) $user['user_id'];
-    // Use cached engagement score from $user if computed within the last hour to prevent redundant query load
+    // Compute live missions once and derive the Engagement Score directly from them so the Hero ring
+    // and Missions breakdown are always 100% in sync (and immediately persist any score change to `users`).
+    $missions = get_engagement_missions($uid);
+    $score = (int) array_sum(array_map(static fn(array $m): int => (int) ($m['earnedPoints'] ?? 0), $missions));
+    $cachedScore = isset($user['engagement_score']) ? (int) $user['engagement_score'] : -1;
     $isRecent = !empty($user['engagement_computed_at']) && (time() - strtotime((string)$user['engagement_computed_at']) < 3600);
-    $score = ($isRecent && isset($user['engagement_score'])) ? (int)$user['engagement_score'] : calculate_engagement_score($uid);
+    if ($score !== $cachedScore || !$isRecent) {
+        try {
+            $pdo->prepare('UPDATE users SET engagement_score = ?, engagement_computed_at = NOW() WHERE user_id = ?')
+                ->execute([$score, $uid]);
+            if (function_exists('check_and_award_badges')) {
+                check_and_award_badges($uid, $score);
+            }
+        } catch (Throwable $e) {
+            error_log('[MemberDashboard] engagement_score sync skipped: ' . $e->getMessage());
+        }
+    }
     $category = get_engagement_category($score);
 
     $dashCounts = query_one('
@@ -1403,9 +1417,65 @@ function member_dashboard(PDO $pdo, array $user): void
             </section>
         </div>
 
+        <!-- Gym Engagement Perks & Rewards (only shown when member has active/recent rewards) -->
+        <?php
+        $memberRewards = function_exists('get_member_engagement_rewards')
+            ? get_member_engagement_rewards((int) $user['user_id'], null, 6)
+            : [];
+        if (!empty($memberRewards)):
+            $availRewardsCount = count(array_filter($memberRewards, fn($r) => ($r['status'] ?? '') === 'available'));
+        ?>
+        <div id="member-rewards-section" class="skeleton-content sk-display-block animate-fade-in delay-1" style="margin-bottom: 24px;">
+            <section class="panel" style="padding: 0; overflow: hidden;">
+                <div style="padding: 18px 24px 14px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
+                    <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--lime)" stroke-width="2.2"><polyline points="20 12 20 22 4 22 4 12"/><rect x="2" y="7" width="20" height="5"/><line x1="12" y1="22" x2="12" y2="7"/><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"/><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"/></svg>
+                        <h2 style="margin: 0; font-size: 18px; color: var(--ink);">My Gym Perks &amp; Rewards</h2>
+                        <?php if ($availRewardsCount > 0): ?>
+                            <span style="font-size: 11.5px; background: color-mix(in srgb, var(--lime, #84cc16) 15%, transparent); color: var(--lime); padding: 2px 10px; border-radius: 999px; font-weight: 700;"><?= $availRewardsCount ?> Ready to Use</span>
+                        <?php endif; ?>
+                    </div>
+                    <span style="font-size: 12.5px; color: var(--muted);">Earned from your Engagement Score at your gym</span>
+                </div>
+                <div style="padding: 16px 24px 20px; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px;">
+                    <?php foreach ($memberRewards as $rw):
+                        $isAvail = ($rw['status'] ?? '') === 'available';
+                        $isDiscount = ($rw['perk_type'] ?? '') === 'renewal_discount';
+                    ?>
+                        <div style="background: var(--bg); border: 1px solid <?= $isAvail ? 'color-mix(in srgb, var(--lime, #84cc16) 38%, var(--line))' : 'var(--line)' ?>; border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; opacity: <?= $isAvail ? '1' : '0.72' ?>;">
+                            <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 8px;">
+                                <div style="min-width: 0;">
+                                    <div style="font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted);"><?= h($rw['gym_name']) ?></div>
+                                    <div style="font-size: 14.5px; font-weight: 800; color: var(--ink); line-height: 1.3; margin-top: 2px;"><?= h($rw['title']) ?></div>
+                                </div>
+                                <span style="font-size: 10px; font-weight: 800; text-transform: uppercase; padding: 2px 8px; border-radius: 999px; flex-shrink: 0; <?= $isAvail ? 'background: color-mix(in srgb, var(--lime, #84cc16) 16%, transparent); color: var(--lime); border: 1px solid color-mix(in srgb, var(--lime, #84cc16) 35%, transparent);' : 'background: rgba(34, 197, 94, 0.14); color: #22c55e;' ?>">
+                                    <?= $isAvail ? 'Available' : 'Redeemed' ?>
+                                </span>
+                            </div>
+
+                            <?php if (!empty($rw['description'])): ?>
+                                <p style="margin: 0; font-size: 12px; color: var(--muted); line-height: 1.45;"><?= h($rw['description']) ?></p>
+                            <?php endif; ?>
+
+                            <div style="margin-top: auto; padding-top: 8px; border-top: 1px dashed var(--line); display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
+                                <code style="font-size: 12.5px; font-weight: 800; letter-spacing: 0.04em; color: var(--lime); background: color-mix(in srgb, var(--lime, #84cc16) 10%, transparent); border: 1px solid color-mix(in srgb, var(--lime, #84cc16) 28%, transparent); padding: 3px 9px; border-radius: 6px; user-select: all;" title="Present this code at the gym front desk"><?= h($rw['claim_code']) ?></code>
+                                <?php if ($isAvail && $isDiscount): ?>
+                                    <a href="index.php?page=memberships" style="font-size: 11.5px; font-weight: 700; color: var(--lime); text-decoration: none; white-space: nowrap;">Use at Checkout &rarr;</a>
+                                <?php elseif ($isAvail && !empty($rw['expires_at'])): ?>
+                                    <span style="font-size: 11px; color: var(--muted);">Valid until <?= h(date('M j, Y', strtotime((string)$rw['expires_at']))) ?></span>
+                                <?php elseif (!empty($rw['redeemed_at'])): ?>
+                                    <span style="font-size: 11px; color: var(--muted);">Used <?= h(date('M j, Y', strtotime((string)$rw['redeemed_at']))) ?></span>
+                                <?php endif; ?>
+                            </div>
+                        </div>
+                    <?php endforeach; ?>
+                </div>
+            </section>
+        </div>
+        <?php endif; ?>
+
         <!-- Engagement Missions -->
         <?php
-        $missions = get_engagement_missions((int) $user['user_id']);
         $completedCount = count(array_filter($missions, fn($m) => $m['completed']));
         $totalMissions = count($missions);
         ?>
