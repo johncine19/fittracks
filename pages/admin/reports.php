@@ -903,7 +903,8 @@ function reports_page(): void
                     break;
                 }
             }
-            $res = issue_member_engagement_reward($perksGymId, $targetUserId, $tier, $memberScore, (int)$user['user_id']);
+            $overrideType = trim((string) ($_POST['perk_type'] ?? ''));
+            $res = issue_member_engagement_reward($perksGymId, $targetUserId, $tier, $memberScore, (int)$user['user_id'], $overrideType !== '' ? $overrideType : null);
             if (!empty($res['ok'])) {
                 $msg = !empty($res['auto_applied'])
                     ? "Reward \"{$res['title']}\" issued! {$res['note']}"
@@ -2911,7 +2912,7 @@ function reports_page(): void
                                                     <?php if ($alreadyRewarded): ?>
                                                         <span style="font-size: 11px; padding: 3px 8px; border-radius: 6px; background: rgba(34, 197, 94, 0.12); color: #22c55e; border: 1px solid rgba(34, 197, 94, 0.25); font-weight: 700; white-space: nowrap;" title="Already rewarded within the cooldown window">✓ Rewarded</span>
                                                     <?php else: ?>
-                                                        <button type="button" onclick="issueEngagementPerkSingle(<?= $mUid ?>, <?= htmlspecialchars(json_encode($m['first_name'] . ' ' . $m['last_name']), ENT_QUOTES, 'UTF-8') ?>, '<?= $perkTierKey ?>', <?= htmlspecialchars(json_encode((string)$tierPerkCfg['perk_title']), ENT_QUOTES, 'UTF-8') ?>)" class="btn-sm" style="font-size: 11.5px; padding: 4px 9px; background: color-mix(in srgb, var(--lime, #84cc16) 14%, transparent); color: var(--lime); border: 1px solid color-mix(in srgb, var(--lime, #84cc16) 35%, transparent); border-radius: 6px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap;" title="Issue '<?= h($tierPerkCfg['perk_title']) ?>'">
+                                                        <button type="button" onclick="issueEngagementPerkSingle(<?= $mUid ?>, <?= htmlspecialchars(json_encode($m['first_name'] . ' ' . $m['last_name']), ENT_QUOTES, 'UTF-8') ?>, '<?= $perkTierKey ?>', <?= htmlspecialchars(json_encode((string)$tierPerkCfg['perk_title']), ENT_QUOTES, 'UTF-8') ?>, <?= htmlspecialchars(json_encode((string)$tierPerkCfg['perk_type']), ENT_QUOTES, 'UTF-8') ?>)" class="btn-sm" style="font-size: 11.5px; padding: 4px 9px; background: color-mix(in srgb, var(--lime, #84cc16) 14%, transparent); color: var(--lime); border: 1px solid color-mix(in srgb, var(--lime, #84cc16) 35%, transparent); border-radius: 6px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap;" title="Issue '<?= h($tierPerkCfg['perk_title']) ?>'">
                                                             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 12 20 22 4 22 4 12"/><rect x="2" y="7" width="20" height="5"/><line x1="12" y1="22" x2="12" y2="7"/><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"/><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"/></svg>
                                                             Send Perk
                                                         </button>
@@ -3073,21 +3074,50 @@ function reports_page(): void
         return res.json();
     }
 
-    function issueEngagementPerkSingle(userId, memberName, tier, perkTitle) {
+    function issueEngagementPerkSingle(userId, memberName, tier, perkTitle, defaultType) {
+        const isHigh = tier === 'high';
+        const options = [
+            { value: 'renewal_discount', label: (isHigh ? '10%' : '5%') + ' Off Next Renewal (Auto Xendit / Front Desk)' },
+            { value: 'bonus_days', label: '+' + (isHigh ? '5' : '3') + ' Bonus Membership Days (Active / Next Renewal)' },
+            { value: 'guest_pass', label: (isHigh ? 'Free 2 Guest Passes' : 'Free 1-Day Buddy Pass') + ' (Front Desk)' }
+        ];
+        const selectHtml = options.map(opt => {
+            const selected = opt.value === defaultType ? 'selected' : '';
+            const txt = opt.value === defaultType ? `${perkTitle} (Tier Default)` : opt.label;
+            return `<option value="${opt.value}" ${selected}>${txt}</option>`;
+        }).join('');
+
         Swal.fire({
-            title: 'Send Engagement Perk?',
-            html: `<p style="font-size:13.5px;color:var(--muted);margin:0;line-height:1.5;">Issue <strong>${perkTitle}</strong> to <strong>${memberName}</strong>? They will receive an instant notification and claim voucher.</p>`,
+            title: 'Send Engagement Perk',
+            html: `
+                <p style="font-size:13px;color:var(--muted);margin:0 0 12px;line-height:1.5;">Send a reward to <strong>${memberName}</strong>. They will receive an instant notification and voucher.</p>
+                <div style="text-align:left;">
+                    <label for="swal-perk-type" style="display:block;font-size:12px;font-weight:700;color:var(--ink);margin-bottom:6px;">Choose Perk to Issue</label>
+                    <select id="swal-perk-type" style="width:100%;height:38px;padding:0 10px;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--ink);font-size:13px;">
+                        ${selectHtml}
+                    </select>
+                </div>
+            `,
             icon: 'question',
             showCancelButton: true,
             confirmButtonText: 'Send Perk',
             confirmButtonColor: 'var(--lime-dark)',
             cancelButtonColor: 'var(--line)',
             background: 'var(--bg)',
-            color: 'var(--ink)'
+            color: 'var(--ink)',
+            preConfirm: () => {
+                const el = document.getElementById('swal-perk-type');
+                return el ? el.value : defaultType;
+            }
         }).then(async (r) => {
             if (!r.isConfirmed) return;
             try {
-                const data = await postReportPerkAction({ action: 'issue_perk', user_id: String(userId), tier: tier });
+                const data = await postReportPerkAction({
+                    action: 'issue_perk',
+                    user_id: String(userId),
+                    tier: tier,
+                    perk_type: r.value || defaultType
+                });
                 Swal.fire({
                     icon: data.success ? 'success' : 'warning',
                     title: data.success ? 'Perk Issued!' : 'Notice',

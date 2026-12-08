@@ -339,7 +339,8 @@ function issue_member_engagement_reward(
     int $memberUserId,
     string $tier,
     int $engagementScore,
-    int $issuedByUserId
+    int $issuedByUserId,
+    ?string $overridePerkType = null
 ): array {
     if ($gymId <= 0 || $memberUserId <= 0 || !in_array($tier, ['moderate', 'high'], true)) {
         return ['ok' => false, 'error' => 'Invalid reward request parameters.'];
@@ -382,6 +383,25 @@ function issue_member_engagement_reward(
     $perkValue = (float) $cfg['perk_value'];
     $title = (string) $cfg['perk_title'];
     $desc = (string) ($cfg['perk_description'] ?? '');
+
+    $overrideType = trim((string) ($overridePerkType ?? ''));
+    if ($overrideType !== '' && $overrideType !== $perkType && in_array($overrideType, ['renewal_discount', 'bonus_days', 'guest_pass'], true)) {
+        $isHigh = ($tier === 'high');
+        $perkType = $overrideType;
+        if ($perkType === 'renewal_discount') {
+            $perkValue = $isHigh ? 10.0 : 5.0;
+            $title = (int) $perkValue . '% Off Next Membership Renewal';
+            $desc = 'Auto-applies on online Xendit renewal or present claim code at the front desk.';
+        } elseif ($perkType === 'bonus_days') {
+            $perkValue = $isHigh ? 5.0 : 3.0;
+            $title = '+' . (int) $perkValue . ' Bonus Membership Days';
+            $desc = 'Automatically extends your active membership end date (or auto-applies on your next renewal).';
+        } else {
+            $perkValue = $isHigh ? 2.0 : 1.0;
+            $title = $isHigh ? 'Free 2 Guest Passes' : 'Free 1-Day Buddy Pass';
+            $desc = 'Bring a friend for a free workout session. Show claim code at the front desk.';
+        }
+    }
 
     $status = 'available';
     $redeemedBy = null;
@@ -535,7 +555,9 @@ function attach_reward_to_payment(int $rewardId, int $paymentId, int $userId, in
 }
 
 /**
- * Marks any renewal_discount voucher attached to a confirmed paid payment as redeemed.
+ * Marks any renewal_discount voucher attached to a confirmed paid payment as redeemed,
+ * and auto-applies any pending (available) bonus_days voucher at the same gym onto the
+ * newly activated/renewed membership.
  * Safe and idempotent to call from both Xendit checkout return sync and webhook.
  */
 function finalize_reward_for_payment(int $paymentId, ?int $actorUserId = null): bool
@@ -548,6 +570,9 @@ function finalize_reward_for_payment(int $paymentId, ?int $actorUserId = null): 
         return false;
     }
     try {
+        $touched = false;
+
+        // 1. Finalize any renewal_discount voucher attached to this payment
         $stmt = $pdo->prepare("
             UPDATE member_engagement_rewards
             SET status = 'redeemed',
@@ -556,7 +581,64 @@ function finalize_reward_for_payment(int $paymentId, ?int $actorUserId = null): 
             WHERE applied_payment_id = ? AND status = 'available'
         ");
         $stmt->execute([$actorUserId, $paymentId]);
-        return $stmt->rowCount() > 0;
+        if ($stmt->rowCount() > 0) {
+            $touched = true;
+        }
+
+        // 2. Auto-apply one available bonus_days voucher for this member + gym onto the paid membership
+        $payMeta = query_one(
+            'SELECT p.membership_id, p.member_user_id, mp.gym_id, m.end_date
+             FROM payments p
+             JOIN memberships m ON m.membership_id = p.membership_id
+             JOIN membership_plans mp ON mp.plan_id = m.plan_id
+             WHERE p.payment_id = ? AND p.status = "paid"
+             LIMIT 1',
+            [$paymentId]
+        );
+        if ($payMeta && !empty($payMeta['gym_id']) && !empty($payMeta['member_user_id']) && !empty($payMeta['end_date'])) {
+            $gymId = (int) $payMeta['gym_id'];
+            $memberId = (int) $payMeta['member_user_id'];
+            expire_overdue_engagement_rewards($gymId, $memberId);
+
+            $bonusVoucher = query_one(
+                "SELECT reward_id, perk_value, title, claim_code
+                 FROM member_engagement_rewards
+                 WHERE gym_id = ? AND user_id = ? AND perk_type = 'bonus_days'
+                   AND status = 'available' AND expires_at >= NOW()
+                   AND (applied_payment_id IS NULL OR applied_payment_id = 0)
+                 ORDER BY issued_at ASC
+                 LIMIT 1",
+                [$gymId, $memberId]
+            );
+            if ($bonusVoucher && (int) round((float) $bonusVoucher['perk_value']) > 0) {
+                $daysToAdd = (int) round((float) $bonusVoucher['perk_value']);
+                $newEndDate = date('Y-m-d', strtotime((string) $payMeta['end_date'] . " +{$daysToAdd} days"));
+                $pdo->prepare('UPDATE memberships SET end_date = ? WHERE membership_id = ?')
+                    ->execute([$newEndDate, (int) $payMeta['membership_id']]);
+
+                $appliedNote = "Auto-applied +{$daysToAdd} bonus days on renewal (extended to " . date('M j, Y', strtotime($newEndDate)) . ").";
+                $pdo->prepare("
+                    UPDATE member_engagement_rewards
+                    SET status = 'redeemed',
+                        applied_payment_id = ?,
+                        redeemed_by = COALESCE(redeemed_by, ?),
+                        redeemed_at = COALESCE(redeemed_at, NOW()),
+                        description = ?
+                    WHERE reward_id = ? AND status = 'available'
+                ")->execute([$paymentId, $actorUserId, $appliedNote, (int) $bonusVoucher['reward_id']]);
+
+                notify_user(
+                    $memberId,
+                    'milestone',
+                    'Bonus Membership Days Applied!',
+                    "Your saved \"{$bonusVoucher['title']}\" voucher ({$bonusVoucher['claim_code']}) was automatically added to your renewed membership (new end date: " . date('M j, Y', strtotime($newEndDate)) . ").",
+                    (int) $bonusVoucher['reward_id']
+                );
+                $touched = true;
+            }
+        }
+
+        return $touched;
     } catch (Throwable $e) {
         error_log('[PerksService] finalize_reward_for_payment error: ' . $e->getMessage());
         return false;
