@@ -680,6 +680,32 @@ function approve_food_item_with_audit(PDO $pdo, int $foodId, int $reviewerUserId
             ? trim((string) $reviewData['reviewer_credentials'])
             : trim((string) ($foodRow['reviewer_credentials'] ?? ''));
 
+        // Guard against SQLSTATE[22001] truncation if the DB column is still VARCHAR(160)
+        $credsMaxLen = 500;
+        try {
+            $driver = (string) $pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
+            if ($driver !== 'sqlite') {
+                $colInfo = $pdo->query("SHOW COLUMNS FROM food_items LIKE 'reviewer_credentials'")->fetch(PDO::FETCH_ASSOC);
+                $colType = strtolower((string) ($colInfo['Type'] ?? ''));
+                if (preg_match('/varchar\((\d+)\)/', $colType, $m)) {
+                    $credsMaxLen = max(1, (int) $m[1]);
+                } elseif (str_contains($colType, 'text')) {
+                    $credsMaxLen = 2000;
+                }
+            }
+        } catch (Throwable $e) {
+            // Fall back safely; DB will still enforce its own column constraint if needed
+        }
+
+        $credsLen = function_exists('mb_strlen') ? mb_strlen($reviewerCreds, 'UTF-8') : strlen($reviewerCreds);
+        if ($credsLen > $credsMaxLen) {
+            if ($ownsTx) $pdo->rollBack();
+            return [
+                'success' => false,
+                'error'   => "Reviewer credentials must be {$credsMaxLen} characters or fewer (currently {$credsLen}). Please keep only the reviewer name & qualification/experience here and place Nutrition Reference / USDA FDC details in Review Notes.",
+            ];
+        }
+
         $candidateFood = array_merge($foodRow, [
             'dietary_restriction'  => $canonicalPrimaryRestriction,
             'review_notes'         => $reviewNotes,

@@ -838,12 +838,28 @@ function confirmApproveFood(foodId, foodName, returnTab = 'verifications', expec
             html: `
                 <div style="text-align:left; font-size:13px;">
                     <p style="margin:0 0 10px 0;">Confirm nutrition, ingredient, and dietary tag review for <strong>${escapeHtml(foodName)}</strong>.</p>
-                    <label style="display:block; font-size:12px; color:var(--muted); margin-bottom:4px;">Reviewer Credentials (required, e.g. RND / RD / Nutritionist)</label>
-                    <input id="swal_reviewer_creds" type="text" class="swal2-input" style="margin:0 0 10px 0; width:100%; box-sizing:border-box; font-size:13px;" placeholder="e.g., RND #12345 / Qualified Nutrition Reviewer">
-                    <label style="display:block; font-size:12px; color:var(--muted); margin-bottom:4px;">Review Notes (mandatory for Halal / Gluten-Free / Dairy-Free / Nut-Allergy claims)</label>
-                    <textarea id="swal_review_notes" class="swal2-textarea" style="margin:0; width:100%; box-sizing:border-box; height:72px; font-size:13px;" placeholder="Document USDA/FDC verification, halal sourcing/certification, product-label checks, and cross-contact review..."></textarea>
+                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+                        <label for="swal_reviewer_creds" style="font-size:12px; color:var(--muted);">Reviewer Credentials <span style="opacity:0.85;">(name, degree/license, role)</span></label>
+                        <span id="swal_creds_counter" style="font-size:11px; color:var(--muted);">0 / 160</span>
+                    </div>
+                    <input id="swal_reviewer_creds" type="text" maxlength="160" class="swal2-input" style="margin:0 0 10px 0; width:100%; box-sizing:border-box; font-size:13px;" placeholder="e.g., Julie Ann Albutra — BSIT Food Tech, QA">
+                    <label for="swal_review_notes" style="display:block; font-size:12px; color:var(--muted); margin-bottom:4px;">Review Notes &amp; Nutrition Reference <span style="opacity:0.85;">(mandatory for Halal / Allergy claims)</span></label>
+                    <textarea id="swal_review_notes" class="swal2-textarea" style="margin:0; width:100%; box-sizing:border-box; height:78px; font-size:13px;" placeholder="e.g., Nutrition reference: USDA FoodData Central (FDC). Verified ingredient portions, sourcing/label checks, and cross-contact review..."></textarea>
                 </div>
             `,
+            didOpen: () => {
+                const credsInput = document.getElementById('swal_reviewer_creds');
+                const counterEl = document.getElementById('swal_creds_counter');
+                if (credsInput && counterEl) {
+                    const updateCount = () => {
+                        const len = credsInput.value.length;
+                        counterEl.textContent = len + ' / 160';
+                        counterEl.style.color = len >= 150 ? '#f59e0b' : 'var(--muted)';
+                    };
+                    credsInput.addEventListener('input', updateCount);
+                    updateCount();
+                }
+            },
             icon: 'question',
             showCancelButton: true,
             confirmButtonText: 'Approve & Mark Verified',

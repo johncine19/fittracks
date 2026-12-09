@@ -66,7 +66,7 @@ function run_food_catalog_provenance_migration(?PDO $pdo = null): array
             'approved_recipe_version' => 'ALTER TABLE food_items ADD COLUMN approved_recipe_version INT UNSIGNED DEFAULT NULL AFTER source_recipe_version',
             'nutrition_source'        => 'ALTER TABLE food_items ADD COLUMN nutrition_source VARCHAR(255) DEFAULT NULL AFTER approved_recipe_version',
             'review_notes'            => 'ALTER TABLE food_items ADD COLUMN review_notes TEXT DEFAULT NULL AFTER rejection_reason',
-            'reviewer_credentials'    => 'ALTER TABLE food_items ADD COLUMN reviewer_credentials VARCHAR(160) DEFAULT NULL AFTER verified_by_user_id',
+            'reviewer_credentials'    => 'ALTER TABLE food_items ADD COLUMN reviewer_credentials VARCHAR(500) DEFAULT NULL AFTER verified_by_user_id',
         ];
     }
 

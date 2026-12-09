@@ -32,7 +32,11 @@ ALTER TABLE `food_items`
   ADD COLUMN IF NOT EXISTS `approved_recipe_version` INT UNSIGNED DEFAULT NULL AFTER `source_recipe_version`,
   ADD COLUMN IF NOT EXISTS `nutrition_source` VARCHAR(255) DEFAULT NULL AFTER `approved_recipe_version`,
   ADD COLUMN IF NOT EXISTS `review_notes` TEXT DEFAULT NULL AFTER `rejection_reason`,
-  ADD COLUMN IF NOT EXISTS `reviewer_credentials` VARCHAR(160) DEFAULT NULL AFTER `verified_by_user_id`;
+  ADD COLUMN IF NOT EXISTS `reviewer_credentials` VARCHAR(500) DEFAULT NULL AFTER `verified_by_user_id`;
+
+-- If `reviewer_credentials` already exists as VARCHAR(160), widen it safely:
+ALTER TABLE `food_items`
+  MODIFY COLUMN `reviewer_credentials` VARCHAR(500) DEFAULT NULL;
 
 -- 2. Supporting indexes (TiDB-compatible IF NOT EXISTS)
 CREATE INDEX IF NOT EXISTS `idx_fi_source_food`
