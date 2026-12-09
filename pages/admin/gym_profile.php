@@ -1162,7 +1162,7 @@ function gym_profile_page(): void
                         <span>Back to All Gyms</span>
                     </a>
                 <?php endif; ?>
-                <a href="index.php?page=view_gym&gym_id=<?= (int)$gym['gym_id'] ?>" target="_blank" class="btn btn-secondary action-btn-preview" style="display: inline-flex; align-items: center; gap: 6px;">
+                <a href="index.php?page=view_gym&gym_id=<?= (int)$gym['gym_id'] ?>" class="btn btn-secondary action-btn-preview" style="display: inline-flex; align-items: center; gap: 6px;">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
                     <span>Preview Public Page</span>
                 </a>
