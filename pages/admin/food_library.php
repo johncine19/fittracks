@@ -1299,6 +1299,13 @@ function food_library_page(): void
     $vScope = 'all';
     $vGymId = 0;
     $vSearch = '';
+    $vPerPage = 10;
+    $vTotalItems = 0;
+    $vTotalPages = 1;
+    $vPage = 1;
+    $vFromCount = 0;
+    $vToCount = 0;
+    $vPaginationBaseUrl = 'index.php?page=food_library&tab=verifications';
 
     if ($user['role'] === 'platform_admin') {
         $pendingVerificationsCount = (int)$pdo->query("SELECT COUNT(*) FROM food_items WHERE verification_status = 'unverified' AND is_active = 1")->fetchColumn();
@@ -1335,6 +1342,39 @@ function food_library_page(): void
             }
 
             $vWhereSql = implode(' AND ', $vWhere);
+            $vCountStmt = $pdo->prepare("
+                SELECT COUNT(*)
+                FROM food_items f
+                LEFT JOIN gyms g ON f.gym_id = g.gym_id
+                WHERE {$vWhereSql}
+            ");
+            $vCountStmt->execute($vParams);
+            $vTotalItems = (int) $vCountStmt->fetchColumn();
+
+            $vTotalPages = max(1, (int) ceil($vTotalItems / $vPerPage));
+            $vPage = max(1, min($vTotalPages, (int) ($_GET['v_p'] ?? $_GET['p'] ?? 1)));
+            $vOffset = ($vPage - 1) * $vPerPage;
+            $vFromCount = $vTotalItems > 0 ? $vOffset + 1 : 0;
+            $vToCount = min($vOffset + $vPerPage, $vTotalItems);
+
+            $vPaginationQuery = [
+                'page' => 'food_library',
+                'tab' => 'verifications',
+            ];
+            if ($vStatus !== '' && $vStatus !== 'all') {
+                $vPaginationQuery['v_status'] = $vStatus;
+            }
+            if ($vScope !== '' && $vScope !== 'all') {
+                $vPaginationQuery['v_scope'] = $vScope;
+            }
+            if ($vGymId > 0) {
+                $vPaginationQuery['v_gym'] = $vGymId;
+            }
+            if ($vSearch !== '') {
+                $vPaginationQuery['v_q'] = $vSearch;
+            }
+            $vPaginationBaseUrl = 'index.php?' . http_build_query($vPaginationQuery);
+
             $vStmt = $pdo->prepare("
                 SELECT f.*, g.name as gym_name,
                        TRIM(CONCAT(COALESCE(u.first_name, ''), ' ', COALESCE(u.last_name, ''))) as submitter_name,
@@ -1346,6 +1386,7 @@ function food_library_page(): void
                 LEFT JOIN users v ON f.verified_by_user_id = v.user_id
                 WHERE {$vWhereSql}
                 ORDER BY CASE WHEN f.verification_status = 'unverified' THEN 0 ELSE 1 END, (f.gym_id IS NULL) DESC, f.food_id ASC
+                LIMIT {$vPerPage} OFFSET {$vOffset}
             ");
             $vStmt->execute($vParams);
             $vItems = $vStmt->fetchAll(PDO::FETCH_ASSOC);
@@ -1861,21 +1902,25 @@ function food_library_page(): void
         <form method="get" class="verif-filter-bar">
             <input type="hidden" name="page" value="food_library">
             <input type="hidden" name="tab" value="verifications">
+            <?php if ($vStatus !== '' && $vStatus !== 'all'): ?>
+                <input type="hidden" name="v_status" value="<?= h($vStatus) ?>">
+            <?php endif; ?>
 
             <!-- Desktop Pill Filter Group -->
+            <?php $vScopeQs = ($vScope !== '' && $vScope !== 'all') ? '&v_scope=' . urlencode($vScope) : ''; ?>
             <div class="verif-pill-group">
-                <a href="index.php?page=food_library&tab=verifications&v_status=unverified<?= $vGymId ? '&v_gym='.$vGymId : '' ?><?= $vSearch ? '&v_q='.urlencode($vSearch) : '' ?>" class="verif-pill-btn <?= ($vStatus === 'unverified') ? 'active' : '' ?>">
+                <a href="index.php?page=food_library&tab=verifications&v_status=unverified<?= $vScopeQs ?><?= $vGymId ? '&v_gym='.$vGymId : '' ?><?= $vSearch ? '&v_q='.urlencode($vSearch) : '' ?>" class="verif-pill-btn <?= ($vStatus === 'unverified') ? 'active' : '' ?>">
                     <span>Pending Review</span>
                     <span style="font-size: 11px; opacity: 0.85;">(<?= $pendingVerificationsCount ?>)</span>
                 </a>
-                <a href="index.php?page=food_library&tab=verifications&v_status=all<?= $vGymId ? '&v_gym='.$vGymId : '' ?><?= $vSearch ? '&v_q='.urlencode($vSearch) : '' ?>" class="verif-pill-btn <?= ($vStatus === 'all') ? 'active' : '' ?>">
+                <a href="index.php?page=food_library&tab=verifications&v_status=all<?= $vScopeQs ?><?= $vGymId ? '&v_gym='.$vGymId : '' ?><?= $vSearch ? '&v_q='.urlencode($vSearch) : '' ?>" class="verif-pill-btn <?= ($vStatus === 'all') ? 'active' : '' ?>">
                     <span>All Submissions</span>
                 </a>
-                <a href="index.php?page=food_library&tab=verifications&v_status=verified<?= $vGymId ? '&v_gym='.$vGymId : '' ?><?= $vSearch ? '&v_q='.urlencode($vSearch) : '' ?>" class="verif-pill-btn <?= ($vStatus === 'verified') ? 'active' : '' ?>">
+                <a href="index.php?page=food_library&tab=verifications&v_status=verified<?= $vScopeQs ?><?= $vGymId ? '&v_gym='.$vGymId : '' ?><?= $vSearch ? '&v_q='.urlencode($vSearch) : '' ?>" class="verif-pill-btn <?= ($vStatus === 'verified') ? 'active' : '' ?>">
                     <span>Verified</span>
                     <span style="font-size: 11px; opacity: 0.85;">(<?= $verifiedVerificationsCount ?>)</span>
                 </a>
-                <a href="index.php?page=food_library&tab=verifications&v_status=rejected<?= $vGymId ? '&v_gym='.$vGymId : '' ?><?= $vSearch ? '&v_q='.urlencode($vSearch) : '' ?>" class="verif-pill-btn <?= ($vStatus === 'rejected') ? 'active' : '' ?>">
+                <a href="index.php?page=food_library&tab=verifications&v_status=rejected<?= $vScopeQs ?><?= $vGymId ? '&v_gym='.$vGymId : '' ?><?= $vSearch ? '&v_q='.urlencode($vSearch) : '' ?>" class="verif-pill-btn <?= ($vStatus === 'rejected') ? 'active' : '' ?>">
                     <span>Rejected</span>
                     <span style="font-size: 11px; opacity: 0.85;">(<?= $rejectedVerificationsCount ?>)</span>
                 </a>
@@ -1944,7 +1989,7 @@ function food_library_page(): void
                                     <div class="verif-food-cell">
                                         <img src="<?= h($photoUrl) ?>" alt="<?= h($item['name']) ?>" class="verif-food-thumb" onerror="this.onerror=null; this.src='https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=600&q=80';">
                                         <div class="verif-food-info">
-                                            <div class="verif-food-name" onclick="openViewIngredientsModal(<?= (int)$item['food_id'] ?>)" title="Click to inspect ingredients & nutrition breakdown">
+                                            <div class="verif-food-name" onclick="openViewIngredientsModal(<?= (int)$item['food_id'] ?>)" title="<?= h($item['name']) ?> — Click to inspect ingredients &amp; nutrition breakdown">
                                                 <?= h($item['name']) ?>
                                             </div>
                                             <div class="verif-food-sub">
@@ -1952,28 +1997,66 @@ function food_library_page(): void
                                                 <?php if ($item['dietary_restriction'] && $item['dietary_restriction'] !== 'none'): ?>
                                                     • <?= h($item['dietary_restriction']) ?>
                                                 <?php endif; ?>
+                                                <?php if (!empty($item['recipe_version'])): ?>
+                                                    <span class="verif-version-tag">v<?= (int) $item['recipe_version'] ?></span>
+                                                <?php endif; ?>
                                             </div>
-                                            <?php if ($itemVStatus === 'rejected' && $item['rejection_reason']): ?>
-                                                <div class="verif-rejection-box">
-                                                    <strong>Rejection Note:</strong> <?= h($item['rejection_reason']) ?>
+                                            <?php if (!empty($item['nutrition_source'])): ?>
+                                                <div class="verif-source-line" title="Source: <?= h((string) $item['nutrition_source']) ?>">
+                                                    <strong>Source:</strong> <?= h((string) $item['nutrition_source']) ?>
                                                 </div>
                                             <?php endif; ?>
-                                            <?php if (!empty($item['nutrition_source'])): ?>
-                                                <div style="font-size: 11px; color: var(--muted); margin-top: 3px;">
-                                                    <strong>Source:</strong> <?= h((string) $item['nutrition_source']) ?>
-                                                    <?php if (!empty($item['recipe_version'])): ?>
-                                                        • v<?= (int) $item['recipe_version'] ?>
+                                            <?php
+                                                $itemBlockers = $item['approval_audit']['blockers'] ?? [];
+                                                $itemWarnings = $item['approval_audit']['warnings'] ?? [];
+                                                $hasRejection = ($itemVStatus === 'rejected' && !empty($item['rejection_reason']));
+                                                $hasBlockers = !empty($itemBlockers);
+                                                $hasWarnings = !$hasBlockers && !empty($itemWarnings);
+                                            ?>
+                                            <?php if ($hasRejection || $hasBlockers || $hasWarnings): ?>
+                                                <div class="verif-audit-strip">
+                                                    <?php if ($hasRejection): ?>
+                                                        <button type="button" class="verif-audit-pill is-rejected" onclick="openReviewAuditModal(<?= (int)$item['food_id'] ?>)" title="<?= h((string)$item['rejection_reason']) ?>">
+                                                            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>
+                                                            <span class="verif-audit-pill-label">Rejection Note</span>
+                                                            <span class="verif-audit-pill-cta">View</span>
+                                                        </button>
+                                                    <?php endif; ?>
+                                                    <?php if ($hasBlockers): ?>
+                                                        <?php $blockerCount = count($itemBlockers); ?>
+                                                        <button type="button" class="verif-audit-pill is-blocker" onclick="openReviewAuditModal(<?= (int)$item['food_id'] ?>)" title="Click to view all <?= $blockerCount ?> review <?= $blockerCount === 1 ? 'blocker' : 'blockers' ?>">
+                                                            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+                                                            <span class="verif-audit-pill-label"><?= $blockerCount ?> Review <?= $blockerCount === 1 ? 'Blocker' : 'Blockers' ?></span>
+                                                            <span class="verif-audit-pill-cta">View</span>
+                                                        </button>
+                                                    <?php elseif ($hasWarnings): ?>
+                                                        <?php $warningCount = count($itemWarnings); ?>
+                                                        <button type="button" class="verif-audit-pill is-warning" onclick="openReviewAuditModal(<?= (int)$item['food_id'] ?>)" title="Click to view all <?= $warningCount ?> review <?= $warningCount === 1 ? 'note' : 'notes' ?>">
+                                                            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+                                                            <span class="verif-audit-pill-label"><?= $warningCount ?> Review <?= $warningCount === 1 ? 'Note' : 'Notes' ?></span>
+                                                            <span class="verif-audit-pill-cta">View</span>
+                                                        </button>
                                                     <?php endif; ?>
                                                 </div>
-                                            <?php endif; ?>
-                                            <?php if (!empty($item['approval_audit']['blockers'])): ?>
-                                                <div class="verif-rejection-box" style="margin-top: 4px;">
-                                                    <strong>Review Blockers:</strong> <?= h(implode(' ', $item['approval_audit']['blockers'])) ?>
-                                                </div>
-                                            <?php elseif (!empty($item['approval_audit']['warnings'])): ?>
-                                                <div style="font-size: 11px; color: #f59e0b; margin-top: 3px;">
-                                                    <strong>Review Notes Needed:</strong> <?= h(implode(' ', $item['approval_audit']['warnings'])) ?>
-                                                </div>
+                                                <?php
+                                                    $previewText = '';
+                                                    $previewTone = 'blocker';
+                                                    if ($hasRejection) {
+                                                        $previewText = (string) $item['rejection_reason'];
+                                                        $previewTone = 'rejected';
+                                                    } elseif ($hasBlockers) {
+                                                        $previewText = (string) $itemBlockers[0];
+                                                        $previewTone = 'blocker';
+                                                    } elseif ($hasWarnings) {
+                                                        $previewText = (string) $itemWarnings[0];
+                                                        $previewTone = 'warning';
+                                                    }
+                                                ?>
+                                                <?php if ($previewText !== ''): ?>
+                                                    <div class="verif-audit-preview is-<?= $previewTone ?>" onclick="openReviewAuditModal(<?= (int)$item['food_id'] ?>)" title="<?= h($previewText) ?>">
+                                                        <?= h($previewText) ?>
+                                                    </div>
+                                                <?php endif; ?>
                                             <?php endif; ?>
                                         </div>
                                     </div>
@@ -2062,9 +2145,42 @@ function food_library_page(): void
                     </tbody>
                 </table>
             </div>
+
+            <!-- Verifications Pagination Controls & Info (10 per page) -->
+            <div class="food-pagination-footer">
+                <div class="food-pagination-info">
+                    Showing <strong style="color:var(--ink);"><?= $vFromCount ?></strong>–<strong style="color:var(--ink);"><?= $vToCount ?></strong> of <strong style="color:var(--lime);"><?= $vTotalItems ?></strong> <?= $vTotalItems === 1 ? 'submission' : 'submissions' ?>
+                </div>
+                <?php if ($vTotalPages > 1): ?>
+                    <div class="food-pagination-container">
+                        <?php render_pagination($vPage, $vTotalPages, $vPaginationBaseUrl, 'v_p'); ?>
+                    </div>
+                <?php endif; ?>
+            </div>
         <?php endif; ?>
     <?php endif; ?>
 </section>
+
+<!-- Review Audit & Verification Details Modal -->
+<div class="ft-modal-overlay" id="modal-review-audit" style="display: none;" onclick="if(event.target===this) closeReviewAuditModal()">
+    <div class="ft-modal-box verif-audit-modal-box">
+        <div class="ft-modal-header">
+            <div style="min-width: 0; padding-right: 12px;">
+                <div class="verif-audit-modal-eyebrow">Verification &amp; Safety Audit</div>
+                <h3 class="ft-modal-title verif-audit-modal-title" id="audit-modal-title">Food Review Details</h3>
+                <p class="ft-modal-subtitle" id="audit-modal-subtitle"></p>
+            </div>
+            <button type="button" class="ft-modal-close" onclick="closeReviewAuditModal()" title="Close" aria-label="Close">&times;</button>
+        </div>
+        <div class="ft-modal-body verif-audit-modal-body" id="audit-modal-body">
+            <!-- Populated dynamically by openReviewAuditModal() -->
+        </div>
+        <div class="ft-modal-footer verif-audit-modal-footer">
+            <button type="button" class="btn-modal-cancel" onclick="closeReviewAuditModal()">Close</button>
+            <div class="verif-audit-modal-actions" id="audit-modal-actions"></div>
+        </div>
+    </div>
+</div>
 
 <!-- View Food Ingredients & Recipe Breakdown Modal -->
 <div class="ft-modal-overlay" id="modal-food-ingredients" style="display: none;" onclick="if(event.target===this) closeViewIngredientsModal()">

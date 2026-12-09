@@ -91,11 +91,25 @@ async function openViewIngredientsModal(foodId) {
 
     const rejNoteEl = document.getElementById('ing-modal-rejection-note');
     if (rejNoteEl) {
+        const auditBlockers = (food.approval_audit && Array.isArray(food.approval_audit.blockers)) ? food.approval_audit.blockers : [];
+        const notesHtmlParts = [];
         if (food.verification_status === 'rejected' && food.rejection_reason) {
+            notesHtmlParts.push('<div><strong style="color: #ef4444;">Admin Rejection Note:</strong> ' + escapeHtml(food.rejection_reason) + '</div>');
+        }
+        if (auditBlockers.length > 0 && document.getElementById('modal-review-audit')) {
+            notesHtmlParts.push(
+                '<div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;' + (notesHtmlParts.length ? ' margin-top:6px; padding-top:6px; border-top:1px dashed rgba(239,68,68,0.28);' : '') + '">' +
+                '<span><strong style="color:#ef4444;">' + auditBlockers.length + ' Review ' + (auditBlockers.length === 1 ? 'Blocker' : 'Blockers') + ':</strong> Missing required review evidence or nutrition details.</span>' +
+                '<button type="button" class="verif-audit-pill is-blocker" onclick="closeViewIngredientsModal(); openReviewAuditModal(' + parseInt(food.food_id, 10) + ');">View Audit Details</button>' +
+                '</div>'
+            );
+        }
+        if (notesHtmlParts.length > 0) {
             rejNoteEl.style.display = 'block';
-            rejNoteEl.innerHTML = '<strong style="color: #ef4444;">Admin Rejection Note:</strong> ' + escapeHtml(food.rejection_reason);
+            rejNoteEl.innerHTML = notesHtmlParts.join('');
         } else {
             rejNoteEl.style.display = 'none';
+            rejNoteEl.innerHTML = '';
         }
     }
 
@@ -963,6 +977,240 @@ window.confirmRejectFood = promptRejectFood;
 window.promptRejectFood = promptRejectFood;
 
 /**
+ * Structured Review Audit & Verification Details Modal
+ * Keeps verification table rows compact while showing full blockers, warnings, rejection notes, and evidence.
+ */
+let currentReviewAuditFood = null;
+
+function openReviewAuditModal(foodId) {
+    const food = FT_FOODS_MAP[foodId] || FT_FOODS_MAP[String(foodId)];
+    const modal = document.getElementById('modal-review-audit');
+    if (!food || !modal) return;
+
+    currentReviewAuditFood = food;
+
+    const titleEl = document.getElementById('audit-modal-title');
+    const subtitleEl = document.getElementById('audit-modal-subtitle');
+    const bodyEl = document.getElementById('audit-modal-body');
+    const actionsEl = document.getElementById('audit-modal-actions');
+
+    const vStatus = food.verification_status || 'unverified';
+    const scopeLabel = (food.gym_id === null || food.gym_id === undefined || food.gym_id === '')
+        ? 'Platform Catalog (Global)'
+        : (food.gym_name || 'Gym Custom Food');
+    const recipeVersion = parseInt(food.recipe_version, 10) || 1;
+    const approvedVersion = food.approved_recipe_version ? parseInt(food.approved_recipe_version, 10) : null;
+
+    if (titleEl) titleEl.textContent = food.name || 'Food Review Details';
+    if (subtitleEl) subtitleEl.textContent = `${scopeLabel} • ${food.meal_type || 'Meal'} • Recipe v${recipeVersion}`;
+
+    let statusBadgeHtml = '';
+    if (vStatus === 'verified') {
+        statusBadgeHtml = '<span class="food-vbadge vbadge-verified">Verified</span>';
+    } else if (vStatus === 'rejected') {
+        statusBadgeHtml = '<span class="food-vbadge vbadge-rejected">Rejected</span>';
+    } else {
+        statusBadgeHtml = '<span class="food-vbadge vbadge-unverified">Pending Review</span>';
+    }
+
+    const dietLabel = (food.dietary_restriction && food.dietary_restriction !== 'none')
+        ? food.dietary_restriction
+        : 'Unrestricted';
+
+    const audit = food.approval_audit || {};
+    const blockers = Array.isArray(audit.blockers) ? audit.blockers : [];
+    const warnings = Array.isArray(audit.warnings) ? audit.warnings : [];
+
+    let html = `
+        <div class="verif-audit-meta-row">
+            <div class="verif-audit-meta-tags">
+                <span class="verif-audit-chip">${escapeHtml(food.meal_type || 'Meal')}</span>
+                <span class="verif-audit-chip">${escapeHtml(dietLabel)}</span>
+                <span class="verif-audit-chip">v${recipeVersion}${approvedVersion ? ` (approved v${approvedVersion})` : ''}</span>
+            </div>
+            <div>${statusBadgeHtml}</div>
+        </div>
+    `;
+
+    if (vStatus === 'rejected' && food.rejection_reason) {
+        html += `
+            <div class="verif-audit-section is-blocker">
+                <div class="verif-audit-section-head">
+                    <span>Admin Rejection Note</span>
+                </div>
+                <div style="font-size: 13px; line-height: 1.5; color: var(--ink); word-break: break-word;">
+                    ${escapeHtml(food.rejection_reason)}
+                </div>
+            </div>
+        `;
+    }
+
+    if (blockers.length > 0) {
+        html += `
+            <div class="verif-audit-section is-blocker">
+                <div class="verif-audit-section-head">
+                    <span>Review Blockers (${blockers.length})</span>
+                    <span style="font-size: 10.5px; font-weight: 700; opacity: 0.9;">Must resolve before approval</span>
+                </div>
+                <ul class="verif-audit-list">
+                    ${blockers.map((msg, idx) => `
+                        <li>
+                            <span class="verif-audit-list-bullet">${idx + 1}</span>
+                            <span>${escapeHtml(msg)}</span>
+                        </li>
+                    `).join('')}
+                </ul>
+            </div>
+        `;
+    }
+
+    if (warnings.length > 0) {
+        html += `
+            <div class="verif-audit-section is-warning">
+                <div class="verif-audit-section-head">
+                    <span>Review Notes &amp; Advisories (${warnings.length})</span>
+                </div>
+                <ul class="verif-audit-list">
+                    ${warnings.map((msg, idx) => `
+                        <li>
+                            <span class="verif-audit-list-bullet">${idx + 1}</span>
+                            <span>${escapeHtml(msg)}</span>
+                        </li>
+                    `).join('')}
+                </ul>
+            </div>
+        `;
+    }
+
+    if (blockers.length === 0 && warnings.length === 0 && !(vStatus === 'rejected' && food.rejection_reason)) {
+        html += `
+            <div class="verif-audit-section is-ok">
+                <div class="verif-audit-section-head">
+                    <span>Audit Checks Passed</span>
+                </div>
+                <div style="font-size: 12.5px; color: var(--ink); line-height: 1.45;">
+                    No blocking safety or nutrition audit issues were detected for this recipe revision.
+                </div>
+            </div>
+        `;
+    }
+
+    const sourceVal = (food.nutrition_source || '').trim();
+    const credsVal = (food.reviewer_credentials || '').trim();
+    const notesVal = (food.review_notes || '').trim();
+    const reviewerVal = (food.reviewer_name || '').trim();
+    const verifiedAtVal = (food.verified_at || '').trim();
+
+    html += `
+        <div class="verif-audit-evidence-grid">
+            <div class="verif-audit-evidence-item">
+                <div class="verif-audit-evidence-lbl">Nutrition Source</div>
+                <div class="verif-audit-evidence-val ${sourceVal ? '' : 'is-missing'}">${sourceVal ? escapeHtml(sourceVal) : 'Not documented'}</div>
+            </div>
+            <div class="verif-audit-evidence-item">
+                <div class="verif-audit-evidence-lbl">Reviewer Credentials</div>
+                <div class="verif-audit-evidence-val ${credsVal ? '' : 'is-missing'}">${credsVal ? escapeHtml(credsVal) : 'Not recorded'}</div>
+            </div>
+            <div class="verif-audit-evidence-item">
+                <div class="verif-audit-evidence-lbl">Last Reviewed By</div>
+                <div class="verif-audit-evidence-val ${reviewerVal || verifiedAtVal ? '' : 'is-missing'}">
+                    ${reviewerVal ? escapeHtml(reviewerVal) : (verifiedAtVal ? 'Platform Admin' : 'Not yet reviewed')}
+                    ${verifiedAtVal ? `<div style="font-size: 11px; color: var(--muted); margin-top: 2px;">${escapeHtml(verifiedAtVal)}</div>` : ''}
+                </div>
+            </div>
+            <div class="verif-audit-evidence-item">
+                <div class="verif-audit-evidence-lbl">Serving &amp; Calories</div>
+                <div class="verif-audit-evidence-val">${escapeHtml(food.serving_size || '1 serving')} • <strong>${escapeHtml(String(food.calories || 0))} kcal</strong></div>
+            </div>
+            <div class="verif-audit-evidence-item is-full">
+                <div class="verif-audit-evidence-lbl">Documented Review Evidence / Notes</div>
+                <div class="verif-audit-evidence-val ${notesVal ? '' : 'is-missing'}">${notesVal ? escapeHtml(notesVal) : 'No review evidence notes saved yet.'}</div>
+            </div>
+        </div>
+    `;
+
+    if (bodyEl) bodyEl.innerHTML = html;
+
+    if (actionsEl) {
+        let btns = `
+            <button type="button" class="btn-verif-inspect" onclick="inspectRecipeFromReviewAuditModal()">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 2a10 10 0 1 0 10 10H12V2z"></path><path d="M12 12 2.1 10.5"></path><path d="M12 12V2"></path></svg>
+                <span>Inspect Recipe</span>
+            </button>
+            <button type="button" class="btn-verif-edit" onclick="editFromReviewAuditModal()">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+                <span>Edit Food</span>
+            </button>
+        `;
+        if (vStatus !== 'verified') {
+            btns += `
+                <button type="button" class="btn-verif-approve" onclick="approveFromReviewAuditModal()">
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
+                    <span>Approve</span>
+                </button>
+            `;
+        }
+        actionsEl.innerHTML = btns;
+    }
+
+    if (modal.parentElement !== document.body) {
+        document.body.appendChild(modal);
+    }
+    modal.style.display = 'flex';
+    modal.classList.add('active');
+    document.body.style.overflow = 'hidden';
+}
+
+function closeReviewAuditModal() {
+    const modal = document.getElementById('modal-review-audit');
+    if (modal) {
+        modal.style.display = 'none';
+        modal.classList.remove('active');
+    }
+    document.body.style.overflow = '';
+}
+
+function editFromReviewAuditModal() {
+    if (!currentReviewAuditFood) return;
+    const food = currentReviewAuditFood;
+    closeReviewAuditModal();
+    openEditFoodModal(food);
+}
+
+function inspectRecipeFromReviewAuditModal() {
+    if (!currentReviewAuditFood) return;
+    const foodId = currentReviewAuditFood.food_id;
+    closeReviewAuditModal();
+    openViewIngredientsModal(foodId);
+}
+
+function approveFromReviewAuditModal() {
+    if (!currentReviewAuditFood) return;
+    const food = currentReviewAuditFood;
+    closeReviewAuditModal();
+    confirmApproveFood(food.food_id, food.name, 'verifications', parseInt(food.recipe_version, 10) || 1);
+}
+
+document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape') return;
+    const auditModal = document.getElementById('modal-review-audit');
+    if (auditModal && auditModal.style.display === 'flex') {
+        closeReviewAuditModal();
+        return;
+    }
+    const ingModal = document.getElementById('modal-food-ingredients');
+    if (ingModal && ingModal.style.display === 'flex') {
+        closeViewIngredientsModal();
+    }
+});
+
+window.openReviewAuditModal = openReviewAuditModal;
+window.closeReviewAuditModal = closeReviewAuditModal;
+window.editFromReviewAuditModal = editFromReviewAuditModal;
+window.inspectRecipeFromReviewAuditModal = inspectRecipeFromReviewAuditModal;
+window.approveFromReviewAuditModal = approveFromReviewAuditModal;
+
+/**
  * Mobile Top Navigation Tab Dropdown
  * Uses FitDropdown to switch between Food Catalog, Online Search, and Approvals on mobile
  */
@@ -1066,6 +1314,15 @@ function initMobileVerifDropdown() {
             url.searchParams.set('page', 'food_library');
             url.searchParams.set('tab', 'verifications');
             url.searchParams.set('v_status', statusVal);
+            url.searchParams.delete('v_p');
+            url.searchParams.delete('p');
+
+            const scopeSelect = document.querySelector('select[name="v_scope"]');
+            if (scopeSelect && scopeSelect.value && scopeSelect.value !== 'all') {
+                url.searchParams.set('v_scope', scopeSelect.value);
+            } else {
+                url.searchParams.delete('v_scope');
+            }
 
             const qInput = document.querySelector('input[name="v_q"]');
             if (qInput && qInput.value.trim()) {
