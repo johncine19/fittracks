@@ -1,6 +1,301 @@
 <?php
 declare(strict_types=1);
 
+if (!function_exists('resolve_planned_meal_details')) {
+function resolve_planned_meal_details(
+    PDO $pdo,
+    int $userId,
+    int $mealId,
+    int $requestedFoodId = 0,
+    ?float $requestedServings = null,
+    ?int $userGymId = null
+): array {
+    require_once __DIR__ . '/../../core/food_ingredients.php';
+    require_once __DIR__ . '/../../core/food_eligibility_service.php';
+
+    $snapshotTotals = null;
+
+    // 1. Exact meal_id lookup: ALWAYS serve from immutable meal_foods historical snapshot (NEVER read mutable food_items!)
+    if ($mealId > 0) {
+        $mStmt = $pdo->prepare('
+            SELECT dpm.meal_id, dpm.food_items, dpm.calories, dpm.protein_g, dpm.carbs_g, dpm.fat_g,
+                   dp.gym_id AS plan_gym_id, dp.trainer_id
+            FROM dietary_plan_meals dpm
+            JOIN dietary_plans dp ON dp.plan_id = dpm.plan_id
+            WHERE dpm.meal_id = ? AND dp.member_user_id = ?
+            LIMIT 1
+        ');
+        $mStmt->execute([$mealId, $userId]);
+        $mealRow = $mStmt->fetch(PDO::FETCH_ASSOC);
+        if (!$mealRow) {
+            return ['success' => false, 'http_status' => 403, 'error' => 'Planned meal not found or unauthorized.'];
+        }
+
+        $snapshotTotals = [
+            'calories'  => (int) ($mealRow['calories'] ?? 0),
+            'protein_g' => round((float) ($mealRow['protein_g'] ?? 0), 1),
+            'carbs_g'   => round((float) ($mealRow['carbs_g'] ?? 0), 1),
+            'fat_g'     => round((float) ($mealRow['fat_g'] ?? 0), 1),
+        ];
+
+        $hasSnapCols = function_exists('meal_foods_has_snapshot_columns') && meal_foods_has_snapshot_columns($pdo);
+        $mfCols = $hasSnapCols
+            ? 'id, food_id, food_name, servings, calories, protein_g, carbs_g, fat_g, recipe_version, serving_size, recipe_desc, nutrition_source, ingredients_snapshot, snapshot_captured_at, verification_status_at_capture, is_custom_entry, custom_review_status'
+            : 'id, food_id, food_name, servings, calories, protein_g, carbs_g, fat_g';
+
+        $mfStmt = $pdo->prepare("SELECT {$mfCols} FROM meal_foods WHERE meal_id = ? ORDER BY id ASC");
+        $mfStmt->execute([$mealId]);
+        $mfRows = $mfStmt->fetchAll(PDO::FETCH_ASSOC);
+
+        // Legacy meal with zero meal_foods rows: return saved macros ONLY, never fabricate ingredients from current catalog
+        if (empty($mfRows)) {
+            return [
+                'success'                            => true,
+                'provider'                           => 'legacy_meal_snapshot',
+                'meal_id'                            => $mealId,
+                'food_id'                            => null,
+                'verified_food_id'                   => null,
+                'verified_food_name'                 => (string) $mealRow['food_items'],
+                'recipe_notes'                       => null,
+                'snapshot_totals'                    => $snapshotTotals,
+                'included_ingredient_totals'         => null,
+                'historical_ingredients_unavailable' => true,
+                'notice'                             => 'Historical ingredient details are unavailable for this legacy meal. Displayed values reflect the saved nutrition snapshot.',
+                'main_items'                         => [],
+                'optional_items'                     => [],
+                'items'                              => [],
+            ];
+        }
+
+        $mainItems = [];
+        $optionalItems = [];
+        $recipeNotesList = [];
+        $componentNames = [];
+        $nutritionSources = [];
+        $hasUnverifiedIngredient = false;
+        $hasAnyHistoricalIngredients = false;
+        $hasMissingHistoricalIngredients = false;
+        $hasCustomComponent = false;
+        $includedTotals = ['calories' => 0, 'protein_g' => 0.0, 'carbs_g' => 0.0, 'fat_g' => 0.0];
+
+        foreach ($mfRows as $mf) {
+            $serv = (!empty($mf['servings']) && (float) $mf['servings'] > 0) ? (float) $mf['servings'] : 1.0;
+            $cName = (string) ($mf['food_name'] ?? 'Meal Component');
+            $componentNames[] = $cName;
+
+            if (!empty($mf['is_custom_entry'])) {
+                $hasCustomComponent = true;
+            }
+            if (!empty($mf['recipe_desc'])) {
+                $recipeNotesList[] = (string) $mf['recipe_desc'];
+            }
+            if (!empty($mf['nutrition_source'])) {
+                $nutritionSources[] = (string) $mf['nutrition_source'];
+            }
+
+            $rawSnapJson = isset($mf['ingredients_snapshot']) ? trim((string) $mf['ingredients_snapshot']) : '';
+            $decodedSnap = $rawSnapJson !== '' ? json_decode($rawSnapJson, true) : null;
+
+            if (!is_array($decodedSnap) || empty($decodedSnap)) {
+                // Legacy meal_foods row or custom entry with no historical ingredient snapshot:
+                // NEVER fall back to reading mutable food_items!
+                $hasMissingHistoricalIngredients = true;
+                continue;
+            }
+
+            $hasAnyHistoricalIngredients = true;
+            foreach ($decodedSnap as $ing) {
+                $ingName = trim((string) ($ing['name'] ?? 'Ingredient'));
+                $amtStr = trim((string) ($ing['amount'] ?? ''));
+                $unitStr = trim((string) ($ing['unit'] ?? ''));
+                $portion = trim((string) ($ing['measure'] ?? ''));
+                if ($portion === '') {
+                    $portion = $amtStr !== '' ? ($amtStr . ($unitStr !== '' ? ' ' . $unitStr : '')) : '1 portion';
+                }
+                $isOptional = !empty($ing['is_optional']) || strtolower((string) ($ing['type'] ?? '')) === 'optional';
+                $scaleFactor = $isOptional ? 1.0 : $serv;
+
+                $baseCal = isset($ing['calories']) && is_numeric($ing['calories']) ? (float) $ing['calories'] : null;
+                $basePro = isset($ing['protein_g']) && is_numeric($ing['protein_g']) ? (float) $ing['protein_g'] : null;
+                $baseCarb = isset($ing['carbs_g']) && is_numeric($ing['carbs_g']) ? (float) $ing['carbs_g'] : null;
+                $baseFat = isset($ing['fat_g']) && is_numeric($ing['fat_g']) ? (float) $ing['fat_g'] : null;
+                $baseFib = isset($ing['fiber_g']) && is_numeric($ing['fiber_g']) ? (float) $ing['fiber_g'] : null;
+                $baseSod = isset($ing['sodium_mg']) && is_numeric($ing['sodium_mg']) ? (float) $ing['sodium_mg'] : null;
+
+                if (empty($ing['matched']) || $baseCal === null) {
+                    $hasUnverifiedIngredient = true;
+                }
+
+                $scaledCals = $baseCal !== null ? (int) round($baseCal * $scaleFactor) : null;
+                $scaledP = $basePro !== null ? round($basePro * $scaleFactor, 1) : null;
+                $scaledC = $baseCarb !== null ? round($baseCarb * $scaleFactor, 1) : null;
+                $scaledF = $baseFat !== null ? round($baseFat * $scaleFactor, 1) : null;
+
+                $displayPortion = $portion;
+                if ($scaleFactor !== 1.0) {
+                    $parsedQty = parse_ingredient_quantity_float($amtStr);
+                    if ($parsedQty !== null && $unitStr !== '') {
+                        $scaledQty = rtrim(rtrim(number_format($parsedQty * $scaleFactor, 1, '.', ''), '0'), '.');
+                        $displayPortion = $scaledQty . ' ' . $unitStr;
+                    } else {
+                        $displayPortion = $portion . ' (×' . rtrim(rtrim(number_format($scaleFactor, 2, '.', ''), '0'), '.') . ')';
+                    }
+                }
+
+                $rowOut = [
+                    'name'                  => ucwords($ingName),
+                    'portion'               => $displayPortion,
+                    'calories'              => $scaledCals,
+                    'protein_g'             => $scaledP,
+                    'carbs_g'               => $scaledC,
+                    'fat_g'                 => $scaledF,
+                    'fiber_g'               => $baseFib !== null ? round($baseFib * $scaleFactor, 1) : null,
+                    'sodium_mg'             => $baseSod !== null ? (int) round($baseSod * $scaleFactor) : null,
+                    'is_optional'           => $isOptional,
+                    'matched'               => !empty($ing['matched']),
+                    'requires_verification' => !empty($ing['requires_verification']),
+                    'nutrition_status'      => (string) ($ing['nutrition_status'] ?? 'immutable_snapshot'),
+                    'fdc_id'                => !empty($ing['fdc_id']) ? (int) $ing['fdc_id'] : null,
+                    'source_url'            => !empty($ing['source_url']) ? (string) $ing['source_url'] : null,
+                ];
+
+                if ($isOptional) {
+                    $optionalItems[] = $rowOut;
+                } else {
+                    $mainItems[] = $rowOut;
+                    $includedTotals['calories'] += (int) ($scaledCals ?? 0);
+                    $includedTotals['protein_g'] += (float) ($scaledP ?? 0.0);
+                    $includedTotals['carbs_g'] += (float) ($scaledC ?? 0.0);
+                    $includedTotals['fat_g'] += (float) ($scaledF ?? 0.0);
+                }
+            }
+        }
+
+        $includedTotals['protein_g'] = round($includedTotals['protein_g'], 1);
+        $includedTotals['carbs_g'] = round($includedTotals['carbs_g'], 1);
+        $includedTotals['fat_g'] = round($includedTotals['fat_g'], 1);
+
+        $singleComp = count($mfRows) === 1 ? $mfRows[0] : null;
+        $singleFoodId = ($singleComp !== null && !empty($singleComp['food_id'])) ? (int) $singleComp['food_id'] : null;
+        $capturedStatus = $singleComp !== null ? strtolower((string) ($singleComp['verification_status_at_capture'] ?? '')) : '';
+        $verifiedAtCaptureId = ($singleFoodId !== null && $capturedStatus === 'verified') ? $singleFoodId : null;
+
+        $provider = $hasAnyHistoricalIngredients
+            ? 'immutable_recipe_snapshot'
+            : ($hasCustomComponent ? 'custom_coach_snapshot' : 'legacy_meal_snapshot');
+
+        return [
+            'success'                            => true,
+            'provider'                           => $provider,
+            'meal_id'                            => $mealId,
+            'food_id'                            => $singleFoodId,
+            'verified_food_id'                   => $verifiedAtCaptureId,
+            'recipe_version'                     => ($singleComp !== null && isset($singleComp['recipe_version'])) ? (int) $singleComp['recipe_version'] : null,
+            'serving_size'                       => ($singleComp !== null && !empty($singleComp['serving_size'])) ? (string) $singleComp['serving_size'] : null,
+            'nutrition_source'                   => !empty($nutritionSources) ? implode('; ', array_unique($nutritionSources)) : null,
+            'verification_status_at_capture'     => $capturedStatus !== '' ? $capturedStatus : null,
+            'servings'                           => $singleComp !== null ? (float) ($singleComp['servings'] ?? 1.0) : null,
+            'verified_food_name'                 => implode(' + ', array_unique($componentNames)),
+            'recipe_notes'                       => !empty($recipeNotesList) ? implode(' ', array_unique($recipeNotesList)) : null,
+            'snapshot_totals'                    => $snapshotTotals,
+            'included_ingredient_totals'         => $hasAnyHistoricalIngredients ? $includedTotals : null,
+            'has_unverified_ingredient'          => $hasUnverifiedIngredient,
+            'historical_ingredients_unavailable' => !$hasAnyHistoricalIngredients || $hasMissingHistoricalIngredients,
+            'notice'                             => !$hasAnyHistoricalIngredients
+                ? 'Historical ingredient details are unavailable for this legacy meal. Displayed values reflect the saved nutrition snapshot.'
+                : null,
+            'main_items'                         => $mainItems,
+            'optional_items'                     => $optionalItems,
+            'items'                              => array_merge($mainItems, $optionalItems),
+        ];
+    }
+
+    // 2. Direct catalog food_id inspection (not a historical planned meal): strictly verified, active, reviewed & scoped
+    if ($requestedFoodId > 0) {
+        $serv = ($requestedServings !== null && is_finite($requestedServings) && $requestedServings > 0)
+            ? max(0.5, min(2.5, $requestedServings))
+            : 1.0;
+        $ctx = ($userGymId && $userGymId > 0) ? 'trainer' : 'self_guided';
+        $foodRow = get_verified_eligible_food_by_id($pdo, $requestedFoodId, [
+            'context' => $ctx,
+            'gym_id'  => ($userGymId && $userGymId > 0) ? $userGymId : null,
+        ]);
+        if (!$foodRow) {
+            return ['success' => false, 'http_status' => 404, 'error' => 'Verified food item not found or unavailable.'];
+        }
+
+        $snap = build_immutable_meal_food_snapshot($pdo, $foodRow);
+        $decoded = json_decode((string) $snap['ingredients_snapshot'], true) ?: [];
+        $mainItems = [];
+        $optionalItems = [];
+        $includedTotals = ['calories' => 0, 'protein_g' => 0.0, 'carbs_g' => 0.0, 'fat_g' => 0.0];
+        $hasUnverifiedIngredient = false;
+
+        foreach ($decoded as $ing) {
+            $isOptional = !empty($ing['is_optional']);
+            $scaleFactor = $isOptional ? 1.0 : $serv;
+            $baseCal = isset($ing['calories']) && is_numeric($ing['calories']) ? (float) $ing['calories'] : null;
+            $basePro = isset($ing['protein_g']) && is_numeric($ing['protein_g']) ? (float) $ing['protein_g'] : null;
+            $baseCarb = isset($ing['carbs_g']) && is_numeric($ing['carbs_g']) ? (float) $ing['carbs_g'] : null;
+            $baseFat = isset($ing['fat_g']) && is_numeric($ing['fat_g']) ? (float) $ing['fat_g'] : null;
+            if (empty($ing['matched']) || $baseCal === null) {
+                $hasUnverifiedIngredient = true;
+            }
+            $rowOut = [
+                'name'                  => ucwords((string) $ing['name']),
+                'portion'               => (string) $ing['measure'],
+                'calories'              => $baseCal !== null ? (int) round($baseCal * $scaleFactor) : null,
+                'protein_g'             => $basePro !== null ? round($basePro * $scaleFactor, 1) : null,
+                'carbs_g'               => $baseCarb !== null ? round($baseCarb * $scaleFactor, 1) : null,
+                'fat_g'                 => $baseFat !== null ? round($baseFat * $scaleFactor, 1) : null,
+                'is_optional'           => $isOptional,
+                'matched'               => !empty($ing['matched']),
+                'requires_verification' => !empty($ing['requires_verification']),
+                'nutrition_status'      => (string) ($ing['nutrition_status'] ?? 'reference_estimate'),
+                'fdc_id'                => $ing['fdc_id'] ?? null,
+                'source_url'            => $ing['source_url'] ?? null,
+            ];
+            if ($isOptional) {
+                $optionalItems[] = $rowOut;
+            } else {
+                $mainItems[] = $rowOut;
+                $includedTotals['calories'] += (int) ($rowOut['calories'] ?? 0);
+                $includedTotals['protein_g'] += (float) ($rowOut['protein_g'] ?? 0.0);
+                $includedTotals['carbs_g'] += (float) ($rowOut['carbs_g'] ?? 0.0);
+                $includedTotals['fat_g'] += (float) ($rowOut['fat_g'] ?? 0.0);
+            }
+        }
+
+        $includedTotals['protein_g'] = round($includedTotals['protein_g'], 1);
+        $includedTotals['carbs_g'] = round($includedTotals['carbs_g'], 1);
+        $includedTotals['fat_g'] = round($includedTotals['fat_g'], 1);
+
+        return [
+            'success'                            => true,
+            'provider'                           => 'verified_food_library',
+            'meal_id'                            => null,
+            'food_id'                            => (int) $foodRow['food_id'],
+            'verified_food_id'                   => (int) $foodRow['food_id'],
+            'recipe_version'                     => (int) ($foodRow['recipe_version'] ?? 1),
+            'serving_size'                       => (string) ($foodRow['serving_size'] ?? '1 serving'),
+            'nutrition_source'                   => $foodRow['nutrition_source'] ?? null,
+            'servings'                           => $serv,
+            'verified_food_name'                 => (string) $foodRow['name'],
+            'recipe_notes'                       => $foodRow['recipe_desc'] ?? null,
+            'snapshot_totals'                    => null,
+            'included_ingredient_totals'         => $includedTotals,
+            'has_unverified_ingredient'          => $hasUnverifiedIngredient,
+            'historical_ingredients_unavailable' => false,
+            'main_items'                         => $mainItems,
+            'optional_items'                     => $optionalItems,
+            'items'                              => array_merge($mainItems, $optionalItems),
+        ];
+    }
+
+    return ['success' => false, 'http_status' => 400, 'error' => 'A valid meal_id or food_id is required.'];
+}
+}
+
 function food_lookup_page(): void
 {
     header('Content-Type: application/json; charset=UTF-8');
@@ -151,6 +446,24 @@ function food_lookup_page(): void
             echo json_encode(['success' => false, 'error' => 'Import failed: ' . $e->getMessage()]);
             exit;
         }
+    }
+
+    // Action 3: Planned meal decomposition by exact meal_id or food_id (does not require a text query)
+    if ($action === 'decompose_meal') {
+        $mealId = (int) ($_GET['meal_id'] ?? $_POST['meal_id'] ?? 0);
+        $requestedFoodId = (int) ($_GET['food_id'] ?? $_POST['food_id'] ?? 0);
+        $requestedServings = isset($_GET['servings']) || isset($_POST['servings'])
+            ? (float) ($_GET['servings'] ?? $_POST['servings'])
+            : null;
+        $userGymId = get_user_gym_id($user);
+
+        $res = resolve_planned_meal_details(db(), (int) $user['user_id'], $mealId, $requestedFoodId, $requestedServings, $userGymId);
+        if (!empty($res['http_status'])) {
+            http_response_code((int) $res['http_status']);
+            unset($res['http_status']);
+        }
+        echo json_encode($res);
+        exit;
     }
 
     if (empty($query)) {
@@ -468,118 +781,6 @@ function food_lookup_page(): void
     }
 
 
-
-    if ($action === 'decompose_meal') {
-        $mealFood = trim((string)($_GET['food'] ?? $_POST['food'] ?? $query));
-        $calories = max(0, (float)($_GET['calories'] ?? $_POST['calories'] ?? 0));
-        $protein = max(0.0, (float)($_GET['protein_g'] ?? $_POST['protein_g'] ?? 0));
-        $carbs = max(0.0, (float)($_GET['carbs_g'] ?? $_POST['carbs_g'] ?? 0));
-        $fat = max(0.0, (float)($_GET['fat_g'] ?? $_POST['fat_g'] ?? 0));
-
-        require_once __DIR__ . '/../../core/food_ingredients.php';
-
-        // 1. Strip portion prefix e.g. "292g of " or "1 bowl of " or "1 serving of "
-        $cleanName = trim(preg_replace('/\b(\d+g|\d+\s*g|\d+\s*ml|\d+\s*oz|\d+\s*plate|\d+\s*bowl|\d+\s*cup|\d+\s*serving|\d+\s*servings)\s*(?:of\s*)?/i', '', $mealFood));
-
-        // 2. Query food_items database table for matching gym or system recipe
-        $gymId = get_user_gym_id($user);
-        $stmt = db()->prepare('
-            SELECT * FROM food_items 
-            WHERE (? IS NULL OR gym_id = ? OR gym_id IS NULL OR gym_id = 0) 
-              AND (name = ? OR name LIKE ? OR ? LIKE CONCAT("%", name, "%"))
-              AND (verification_status = "verified")
-            ORDER BY (gym_id IS NOT NULL AND gym_id > 0) DESC, (name = ?) DESC LIMIT 1
-        ');
-        $stmt->execute([$gymId, $gymId, $cleanName, '%' . $cleanName . '%', $cleanName, $cleanName]);
-        $foodRow = $stmt->fetch(PDO::FETCH_ASSOC);
-
-        $recipeNotes = $foodRow['recipe_desc'] ?? null;
-        $verifiedName = $foodRow['name'] ?? null;
-        $targetCalories = $calories > 0 ? $calories : (!empty($foodRow['calories']) ? (float)$foodRow['calories'] : 500);
-        $targetProtein  = $protein > 0 ? $protein : (!empty($foodRow['protein_g']) ? (float)$foodRow['protein_g'] : 30);
-        $targetCarbs    = $carbs > 0 ? $carbs : (!empty($foodRow['carbs_g']) ? (float)$foodRow['carbs_g'] : 45);
-        $targetFat      = $fat > 0 ? $fat : (!empty($foodRow['fat_g']) ? (float)$foodRow['fat_g'] : 15);
-
-        if ($foodRow) {
-            $ingredientsStruct = get_food_ingredients($foodRow);
-        } else {
-            $ingredientsStruct = get_food_ingredients(['name' => $cleanName, 'recipe_desc' => $cleanName]);
-        }
-
-        $rawItems = !empty($ingredientsStruct['all']) ? $ingredientsStruct['all'] : [];
-
-        if (empty($rawItems)) {
-            // Split by comma, "with", "and", "&", or "+"
-            $parts = preg_split('/,|(\band\b)|(\bwith\b)|&|\+/i', $cleanName);
-            foreach ($parts as $p) {
-                $p = trim($p);
-                if (!empty($p) && strlen($p) > 1) {
-                    $rawItems[] = ['name' => $p, 'measure' => '1 portion'];
-                }
-            }
-        }
-
-        if (empty($rawItems)) {
-            $rawItems[] = ['name' => $cleanName ?: $mealFood, 'measure' => '1 serving'];
-        }
-
-        // 3. Calculate authentic USDA/real-world nutrition for each ingredient
-        $items = [];
-        foreach ($rawItems as $idx => $ing) {
-            $ingName = trim((string)($ing['name'] ?? 'Ingredient'));
-            $portion = trim((string)($ing['measure'] ?? ''));
-            $amtStr = trim((string)($ing['amount'] ?? ''));
-            $unitStr = trim((string)($ing['unit'] ?? ''));
-
-            if (empty($portion)) {
-                $portion = $amtStr ? ($amtStr . ($unitStr ? ' ' . $unitStr : '')) : '1 portion';
-            }
-
-            // Authentic USDA-standard nutrition calculation
-            $nut = calculate_ingredient_nutrition($ingName, $amtStr, $unitStr, $portion);
-
-            // Compute realistic serving size in grams
-            $servingG = 100.0;
-            if (is_numeric($amtStr) && (float)$amtStr > 0 && preg_match('/^g\b|^gram/i', $unitStr)) {
-                $servingG = (float)$amtStr;
-            } elseif (preg_match('/(\d+[\.\d]*)\s*g\b/i', $portion, $gm)) {
-                $servingG = (float)$gm[1];
-            } elseif (preg_match('/tbsp/i', $portion . ' ' . $unitStr)) {
-                $servingG = 15.0 * (is_numeric($amtStr) ? (float)$amtStr : 1.0);
-            } elseif (preg_match('/tsp/i', $portion . ' ' . $unitStr)) {
-                $servingG = 5.0 * (is_numeric($amtStr) ? (float)$amtStr : 1.0);
-            } elseif (preg_match('/cup/i', $portion . ' ' . $unitStr)) {
-                $servingG = 240.0 * (is_numeric($amtStr) ? (float)$amtStr : 1.0);
-            } elseif (preg_match('/scoop/i', $portion . ' ' . $unitStr)) {
-                $servingG = 30.0 * (is_numeric($amtStr) ? (float)$amtStr : 1.0);
-            } elseif ($nut['calories'] === 0) {
-                $servingG = 0.0;
-            }
-
-            $items[] = [
-                'name' => ucwords($ingName),
-                'portion' => $portion,
-                'serving_size_g' => round($servingG, 1),
-                'calories' => $nut['calories'],
-                'protein_g' => $nut['protein_g'],
-                'carbs_g' => $nut['carbs_g'],
-                'fat_g' => $nut['fat_g'],
-                'fiber_g' => $nut['fiber_g'] ?? 0.0,
-                'sodium_mg' => $nut['sodium_mg'] ?? 0,
-                'is_optional' => !empty($ing['is_optional'])
-            ];
-        }
-
-        echo json_encode([
-            'success' => true,
-            'provider' => $foodRow ? 'gym_food_library' : 'master_recipes',
-            'verified_food_name' => $verifiedName ?: $cleanName,
-            'recipe_notes' => $recipeNotes,
-            'query' => $mealFood,
-            'items' => $items
-        ]);
-        exit;
-    }
 
     echo json_encode(['success' => false, 'error' => 'Invalid action. Specify api_ninjas, calorieninjas, or decompose_meal.']);
     exit;

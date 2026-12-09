@@ -268,34 +268,72 @@ let searchDebounce = null;
 // memberRestriction defined from FT_DIET_BUILDER_CONFIG
 
 function isDietaryCompatible(foodRestriction, targetRestriction) {
+    // Server already strictly pre-filters localFoods via centralized eligibility service.
+    // Do NOT weaken halal/allergen/restriction checks client-side.
     if (!targetRestriction || targetRestriction === 'none' || targetRestriction === 'all') {
         return true;
     }
     const r = (foodRestriction || 'none').toLowerCase().trim();
     const target = targetRestriction.toLowerCase().trim();
-
     if (r === target) return true;
-
-    // Vegan dishes are suitable for vegetarian, pescatarian, halal
     if (target === 'vegetarian') {
         return r === 'vegetarian' || r === 'vegan';
     }
     if (target === 'pescatarian') {
         return r === 'pescatarian' || r === 'vegetarian' || r === 'vegan';
     }
-    if (target === 'halal') {
-        return r === 'halal' || r === 'vegetarian' || r === 'vegan';
-    }
-    if (target === 'vegan') {
-        return r === 'vegan';
-    }
-    if (target === 'keto') {
-        return r === 'keto';
-    }
-    if (target === 'gluten-free') {
-        return r === 'gluten-free';
-    }
     return false;
+}
+
+let selectedLocalFoodObj = null;
+
+function toggleCustomProfessionalMode(isCustom) {
+    const modeInput = document.getElementById('meal_entry_mode');
+    const foodIdInput = document.getElementById('selected_food_id');
+    const servingsWrap = document.getElementById('catalog_servings_wrap');
+    const pInput = document.getElementById('calc_p');
+    const cInput = document.getElementById('calc_c');
+    const fInput = document.getElementById('calc_f');
+
+    if (isCustom) {
+        selectedLocalFoodId = null;
+        selectedLocalFoodObj = null;
+        if (foodIdInput) foodIdInput.value = '';
+        if (modeInput) modeInput.value = 'custom_professional';
+        if (servingsWrap) servingsWrap.style.display = 'none';
+        [pInput, cInput, fInput].forEach(el => { if (el) el.readOnly = false; });
+    } else {
+        if (modeInput) modeInput.value = 'catalog';
+    }
+}
+
+function onCatalogServingsChange() {
+    if (!selectedLocalFoodObj) return;
+    const servingsInput = document.getElementById('meal_servings');
+    let servings = parseFloat(servingsInput?.value || '1');
+    if (isNaN(servings) || servings < 0.25) servings = 0.25;
+    if (servings > 5) servings = 5;
+
+    const pInput = document.getElementById('calc_p');
+    const cInput = document.getElementById('calc_c');
+    const fInput = document.getElementById('calc_f');
+    const calsInput = document.getElementById('calc_cals');
+    const foodItemsInput = document.getElementById('meal_food_items');
+
+    const baseCals = parseFloat(selectedLocalFoodObj.calories) || 0;
+    const basePro  = parseFloat(selectedLocalFoodObj.protein_g) || 0;
+    const baseCarb = parseFloat(selectedLocalFoodObj.carbs_g) || 0;
+    const baseFat  = parseFloat(selectedLocalFoodObj.fat_g) || 0;
+
+    if (calsInput) calsInput.value = Math.round(baseCals * servings);
+    if (pInput) pInput.value = Math.round(basePro * servings * 10) / 10;
+    if (cInput) cInput.value = Math.round(baseCarb * servings * 10) / 10;
+    if (fInput) fInput.value = Math.round(baseFat * servings * 10) / 10;
+    if (foodItemsInput) {
+        const baseServing = selectedLocalFoodObj.serving_size || '1 serving';
+        const prefix = Math.abs(servings - 1) < 0.01 ? baseServing : `${servings}x ${baseServing}`;
+        foodItemsInput.value = `${prefix} of ${selectedLocalFoodObj.name}`;
+    }
 }
 
 let selectedLocalFoodId = null;
@@ -408,6 +446,17 @@ function clearLocalFoodSelection(event) {
         event.stopPropagation();
     }
     selectedLocalFoodId = null;
+    selectedLocalFoodObj = null;
+    const foodIdInput = document.getElementById('selected_food_id');
+    const modeInput = document.getElementById('meal_entry_mode');
+    const servingsWrap = document.getElementById('catalog_servings_wrap');
+    const servingsInput = document.getElementById('meal_servings');
+    const customToggle = document.getElementById('toggle_custom_professional_entry');
+    if (foodIdInput) foodIdInput.value = '';
+    if (modeInput) modeInput.value = (customToggle && customToggle.checked) ? 'custom_professional' : 'catalog';
+    if (servingsWrap) servingsWrap.style.display = 'none';
+    if (servingsInput) servingsInput.value = '1';
+
     const triggerLabel = document.getElementById('food_trigger_label');
     const clearBtn = document.getElementById('food_trigger_clear');
     const mealTypeSelect = document.getElementById('meal_type_select');
@@ -426,9 +475,9 @@ function clearLocalFoodSelection(event) {
     document.querySelectorAll('.custom-food-item').forEach(el => el.classList.remove('is-selected'));
 
     if (foodItemsInput) foodItemsInput.value = '';
-    if (pInput) pInput.value = 0;
-    if (cInput) cInput.value = 0;
-    if (fInput) fInput.value = 0;
+    if (pInput) { pInput.value = 0; pInput.readOnly = false; }
+    if (cInput) { cInput.value = 0; cInput.readOnly = false; }
+    if (fInput) { fInput.value = 0; fInput.readOnly = false; }
     if (calsInput) calsInput.value = 0;
     if (imgInput) imgInput.value = '';
 
@@ -442,7 +491,6 @@ function clearLocalFoodSelection(event) {
 function updateLocalFoodDropdown() {
     const mealTypeSelect = document.getElementById('meal_type_select');
     const listContainer = document.getElementById('custom_food_list');
-    const showAllCheck = document.getElementById('show_all_restrictions');
     const countBadge = document.getElementById('food_trigger_badge');
     const countSpan = document.getElementById('library_item_count');
     const triggerLabel = document.getElementById('food_trigger_label');
@@ -450,15 +498,13 @@ function updateLocalFoodDropdown() {
     if (!listContainer || !mealTypeSelect) return;
 
     const currentMealType = mealTypeSelect.value;
-    const filterByDiet = !showAllCheck || !showAllCheck.checked;
-    const activeRestriction = filterByDiet ? memberRestriction : 'all';
 
+    // localFoods is already strictly pre-filtered server-side for verification, gym scope, and all member restrictions
     const seenNames = new Set();
     const matchingFoods = [];
     for (const f of localFoods) {
         const matchesType = !currentMealType || f.meal_type.toLowerCase() === currentMealType.toLowerCase();
-        const matchesDiet = isDietaryCompatible(f.dietary_restriction, activeRestriction);
-        if (matchesType && matchesDiet) {
+        if (matchesType) {
             const normName = (f.name || '').trim().toLowerCase();
             if (!seenNames.has(normName)) {
                 seenNames.add(normName);
@@ -471,8 +517,8 @@ function updateLocalFoodDropdown() {
         countBadge.textContent = matchingFoods.length;
     }
     if (countSpan) {
-        const dietNote = (filterByDiet && memberRestriction !== 'none') ? ` (${memberRestriction.replace('-', ' ')})` : '';
-        countSpan.textContent = `${matchingFoods.length} dish${matchingFoods.length === 1 ? '' : 'es'} available${dietNote}`;
+        const dietNote = (memberRestriction && memberRestriction !== 'none') ? ` (${memberRestriction.replace(/-/g, ' ')})` : '';
+        countSpan.textContent = `${matchingFoods.length} verified dish${matchingFoods.length === 1 ? '' : 'es'} available${dietNote}`;
     }
 
     // Reset or update trigger label
@@ -551,6 +597,18 @@ function updateLocalFoodDropdown() {
 }
 
 function selectFoodItem(item, syncMealType = true) {
+    selectedLocalFoodObj = item;
+    const foodIdInput = document.getElementById('selected_food_id');
+    const modeInput = document.getElementById('meal_entry_mode');
+    const servingsWrap = document.getElementById('catalog_servings_wrap');
+    const servingsInput = document.getElementById('meal_servings');
+    const customToggle = document.getElementById('toggle_custom_professional_entry');
+    if (foodIdInput) foodIdInput.value = item.food_id || '';
+    if (modeInput) modeInput.value = 'catalog';
+    if (customToggle) customToggle.checked = false;
+    if (servingsWrap) servingsWrap.style.display = 'block';
+    if (servingsInput) servingsInput.value = '1';
+
     const foodItemsInput = document.getElementById('meal_food_items');
     const pInput = document.getElementById('calc_p');
     const cInput = document.getElementById('calc_c');
@@ -570,9 +628,9 @@ function selectFoodItem(item, syncMealType = true) {
     if (foodItemsInput) {
         foodItemsInput.value = item.serving_size ? `${item.serving_size} of ${name}` : name;
     }
-    if (pInput) pInput.value = pro;
-    if (cInput) cInput.value = carbs;
-    if (fInput) fInput.value = fat;
+    if (pInput) { pInput.value = pro; pInput.readOnly = true; }
+    if (cInput) { cInput.value = carbs; cInput.readOnly = true; }
+    if (fInput) { fInput.value = fat; fInput.readOnly = true; }
     if (calsInput) calsInput.value = cals;
     if (imgInput) imgInput.value = img;
 

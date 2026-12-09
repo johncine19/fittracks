@@ -811,20 +811,28 @@ function escapeHtml(str) {
 
 
 /**
- * Confirmation Alert for Approving a Custom Food Submission
+ * Confirmation Alert for Approving a Food Submission (Platform or Gym)
  */
-function confirmApproveFood(foodId, foodName, returnTab = 'verifications') {
+function confirmApproveFood(foodId, foodName, returnTab = 'verifications', expectedRecipeVersion = null) {
     const csrfToken = (window.FOOD_LIBRARY_CONFIG && window.FOOD_LIBRARY_CONFIG.csrfToken)
         ? window.FOOD_LIBRARY_CONFIG.csrfToken
         : (document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '');
 
     if (typeof Swal !== 'undefined') {
         Swal.fire({
-            title: 'Approve Custom Food?',
-            html: `Are you sure you want to approve <strong>${escapeHtml(foodName)}</strong>?<br><span style="font-size:12.5px; color:var(--muted); margin-top:6px; display:inline-block;">This custom food will be verified and published to the gym catalog.</span>`,
+            title: 'Approve Food for Catalog?',
+            html: `
+                <div style="text-align:left; font-size:13px;">
+                    <p style="margin:0 0 10px 0;">Confirm nutrition, ingredient, and dietary tag review for <strong>${escapeHtml(foodName)}</strong>.</p>
+                    <label style="display:block; font-size:12px; color:var(--muted); margin-bottom:4px;">Reviewer Credentials (required, e.g. RND / RD / Nutritionist)</label>
+                    <input id="swal_reviewer_creds" type="text" class="swal2-input" style="margin:0 0 10px 0; width:100%; box-sizing:border-box; font-size:13px;" placeholder="e.g., RND #12345 / Qualified Nutrition Reviewer">
+                    <label style="display:block; font-size:12px; color:var(--muted); margin-bottom:4px;">Review Notes (mandatory for Halal / Gluten-Free / Dairy-Free / Nut-Allergy claims)</label>
+                    <textarea id="swal_review_notes" class="swal2-textarea" style="margin:0; width:100%; box-sizing:border-box; height:72px; font-size:13px;" placeholder="Document USDA/FDC verification, halal sourcing/certification, product-label checks, and cross-contact review..."></textarea>
+                </div>
+            `,
             icon: 'question',
             showCancelButton: true,
-            confirmButtonText: 'Yes, Approve',
+            confirmButtonText: 'Approve & Mark Verified',
             cancelButtonText: 'Cancel',
             confirmButtonColor: '#84cc16',
             cancelButtonColor: '#64748b',
@@ -832,15 +840,33 @@ function confirmApproveFood(foodId, foodName, returnTab = 'verifications') {
             color: 'var(--ink)',
             customClass: {
                 confirmButton: 'btn-swal-approve'
+            },
+            preConfirm: () => {
+                const credentials = (document.getElementById('swal_reviewer_creds')?.value || '').trim();
+                const notes = (document.getElementById('swal_review_notes')?.value || '').trim();
+                if (credentials.length < 3) {
+                    Swal.showValidationMessage('Reviewer credentials/qualifications are required.');
+                    return false;
+                }
+                return {
+                    credentials: credentials,
+                    notes: notes,
+                    expectedRecipeVersion: expectedRecipeVersion
+                };
             }
         }).then((result) => {
             if (result.isConfirmed) {
-                submitFoodVerificationForm('approve_food', foodId, returnTab, csrfToken);
+                submitFoodVerificationForm('approve_food', foodId, returnTab, csrfToken, null, result.value || {});
             }
         });
     } else {
-        if (confirm(`Are you sure you want to approve "${foodName}"?`)) {
-            submitFoodVerificationForm('approve_food', foodId, returnTab, csrfToken);
+        const creds = prompt(`Enter reviewer credentials for "${foodName}" (required):`);
+        if (creds && creds.trim().length >= 3) {
+            submitFoodVerificationForm('approve_food', foodId, returnTab, csrfToken, null, {
+                credentials: creds.trim(),
+                notes: '',
+                expectedRecipeVersion: expectedRecipeVersion
+            });
         }
     }
 }
@@ -900,7 +926,7 @@ function promptRejectFood(foodId, foodName, returnTab = 'verifications', isCurre
     }
 }
 
-function submitFoodVerificationForm(action, foodId, returnTab, csrfToken, rejectionReason = null) {
+function submitFoodVerificationForm(action, foodId, returnTab, csrfToken, rejectionReason = null, reviewMeta = null) {
     const form = document.createElement('form');
     form.method = 'POST';
     form.action = 'index.php?page=food_library&tab=' + encodeURIComponent(returnTab);
@@ -914,6 +940,17 @@ function submitFoodVerificationForm(action, foodId, returnTab, csrfToken, reject
     `;
     if (rejectionReason !== null) {
         html += `<input type="hidden" name="rejection_reason" value="${escapeHtml(rejectionReason)}">`;
+    }
+    if (reviewMeta && typeof reviewMeta === 'object') {
+        if (reviewMeta.credentials) {
+            html += `<input type="hidden" name="reviewer_credentials" value="${escapeHtml(reviewMeta.credentials)}">`;
+        }
+        if (reviewMeta.notes) {
+            html += `<input type="hidden" name="review_notes" value="${escapeHtml(reviewMeta.notes)}">`;
+        }
+        if (reviewMeta.expectedRecipeVersion) {
+            html += `<input type="hidden" name="expected_recipe_version" value="${escapeHtml(String(reviewMeta.expectedRecipeVersion))}">`;
+        }
     }
     form.innerHTML = html;
     document.body.appendChild(form);
@@ -948,7 +985,7 @@ function initMobileFoodTabDropdown() {
     if (isPlatformAdmin) {
         items.push({
             id: 'verifications',
-            label: pendingCount > 0 ? ('Custom Food Approvals (' + pendingCount + ')') : 'Custom Food Approvals',
+            label: pendingCount > 0 ? ('Food Review & Approvals (' + pendingCount + ')') : 'Food Review & Approvals',
             subtitle: pendingCount > 0 ? (pendingCount + ' pending') : '',
             icon: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>'
         });

@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-require __DIR__ . '/../vendor/autoload.php';
+require_once __DIR__ . '/../vendor/autoload.php';
 $dotenv = Dotenv\Dotenv::createImmutable(__DIR__ . '/../');
 $dotenv->safeLoad();
 
@@ -39,21 +39,21 @@ header('Referrer-Policy: strict-origin-when-cross-origin');
 header("Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' blob: https://accounts.google.com/gsi/client https://apis.google.com cdn.jsdelivr.net cdnjs.cloudflare.com unpkg.com https://static.cloudflareinsights.com; worker-src 'self' blob:; style-src 'self' 'unsafe-inline' fonts.googleapis.com https://accounts.google.com/gsi/style cdn.jsdelivr.net cdnjs.cloudflare.com unpkg.com; img-src 'self' data: blob: *.imagekit.io res.cloudinary.com images.unsplash.com *.unsplash.com *.wikimedia.org https://*.googleusercontent.com https://ssl.gstatic.com *.basemaps.cartocdn.com *.cartocdn.com *.tile.openstreetmap.org *.openstreetmap.org; font-src 'self' fonts.gstatic.com; connect-src 'self' https://accounts.google.com cdn.jsdelivr.net *.jsdelivr.net cdnjs.cloudflare.com unpkg.com https://cloudflareinsights.com *.basemaps.cartocdn.com *.cartocdn.com *.tile.openstreetmap.org https://nominatim.openstreetmap.org; frame-src 'self' https://accounts.google.com https://www.youtube.com https://www.youtube-nocookie.com; object-src 'none';");
 
 require_once __DIR__ . '/helpers.php';
-require __DIR__ . '/encryption.php';
-require __DIR__ . '/../config/config.php';
-require __DIR__ . '/database.php';
-require __DIR__ . '/redis.php';
-require __DIR__ . '/SessionDbHandler.php';
-require __DIR__ . '/SessionRedisHandler.php';
+require_once __DIR__ . '/encryption.php';
+require_once __DIR__ . '/../config/config.php';
+require_once __DIR__ . '/database.php';
+require_once __DIR__ . '/redis.php';
+require_once __DIR__ . '/SessionDbHandler.php';
+require_once __DIR__ . '/SessionRedisHandler.php';
 require_once __DIR__ . '/Queue.php';
-require __DIR__ . '/Cache.php';
-require __DIR__ . '/emails.php';
-require __DIR__ . '/xendit.php';
-require __DIR__ . '/verification_policy.php';
-require __DIR__ . '/didit.php';
-require __DIR__ . '/document_ocr.php';
+require_once __DIR__ . '/Cache.php';
+require_once __DIR__ . '/emails.php';
+require_once __DIR__ . '/xendit.php';
+require_once __DIR__ . '/verification_policy.php';
+require_once __DIR__ . '/didit.php';
+require_once __DIR__ . '/document_ocr.php';
 
-require __DIR__ . '/seeds.php';
+require_once __DIR__ . '/seeds.php';
 $seedLockFile = __DIR__ . '/../storage/.seeded.lock';
 if (!file_exists($seedLockFile)) {
     try {
@@ -155,27 +155,28 @@ if (!empty($_SESSION['user_id'])) {
     }
 }
 ob_start(); // Buffer all output so setup_error() can set HTTP headers even mid-render
-require __DIR__ . '/csrf.php';
-require __DIR__ . '/validators.php';
-require __DIR__ . '/rate_limiter.php';
-require __DIR__ . '/file_handler.php';
-require __DIR__ . '/email_verification.php';
-require __DIR__ . '/engagement_engine.php';
-require __DIR__ . '/perks_service.php';
-require __DIR__ . '/food_ingredients.php';
-require __DIR__ . '/notifications.php';
-require __DIR__ . '/subscription_service.php';
-require __DIR__ . '/nutrition_service.php';
-require __DIR__ . '/review_service.php';
-require __DIR__ . '/goal_service.php';
-require __DIR__ . '/plan_service.php';
-require __DIR__ . '/../views/layout.php';
-require __DIR__ . '/auth.php';
-require __DIR__ . '/../views/components.php';
-require __DIR__ . '/../views/components/floating_rating_modal.php';
+require_once __DIR__ . '/csrf.php';
+require_once __DIR__ . '/validators.php';
+require_once __DIR__ . '/rate_limiter.php';
+require_once __DIR__ . '/file_handler.php';
+require_once __DIR__ . '/email_verification.php';
+require_once __DIR__ . '/engagement_engine.php';
+require_once __DIR__ . '/perks_service.php';
+require_once __DIR__ . '/food_ingredients.php';
+require_once __DIR__ . '/food_eligibility_service.php';
+require_once __DIR__ . '/notifications.php';
+require_once __DIR__ . '/subscription_service.php';
+require_once __DIR__ . '/nutrition_service.php';
+require_once __DIR__ . '/review_service.php';
+require_once __DIR__ . '/goal_service.php';
+require_once __DIR__ . '/plan_service.php';
+require_once __DIR__ . '/../views/layout.php';
+require_once __DIR__ . '/auth.php';
+require_once __DIR__ . '/../views/components.php';
+require_once __DIR__ . '/../views/components/floating_rating_modal.php';
 
 // --- Shared (used by multiple roles) ---
-require __DIR__ . '/../pages/shared/exercise.php';
-require __DIR__ . '/../pages/shared/workouts.php';
-require __DIR__ . '/../pages/shared/messages.php';
-require __DIR__ . '/../pages/shared/notifications.php';
+require_once __DIR__ . '/../pages/shared/exercise.php';
+require_once __DIR__ . '/../pages/shared/workouts.php';
+require_once __DIR__ . '/../pages/shared/messages.php';
+require_once __DIR__ . '/../pages/shared/notifications.php';

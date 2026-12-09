@@ -2383,26 +2383,82 @@ function sync_trainer_assignments_with_memberships(?int $memberUserId = null): a
 // Rating & Review Service moved to core/review_service.php
 
 /**
- * Synchronizes a food item's dietary restriction to the food_dietary_restrictions junction table.
+ * Synchronizes a food item's dietary restrictions to the food_dietary_restrictions junction table.
+ * Rejects unknown restriction slugs, respects caller-owned transactions, and propagates exceptions.
  */
-function sync_food_dietary_restrictions(int $foodId, string $restriction): void
+function sync_food_dietary_restrictions(int $foodId, string|array $restrictions, ?PDO $pdo = null): void
 {
     if ($foodId <= 0) {
         return;
     }
-    $pdo = db();
+    $conn = $pdo ?? db();
+    $ownsTx = !$conn->inTransaction();
     try {
-        $norm = strtolower(str_replace(['-', ' '], '_', trim($restriction)));
-        $rId = (int) scalar('SELECT restriction_id FROM dietary_restrictions WHERE name = ? LIMIT 1', [$norm]);
-        if (!$rId) {
-            $rId = (int) scalar('SELECT restriction_id FROM dietary_restrictions WHERE name = "none" LIMIT 1');
+        if (function_exists('parse_member_dietary_restrictions')) {
+            $parsed = parse_member_dietary_restrictions($restrictions);
+            if (empty($parsed['valid'])) {
+                throw new InvalidArgumentException(
+                    'Unsupported dietary restriction tag(s): ' . implode(', ', $parsed['unknown'] ?? [])
+                );
+            }
+            $canonicalSlugs = !empty($parsed['restrictions']) ? $parsed['restrictions'] : ['none'];
+        } else {
+            $rawList = is_array($restrictions) ? $restrictions : explode(',', (string) $restrictions);
+            $canonicalSlugs = [];
+            foreach ($rawList as $rawItem) {
+                $rawTrim = trim((string) $rawItem);
+                if ($rawTrim !== '') {
+                    $canonicalSlugs[] = strtolower(str_replace(['_', ' '], '-', $rawTrim));
+                }
+            }
+            if (empty($canonicalSlugs)) {
+                $canonicalSlugs = ['none'];
+            }
         }
-        if ($rId > 0) {
-            $pdo->prepare('DELETE FROM food_dietary_restrictions WHERE food_id = ?')->execute([$foodId]);
-            $pdo->prepare('INSERT INTO food_dietary_restrictions (food_id, restriction_id) VALUES (?, ?)')->execute([$foodId, $rId]);
+
+        $rIds = [];
+        $lookupStmt = $conn->prepare('SELECT restriction_id FROM dietary_restrictions WHERE name IN (?, ?) LIMIT 1');
+        foreach ($canonicalSlugs as $normHyphen) {
+            $normSnake = str_replace('-', '_', $normHyphen);
+            $lookupStmt->execute([$normSnake, $normHyphen]);
+            $rId = (int) ($lookupStmt->fetchColumn() ?: 0);
+            if ($rId > 0) {
+                $rIds[$rId] = $rId;
+            } elseif ($normHyphen !== 'none') {
+                throw new RuntimeException("Dietary restriction '{$normHyphen}' is not seeded in dietary_restrictions.");
+            }
+        }
+        if (empty($rIds)) {
+            $noneStmt = $conn->prepare('SELECT restriction_id FROM dietary_restrictions WHERE name = ? LIMIT 1');
+            $noneStmt->execute(['none']);
+            $noneId = (int) ($noneStmt->fetchColumn() ?: 0);
+            if ($noneId > 0) {
+                $rIds[$noneId] = $noneId;
+            }
+        }
+        if (!empty($rIds)) {
+            if ($ownsTx) {
+                $conn->beginTransaction();
+            }
+            $conn->prepare('DELETE FROM food_dietary_restrictions WHERE food_id = ?')->execute([$foodId]);
+            $driver = (string) $conn->getAttribute(PDO::ATTR_DRIVER_NAME);
+            $insSql = $driver === 'sqlite'
+                ? 'INSERT OR IGNORE INTO food_dietary_restrictions (food_id, restriction_id) VALUES (?, ?)'
+                : 'INSERT IGNORE INTO food_dietary_restrictions (food_id, restriction_id) VALUES (?, ?)';
+            $ins = $conn->prepare($insSql);
+            foreach ($rIds as $rid) {
+                $ins->execute([$foodId, $rid]);
+            }
+            if ($ownsTx) {
+                $conn->commit();
+            }
         }
     } catch (Throwable $e) {
+        if ($ownsTx && $conn->inTransaction()) {
+            $conn->rollBack();
+        }
         error_log('sync_food_dietary_restrictions error: ' . $e->getMessage());
+        throw $e;
     }
 }
 

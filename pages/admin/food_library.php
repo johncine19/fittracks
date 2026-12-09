@@ -19,6 +19,783 @@ if (!function_exists('render_food_verification_badge')) {
     }
 }
 
+if (!function_exists('food_item_material_fields_changed')) {
+function food_item_material_fields_changed(array $existing, array $incoming): bool
+{
+    $strCmp = static fn($a, $b): bool => trim((string) ($a ?? '')) !== trim((string) ($b ?? ''));
+    $numCmp = static fn($a, $b): bool => round((float) ($a ?? 0), 1) !== round((float) ($b ?? 0), 1);
+
+    if ($strCmp($existing['name'] ?? '', $incoming['name'] ?? '')) return true;
+    if (strtolower(trim((string) ($existing['meal_type'] ?? ''))) !== strtolower(trim((string) ($incoming['meal_type'] ?? '')))) return true;
+    if (strtolower(trim((string) ($existing['dietary_restriction'] ?? 'none'))) !== strtolower(trim((string) ($incoming['dietary_restriction'] ?? 'none')))) return true;
+    if ($strCmp($existing['serving_size'] ?? '', $incoming['serving_size'] ?? '')) return true;
+    if ((int) ($existing['calories'] ?? 0) !== (int) ($incoming['calories'] ?? 0)) return true;
+    if ($numCmp($existing['protein_g'] ?? 0, $incoming['protein_g'] ?? 0)) return true;
+    if ($numCmp($existing['carbs_g'] ?? 0, $incoming['carbs_g'] ?? 0)) return true;
+    if ($numCmp($existing['fat_g'] ?? 0, $incoming['fat_g'] ?? 0)) return true;
+    if ($strCmp($existing['recipe_desc'] ?? '', $incoming['recipe_desc'] ?? '')) return true;
+    if ($strCmp($existing['ingredients'] ?? '', $incoming['ingredients'] ?? '')) return true;
+    if (array_key_exists('nutrition_source', $incoming) && $strCmp($existing['nutrition_source'] ?? '', $incoming['nutrition_source'] ?? '')) return true;
+
+    return false;
+}
+}
+
+if (!function_exists('create_food_item_record')) {
+function create_food_item_record(PDO $pdo, array $data, int $actorUserId, string $actorRole, ?int $gymId): array
+{
+    $name = trim((string) ($data['name'] ?? ''));
+    if ($name === '') {
+        return ['success' => false, 'error' => 'Food item name is required.'];
+    }
+
+    $mealType = (string) ($data['meal_type'] ?? 'Lunch');
+    $restriction = trim((string) ($data['dietary_restriction'] ?? '')) ?: 'none';
+    $servingSize = trim((string) ($data['serving_size'] ?? '')) ?: '1 serving';
+    $calories = max(0, (int) ($data['calories'] ?? 0));
+    $protein = max(0.0, (float) ($data['protein_g'] ?? 0));
+    $carbs = max(0.0, (float) ($data['carbs_g'] ?? 0));
+    $fat = max(0.0, (float) ($data['fat_g'] ?? 0));
+    $desc = trim((string) ($data['recipe_desc'] ?? '')) ?: null;
+    $imageUrl = trim((string) ($data['image_url'] ?? '')) ?: null;
+    $nutritionSource = trim((string) ($data['nutrition_source'] ?? '')) ?: null;
+    $ingredientsRaw = trim((string) ($data['ingredients_raw'] ?? ($data['ingredients'] ?? ''))) ?: null;
+
+    $parsedAll = [];
+    $ingredientsToSave = null;
+    if (!empty($ingredientsRaw)) {
+        if (function_exists('parse_ingredients_data')) {
+            $parsed = parse_ingredients_data($ingredientsRaw);
+            $parsedAll = $parsed['all'] ?? [];
+            $ingredientsToSave = !empty($parsedAll) ? json_encode($parsedAll) : $ingredientsRaw;
+        } else {
+            $ingredientsToSave = $ingredientsRaw;
+        }
+    }
+
+    $targetGymId = ($actorRole === 'platform_admin' && !empty($data['is_global'])) ? null : $gymId;
+    // Never auto-verify on create — even platform_admin items require explicit review & approval.
+    $initialStatus = 'unverified';
+    $sourceType = ($targetGymId === null) ? 'system' : 'custom';
+
+    $cols = [
+        'gym_id', 'name', 'meal_type', 'dietary_restriction', 'serving_size',
+        'calories', 'protein_g', 'carbs_g', 'fat_g', 'image_url', 'recipe_desc',
+        'ingredients', 'source', 'verification_status', 'created_by_user_id'
+    ];
+    $vals = [
+        $targetGymId, $name, $mealType, $restriction, $servingSize,
+        $calories, $protein, $carbs, $fat, $imageUrl, $desc,
+        $ingredientsToSave, $sourceType, $initialStatus, $actorUserId
+    ];
+
+    if (function_exists('food_items_has_column')) {
+        if (food_items_has_column($pdo, 'recipe_version')) {
+            $cols[] = 'recipe_version';
+            $vals[] = 1;
+        }
+        if (food_items_has_column($pdo, 'nutrition_source')) {
+            $cols[] = 'nutrition_source';
+            $vals[] = $nutritionSource;
+        }
+    }
+
+    $placeholders = implode(', ', array_fill(0, count($cols), '?'));
+    $colSql = implode(', ', $cols);
+
+    $ownsTx = !$pdo->inTransaction();
+    if ($ownsTx) {
+        $pdo->beginTransaction();
+    }
+    try {
+        $stmt = $pdo->prepare("INSERT INTO food_items ({$colSql}) VALUES ({$placeholders})");
+        $stmt->execute($vals);
+        $newFoodId = (int) $pdo->lastInsertId();
+
+        if ($newFoodId > 0) {
+            if (function_exists('sync_food_dietary_restrictions')) {
+                sync_food_dietary_restrictions($newFoodId, $data['restrictions_list'] ?? $restriction, $pdo);
+            }
+            if (!empty($parsedAll) && function_exists('save_food_ingredients')) {
+                save_food_ingredients($newFoodId, $parsedAll, $pdo);
+            }
+        }
+
+        if ($ownsTx) {
+            $pdo->commit();
+        }
+        return ['success' => true, 'food_id' => $newFoodId, 'verification_status' => $initialStatus];
+    } catch (Throwable $e) {
+        if ($ownsTx && $pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        return ['success' => false, 'error' => 'Failed to create food item: ' . $e->getMessage()];
+    }
+}
+}
+
+if (!function_exists('apply_food_item_edit')) {
+function apply_food_item_edit(PDO $pdo, int $foodId, array $data, int $actorUserId, string $actorRole, ?int $gymId): array
+{
+    $driver = '';
+    try {
+        $driver = (string) $pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
+    } catch (Throwable) {}
+    $lockClause = ($driver === 'mysql') ? ' FOR UPDATE' : '';
+
+    $ownsTx = !$pdo->inTransaction();
+    if ($ownsTx) {
+        $pdo->beginTransaction();
+    }
+    try {
+        $stmtEx = $pdo->prepare("SELECT * FROM food_items WHERE food_id = ?{$lockClause}");
+        $stmtEx->execute([$foodId]);
+        $existing = $stmtEx->fetch(PDO::FETCH_ASSOC);
+        if (!is_array($existing)) {
+            if ($ownsTx) $pdo->rollBack();
+            return ['success' => false, 'error' => 'Food item not found.'];
+        }
+
+        if (in_array($actorRole, ['gym_owner', 'trainer'], true) && (string) ($existing['gym_id'] ?? '') !== (string) $gymId) {
+            if ($ownsTx) $pdo->rollBack();
+            return ['success' => false, 'error' => 'Permission denied. You can only edit your own gym items.'];
+        }
+
+        $currentVersion = max(1, (int) ($existing['recipe_version'] ?? 1));
+        if (isset($data['expected_recipe_version']) && (int) $data['expected_recipe_version'] > 0 && (int) $data['expected_recipe_version'] !== $currentVersion) {
+            if ($ownsTx) $pdo->rollBack();
+            return [
+                'success' => false,
+                'conflict' => true,
+                'error' => "Concurrent edit conflict: food is currently at recipe version {$currentVersion} (expected {$data['expected_recipe_version']}). Please reload and try again.",
+            ];
+        }
+
+        $name = trim((string) ($data['name'] ?? $existing['name']));
+        if ($name === '') {
+            if ($ownsTx) $pdo->rollBack();
+            return ['success' => false, 'error' => 'Food item name is required.'];
+        }
+
+        // Load existing normalized restriction tags inside the transaction (fail closed on DB error)
+        $existingTagsMap = function_exists('load_food_restriction_tags_map') ? load_food_restriction_tags_map($pdo, [$foodId]) : [];
+        if ($existingTagsMap === null) {
+            if ($ownsTx) $pdo->rollBack();
+            return ['success' => false, 'error' => 'Unable to read existing dietary restrictions for this food item.'];
+        }
+        $existingNormTags = $existingTagsMap[$foodId] ?? [];
+        sort($existingNormTags);
+
+        // Determine final normalized & legacy restrictions consistently
+        $hasExplicitRestList = array_key_exists('restrictions_list', $data);
+        $hasExplicitLegacyRest = array_key_exists('dietary_restriction', $data);
+        if ($hasExplicitRestList) {
+            $rawProposedTags = $data['restrictions_list'];
+            if ($hasExplicitLegacyRest && trim((string) $data['dietary_restriction']) !== '' && normalize_dietary_restriction_slug((string) $data['dietary_restriction']) !== 'none') {
+                $rawProposedTags = is_array($rawProposedTags)
+                    ? array_merge([$data['dietary_restriction']], $rawProposedTags)
+                    : [$data['dietary_restriction'], $rawProposedTags];
+            }
+            $parsedProposed = parse_member_dietary_restrictions($rawProposedTags);
+            if (empty($parsedProposed['valid'])) {
+                if ($ownsTx) $pdo->rollBack();
+                return ['success' => false, 'error' => 'Unsupported dietary restriction tag(s): ' . implode(', ', $parsedProposed['unknown'])];
+            }
+            $finalNormTags = $parsedProposed['restrictions'];
+            sort($finalNormTags);
+            $restriction = !empty($finalNormTags) ? $finalNormTags[0] : 'none';
+            if ($hasExplicitLegacyRest) {
+                $legacySlug = normalize_dietary_restriction_slug((string) $data['dietary_restriction']);
+                if ($legacySlug !== 'none' && in_array($legacySlug, $finalNormTags, true)) {
+                    $restriction = $legacySlug;
+                }
+            }
+        } elseif ($hasExplicitLegacyRest) {
+            $parsedProposed = parse_member_dietary_restrictions((string) $data['dietary_restriction']);
+            if (empty($parsedProposed['valid'])) {
+                if ($ownsTx) $pdo->rollBack();
+                return ['success' => false, 'error' => 'Unsupported dietary restriction tag(s): ' . implode(', ', $parsedProposed['unknown'])];
+            }
+            $finalNormTags = $parsedProposed['restrictions'];
+            sort($finalNormTags);
+            $restriction = !empty($finalNormTags) ? $finalNormTags[0] : 'none';
+        } else {
+            $finalNormTags = $existingNormTags;
+            $restriction = trim((string) ($existing['dietary_restriction'] ?? 'none')) ?: 'none';
+        }
+
+        $normalizedRestrictionsChanged = ($finalNormTags !== $existingNormTags);
+
+        $mealType = (string) ($data['meal_type'] ?? $existing['meal_type']);
+        $servingSize = trim((string) ($data['serving_size'] ?? $existing['serving_size'])) ?: '1 serving';
+        $calories = max(0, (int) ($data['calories'] ?? $existing['calories']));
+        $protein = max(0.0, (float) ($data['protein_g'] ?? $existing['protein_g']));
+        $carbs = max(0.0, (float) ($data['carbs_g'] ?? $existing['carbs_g']));
+        $fat = max(0.0, (float) ($data['fat_g'] ?? $existing['fat_g']));
+        $desc = array_key_exists('recipe_desc', $data) ? (trim((string) $data['recipe_desc']) ?: null) : ($existing['recipe_desc'] ?? null);
+        $imageUrl = array_key_exists('image_url', $data) ? (trim((string) $data['image_url']) ?: null) : null;
+        $nutritionSource = array_key_exists('nutrition_source', $data)
+            ? (trim((string) $data['nutrition_source']) ?: null)
+            : ($existing['nutrition_source'] ?? null);
+
+        $ingredientsRaw = array_key_exists('ingredients_raw', $data)
+            ? (trim((string) $data['ingredients_raw']) ?: null)
+            : (array_key_exists('ingredients', $data) ? (trim((string) $data['ingredients']) ?: null) : ($existing['ingredients'] ?? null));
+
+        $parsedAll = [];
+        $ingredientsToSave = $ingredientsRaw;
+        if (!empty($ingredientsRaw) && function_exists('parse_ingredients_data')) {
+            $parsed = parse_ingredients_data($ingredientsRaw);
+            $parsedAll = $parsed['all'] ?? [];
+            if (!empty($parsedAll)) {
+                $ingredientsToSave = json_encode($parsedAll);
+            }
+        }
+
+        $incomingComparable = [
+            'name'                => $name,
+            'meal_type'           => $mealType,
+            'dietary_restriction' => $restriction,
+            'serving_size'        => $servingSize,
+            'calories'            => $calories,
+            'protein_g'           => $protein,
+            'carbs_g'             => $carbs,
+            'fat_g'               => $fat,
+            'recipe_desc'         => $desc,
+            'ingredients'         => $ingredientsToSave,
+            'nutrition_source'    => $nutritionSource,
+        ];
+
+        // Any material field change OR normalized restriction change invalidates prior approval for ALL roles
+        $materialChanged = food_item_material_fields_changed($existing, $incomingComparable) || $normalizedRestrictionsChanged;
+
+        $newVerificationStatus = (string) ($existing['verification_status'] ?? 'unverified');
+        $invalidateVerification = false;
+        $incrementVersion = false;
+        if ($materialChanged) {
+            $newVerificationStatus = 'unverified';
+            $invalidateVerification = true;
+            $incrementVersion = true;
+        }
+
+        $setClauses = [
+            'name = ?',
+            'meal_type = ?',
+            'dietary_restriction = ?',
+            'serving_size = ?',
+            'calories = ?',
+            'protein_g = ?',
+            'carbs_g = ?',
+            'fat_g = ?',
+            'recipe_desc = ?',
+            'ingredients = ?',
+            'image_url = COALESCE(?, image_url)',
+            'verification_status = ?',
+        ];
+        $params = [
+            $name, $mealType, $restriction, $servingSize,
+            $calories, $protein, $carbs, $fat,
+            $desc, $ingredientsToSave, $imageUrl, $newVerificationStatus,
+        ];
+
+        if ($invalidateVerification) {
+            $setClauses[] = 'rejection_reason = NULL';
+            $setClauses[] = 'verified_at = NULL';
+            $setClauses[] = 'verified_by_user_id = NULL';
+        }
+
+        $hasRecipeVersion = function_exists('food_items_has_column') && food_items_has_column($pdo, 'recipe_version');
+        $hasApprovedVersion = function_exists('food_items_has_column') && food_items_has_column($pdo, 'approved_recipe_version');
+        $hasNutritionSource = function_exists('food_items_has_column') && food_items_has_column($pdo, 'nutrition_source');
+        $hasReviewNotes = function_exists('food_items_has_column') && food_items_has_column($pdo, 'review_notes');
+        $hasReviewerCreds = function_exists('food_items_has_column') && food_items_has_column($pdo, 'reviewer_credentials');
+
+        if ($hasRecipeVersion && $incrementVersion) {
+            $setClauses[] = 'recipe_version = COALESCE(recipe_version, 1) + 1';
+        }
+        if ($hasApprovedVersion && $invalidateVerification) {
+            $setClauses[] = 'approved_recipe_version = NULL';
+        }
+        if ($hasReviewNotes && $invalidateVerification) {
+            $setClauses[] = 'review_notes = NULL';
+        }
+        if ($hasReviewerCreds && $invalidateVerification) {
+            $setClauses[] = 'reviewer_credentials = NULL';
+        }
+        if ($hasNutritionSource && array_key_exists('nutrition_source', $data)) {
+            $setClauses[] = 'nutrition_source = ?';
+            $params[] = $nutritionSource;
+        }
+
+        $whereSql = 'food_id = ?';
+        $params[] = $foodId;
+        if ($hasRecipeVersion) {
+            $whereSql .= ' AND (recipe_version = ? OR (? = 1 AND recipe_version IS NULL))';
+            $params[] = $currentVersion;
+            $params[] = $currentVersion;
+        }
+
+        $sql = 'UPDATE food_items SET ' . implode(', ', $setClauses) . ' WHERE ' . $whereSql;
+        $updStmt = $pdo->prepare($sql);
+        $updStmt->execute($params);
+        if ($updStmt->rowCount() === 0) {
+            if ($ownsTx) $pdo->rollBack();
+            return ['success' => false, 'conflict' => true, 'error' => 'Food item was modified concurrently. Please reload and retry.'];
+        }
+
+        if (function_exists('sync_food_dietary_restrictions')) {
+            sync_food_dietary_restrictions($foodId, !empty($finalNormTags) ? $finalNormTags : ['none'], $pdo);
+        }
+        if (array_key_exists('ingredients_raw', $data) || array_key_exists('ingredients', $data)) {
+            if ($ingredientsRaw !== null && !empty($parsedAll) && function_exists('save_food_ingredients')) {
+                save_food_ingredients($foodId, $parsedAll, $pdo);
+            } elseif ($ingredientsRaw === null && function_exists('save_food_ingredients')) {
+                save_food_ingredients($foodId, [], $pdo);
+            }
+        }
+
+        if ($ownsTx) {
+            $pdo->commit();
+        }
+
+        return [
+            'success'               => true,
+            'food_id'               => $foodId,
+            'recipe_version'        => $incrementVersion ? ($currentVersion + 1) : $currentVersion,
+            'material_changed'      => $materialChanged,
+            'verification_status'   => $newVerificationStatus,
+            'was_rejected'          => (($existing['verification_status'] ?? '') === 'rejected'),
+            'was_verified'          => (($existing['verification_status'] ?? '') === 'verified'),
+        ];
+    } catch (Throwable $e) {
+        if ($ownsTx && $pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        return ['success' => false, 'error' => 'Failed to update food item: ' . $e->getMessage()];
+    }
+}
+}
+
+if (!function_exists('import_platform_food_to_gym')) {
+function import_platform_food_to_gym(PDO $pdo, int $sourceFoodId, int $gymId, int $actorUserId): array
+{
+    if ($sourceFoodId <= 0 || $gymId <= 0) {
+        return ['success' => false, 'status' => 'invalid', 'error' => 'Invalid source food or gym identifier.'];
+    }
+
+    // Mandatory schema check (fail closed if approval schema is missing or unreadable)
+    if (function_exists('validate_required_food_approval_schema')) {
+        $schema = validate_required_food_approval_schema($pdo);
+        if (!$schema['ok']) {
+            return ['success' => false, 'status' => 'schema_error', 'error' => $schema['error'] ?? 'Required approval schema missing.'];
+        }
+    }
+
+    $hasSourceFoodId = function_exists('food_items_has_column') && food_items_has_column($pdo, 'source_food_id');
+    $hasSourceRecipeVersion = function_exists('food_items_has_column') && food_items_has_column($pdo, 'source_recipe_version');
+    $hasNutritionSource = function_exists('food_items_has_column') && food_items_has_column($pdo, 'nutrition_source');
+
+    $ownsTx = !$pdo->inTransaction();
+    if ($ownsTx) {
+        $pdo->beginTransaction();
+    }
+    try {
+        // Revalidate and lock source platform food INSIDE the import transaction to prevent concurrent edit/revocation races
+        $src = function_exists('get_verified_eligible_food_by_id')
+            ? get_verified_eligible_food_by_id($pdo, $sourceFoodId, ['context' => 'platform_import', 'for_update' => true])
+            : null;
+        if (!$src) {
+            if ($ownsTx) $pdo->rollBack();
+            return ['success' => false, 'status' => 'ineligible', 'error' => 'Verified platform food item not found or not eligible for import.'];
+        }
+
+        // Atomic duplicate check (by source_food_id OR case-insensitive name within gym)
+        $driver = (string) $pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
+        $lockClause = ($driver === 'mysql') ? ' FOR UPDATE' : '';
+        if ($hasSourceFoodId) {
+            $dupStmt = $pdo->prepare(
+                "SELECT food_id FROM food_items
+                 WHERE gym_id = ? AND is_active = 1
+                   AND (source_food_id = ? OR LOWER(TRIM(name)) = LOWER(TRIM(?)))
+                 LIMIT 1{$lockClause}"
+            );
+            $dupStmt->execute([$gymId, $sourceFoodId, $src['name']]);
+        } else {
+            $dupStmt = $pdo->prepare(
+                "SELECT food_id FROM food_items
+                 WHERE gym_id = ? AND is_active = 1 AND LOWER(TRIM(name)) = LOWER(TRIM(?))
+                 LIMIT 1{$lockClause}"
+            );
+            $dupStmt->execute([$gymId, $src['name']]);
+        }
+        $existingId = (int) ($dupStmt->fetchColumn() ?: 0);
+        if ($existingId > 0) {
+            if ($ownsTx) {
+                $pdo->commit();
+            }
+            return [
+                'success' => true,
+                'status'  => 'duplicate',
+                'food_id' => $existingId,
+                'name'    => $src['name'],
+            ];
+        }
+
+        $srcVersion = max(1, (int) ($src['recipe_version'] ?? 1));
+        $cols = [
+            'gym_id', 'name', 'meal_type', 'dietary_restriction', 'serving_size',
+            'calories', 'protein_g', 'carbs_g', 'fat_g', 'image_url', 'recipe_desc',
+            'ingredients', 'source', 'verification_status', 'verified_at', 'verified_by_user_id', 'created_by_user_id',
+            'recipe_version', 'approved_recipe_version', 'review_notes', 'reviewer_credentials',
+        ];
+        $vals = [
+            $gymId,
+            $src['name'],
+            $src['meal_type'],
+            $src['dietary_restriction'],
+            $src['serving_size'],
+            $src['calories'],
+            $src['protein_g'],
+            $src['carbs_g'],
+            $src['fat_g'],
+            $src['image_url'] ?? null,
+            $src['recipe_desc'] ?? null,
+            $src['ingredients'] ?? null,
+            'imported',
+            'verified',
+            $src['verified_at'],
+            $src['verified_by_user_id'],
+            $actorUserId,
+            $srcVersion,
+            $src['approved_recipe_version'],
+            $src['review_notes'] ?? null,
+            $src['reviewer_credentials'],
+        ];
+
+        if ($hasSourceFoodId) {
+            $cols[] = 'source_food_id';
+            $vals[] = $sourceFoodId;
+        }
+        if ($hasSourceRecipeVersion) {
+            $cols[] = 'source_recipe_version';
+            $vals[] = $srcVersion;
+        }
+        if ($hasNutritionSource) {
+            $cols[] = 'nutrition_source';
+            $vals[] = $src['nutrition_source'] ?? null;
+        }
+
+        $placeholders = implode(', ', array_fill(0, count($cols), '?'));
+        $pdo->prepare('INSERT INTO food_items (' . implode(', ', $cols) . ') VALUES (' . $placeholders . ')')->execute($vals);
+        $newId = (int) $pdo->lastInsertId();
+
+        // Copy ALL normalized food_dietary_restrictions tags from source food
+        $tagStmt = $pdo->prepare('SELECT restriction_id FROM food_dietary_restrictions WHERE food_id = ?');
+        $tagStmt->execute([$sourceFoodId]);
+        $copiedTagIds = $tagStmt->fetchAll(PDO::FETCH_COLUMN);
+
+        if (!empty($copiedTagIds)) {
+            $insSql = $driver === 'sqlite'
+                ? 'INSERT OR IGNORE INTO food_dietary_restrictions (food_id, restriction_id) VALUES (?, ?)'
+                : 'INSERT IGNORE INTO food_dietary_restrictions (food_id, restriction_id) VALUES (?, ?)';
+            $insTag = $pdo->prepare($insSql);
+            foreach ($copiedTagIds as $rid) {
+                $insTag->execute([$newId, (int) $rid]);
+            }
+        } elseif (function_exists('sync_food_dietary_restrictions') && !empty($src['dietary_restriction'])) {
+            sync_food_dietary_restrictions($newId, (string) $src['dietary_restriction'], $pdo);
+        }
+
+        // Copy structured food_ingredients rows directly (preserving exact columns & order)
+        $ingStmt = $pdo->prepare('SELECT name, amount, unit, type, display_order FROM food_ingredients WHERE food_id = ? ORDER BY display_order ASC, ingredient_id ASC');
+        $ingStmt->execute([$sourceFoodId]);
+        $ingRows = $ingStmt->fetchAll(PDO::FETCH_ASSOC);
+        if (!empty($ingRows)) {
+            $insIng = $pdo->prepare('INSERT INTO food_ingredients (food_id, name, amount, unit, type, display_order) VALUES (?, ?, ?, ?, ?, ?)');
+            foreach ($ingRows as $ir) {
+                $insIng->execute([
+                    $newId,
+                    $ir['name'],
+                    $ir['amount'],
+                    $ir['unit'],
+                    $ir['type'] ?? 'main',
+                    (int) ($ir['display_order'] ?? 0),
+                ]);
+            }
+        } elseif (function_exists('save_food_ingredients') && !empty($src['ingredients'])) {
+            $parsed = json_decode((string) $src['ingredients'], true);
+            if (is_array($parsed)) {
+                save_food_ingredients($newId, $parsed, $pdo);
+            }
+        }
+
+        if ($ownsTx) {
+            $pdo->commit();
+        }
+
+        return [
+            'success' => true,
+            'status'  => 'imported',
+            'food_id' => $newId,
+            'name'    => $src['name'],
+        ];
+    } catch (PDOException $e) {
+        if ($ownsTx && $pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        // Handle simultaneous unique constraint race cleanly as duplicate
+        if ((string) $e->getCode() === '23000' && str_contains(strtolower($e->getMessage()), 'unique')) {
+            return ['success' => true, 'status' => 'duplicate', 'food_id' => 0, 'name' => ''];
+        }
+        return ['success' => false, 'status' => 'error', 'error' => 'Import failed: ' . $e->getMessage()];
+    } catch (Throwable $e) {
+        if ($ownsTx && $pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        return ['success' => false, 'status' => 'error', 'error' => 'Import failed: ' . $e->getMessage()];
+    }
+}
+}
+
+if (!function_exists('approve_food_item_with_audit')) {
+function approve_food_item_with_audit(PDO $pdo, int $foodId, int $reviewerUserId, array $reviewData = []): array
+{
+    if ($foodId <= 0 || $reviewerUserId <= 0) {
+        return ['success' => false, 'error' => 'Valid food ID and authenticated reviewer ID are required.'];
+    }
+
+    // Fail closed if mandatory approval schema is missing or unreadable
+    if (function_exists('validate_required_food_approval_schema')) {
+        $schema = validate_required_food_approval_schema($pdo);
+        if (!$schema['ok']) {
+            return ['success' => false, 'error' => $schema['error'] ?? 'Required approval schema migration has not been applied.'];
+        }
+    }
+
+    $driver = '';
+    try {
+        $driver = (string) $pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
+    } catch (Throwable) {}
+    $lockClause = ($driver === 'mysql') ? ' FOR UPDATE' : '';
+
+    // Perform row lock, revision check, final restriction normalization, audit, update, and tag sync in ONE atomic transaction
+    $ownsTx = !$pdo->inTransaction();
+    if ($ownsTx) {
+        $pdo->beginTransaction();
+    }
+    try {
+        $stmtF = $pdo->prepare("SELECT * FROM food_items WHERE food_id = ?{$lockClause}");
+        $stmtF->execute([$foodId]);
+        $foodRow = $stmtF->fetch(PDO::FETCH_ASSOC);
+        if (!is_array($foodRow)) {
+            if ($ownsTx) $pdo->rollBack();
+            return ['success' => false, 'error' => 'Food item not found.'];
+        }
+        if (empty($foodRow['is_active']) || (int) $foodRow['is_active'] !== 1) {
+            if ($ownsTx) $pdo->rollBack();
+            return ['success' => false, 'error' => 'Cannot approve an inactive food item.'];
+        }
+
+        $currentVersion = max(1, (int) ($foodRow['recipe_version'] ?? 1));
+        // Optimistic concurrency guard: reject stale approval if recipe was edited while under review
+        if (empty($reviewData['expected_recipe_version']) || (int) $reviewData['expected_recipe_version'] !== $currentVersion) {
+            if ($ownsTx) $pdo->rollBack();
+            return [
+                'success'  => false,
+                'conflict' => true,
+                'error'    => "Approval rejected due to concurrent edit: food is now at recipe version {$currentVersion} (missing or stale reviewed version). Please reload and re-audit.",
+            ];
+        }
+
+        // Resolve and validate FINAL proposed restrictions BEFORE auditing
+        $hasProposedRestrictions = array_key_exists('restrictions_list', $reviewData) || array_key_exists('dietary_restriction', $reviewData);
+        if ($hasProposedRestrictions) {
+            $rawProposed = [];
+            if (array_key_exists('restrictions_list', $reviewData) && $reviewData['restrictions_list'] !== null) {
+                $rawProposed = is_array($reviewData['restrictions_list'])
+                    ? $reviewData['restrictions_list']
+                    : [$reviewData['restrictions_list']];
+            }
+            if (array_key_exists('dietary_restriction', $reviewData) && trim((string) $reviewData['dietary_restriction']) !== '') {
+                $rawProposed[] = (string) $reviewData['dietary_restriction'];
+            }
+            $parsedFinal = parse_member_dietary_restrictions($rawProposed);
+            if (empty($parsedFinal['valid'])) {
+                if ($ownsTx) $pdo->rollBack();
+                return [
+                    'success' => false,
+                    'error'   => 'Cannot approve food with unsupported dietary restriction tag(s): ' . implode(', ', $parsedFinal['unknown']),
+                ];
+            }
+            $finalTags = $parsedFinal['restrictions'];
+            sort($finalTags);
+        } else {
+            $tagsMap = function_exists('load_food_restriction_tags_map') ? load_food_restriction_tags_map($pdo, [$foodId]) : null;
+            if ($tagsMap === null) {
+                if ($ownsTx) $pdo->rollBack();
+                return ['success' => false, 'error' => 'Unable to load normalized dietary restrictions; approval aborted.'];
+            }
+            $rawExisting = $tagsMap[$foodId] ?? [];
+            if (!empty($foodRow['dietary_restriction'])) {
+                $rawExisting[] = (string) $foodRow['dietary_restriction'];
+            }
+            $parsedFinal = parse_member_dietary_restrictions($rawExisting);
+            if (empty($parsedFinal['valid'])) {
+                if ($ownsTx) $pdo->rollBack();
+                return [
+                    'success' => false,
+                    'error'   => 'Food has unsupported dietary restriction tag(s): ' . implode(', ', $parsedFinal['unknown']),
+                ];
+            }
+            $finalTags = $parsedFinal['restrictions'];
+            sort($finalTags);
+        }
+
+        // Canonical primary restriction stored in legacy column stays strictly aligned with normalized tags
+        $canonicalPrimaryRestriction = !empty($finalTags) ? $finalTags[0] : 'none';
+        if (array_key_exists('dietary_restriction', $reviewData)) {
+            $reqLegacy = normalize_dietary_restriction_slug((string) $reviewData['dietary_restriction']);
+            if ($reqLegacy !== 'none' && in_array($reqLegacy, $finalTags, true)) {
+                $canonicalPrimaryRestriction = $reqLegacy;
+            }
+        } elseif (!empty($foodRow['dietary_restriction'])) {
+            $existingLegacy = normalize_dietary_restriction_slug((string) $foodRow['dietary_restriction']);
+            if ($existingLegacy !== 'none' && in_array($existingLegacy, $finalTags, true)) {
+                $canonicalPrimaryRestriction = $existingLegacy;
+            }
+        }
+
+        // Verify ingredient table readability (fail closed on DB failure)
+        $ingNamesMap = function_exists('load_food_ingredient_names_map') ? load_food_ingredient_names_map($pdo, [$foodId]) : null;
+        if ($ingNamesMap === null) {
+            if ($ownsTx) $pdo->rollBack();
+            return ['success' => false, 'error' => 'Unable to load food ingredients for audit; approval aborted.'];
+        }
+        $ingStruct = function_exists('get_food_ingredients') ? get_food_ingredients($foodRow, $pdo) : [];
+
+        $reviewNotes = array_key_exists('review_notes', $reviewData)
+            ? trim((string) $reviewData['review_notes'])
+            : trim((string) ($foodRow['review_notes'] ?? ''));
+        $reviewerCreds = array_key_exists('reviewer_credentials', $reviewData)
+            ? trim((string) $reviewData['reviewer_credentials'])
+            : trim((string) ($foodRow['reviewer_credentials'] ?? ''));
+
+        $candidateFood = array_merge($foodRow, [
+            'dietary_restriction'  => $canonicalPrimaryRestriction,
+            'review_notes'         => $reviewNotes,
+            'reviewer_credentials' => $reviewerCreds,
+        ]);
+
+        // Audit FINAL proposed food + FINAL proposed tags + mandatory reviewer credentials & claim evidence
+        $audit = audit_food_for_approval($candidateFood, $ingStruct, $finalTags, [
+            'require_reviewer_credentials' => true,
+            'use_proposed_tags'            => true,
+            'review_notes'                 => $reviewNotes,
+            'reviewer_credentials'         => $reviewerCreds,
+        ]);
+
+        if (empty($audit['approvable'])) {
+            if ($ownsTx) $pdo->rollBack();
+            return [
+                'success' => false,
+                'error'   => 'Cannot approve food item until review blockers are resolved: ' . implode(' ', $audit['blockers']),
+                'audit'   => $audit,
+            ];
+        }
+
+        $existingTagMap = load_food_restriction_tags_map($pdo, [$foodId]);
+        if ($existingTagMap === null) {
+            if ($ownsTx) $pdo->rollBack();
+            return ['success' => false, 'error' => 'Unable to load existing restrictions; approval aborted.'];
+        }
+        $oldTags = parse_member_dietary_restrictions(array_merge($existingTagMap[$foodId] ?? [], [(string) ($foodRow['dietary_restriction'] ?? 'none')]))['restrictions'];
+        sort($oldTags);
+        $approvedVersion = $currentVersion + (($oldTags !== $finalTags || normalize_dietary_restriction_slug((string) ($foodRow['dietary_restriction'] ?? 'none')) !== $canonicalPrimaryRestriction) ? 1 : 0);
+        $approvedAt = date('Y-m-d H:i:s');
+        $upd = $pdo->prepare("
+            UPDATE food_items
+            SET dietary_restriction = ?,
+                recipe_version = ?,
+                verification_status = 'verified',
+                verified_at = ?,
+                verified_by_user_id = ?,
+                approved_recipe_version = ?,
+                review_notes = ?,
+                reviewer_credentials = ?,
+                rejection_reason = NULL
+            WHERE food_id = ? AND (recipe_version = ? OR (? = 1 AND recipe_version IS NULL))
+        ");
+        $upd->execute([
+            $canonicalPrimaryRestriction,
+            $approvedVersion,
+            $approvedAt,
+            $reviewerUserId,
+            $approvedVersion,
+            $reviewNotes !== '' ? $reviewNotes : null,
+            $reviewerCreds,
+            $foodId,
+            $currentVersion,
+            $currentVersion,
+        ]);
+        if ($upd->rowCount() === 0) {
+            if ($ownsTx) $pdo->rollBack();
+            return ['success' => false, 'conflict' => true, 'error' => 'Food was edited concurrently during approval; rolled back.'];
+        }
+
+        // Synchronize normalized tags inside the SAME transaction
+        if (function_exists('sync_food_dietary_restrictions')) {
+            sync_food_dietary_restrictions($foodId, !empty($finalTags) ? $finalTags : ['none'], $pdo);
+        }
+
+        if ($ownsTx) {
+            $pdo->commit();
+        }
+        return [
+            'success'                 => true,
+            'food_id'                 => $foodId,
+            'approved_recipe_version' => $approvedVersion,
+            'dietary_restriction'     => $canonicalPrimaryRestriction,
+            'restrictions'            => $finalTags,
+            'audit'                   => $audit,
+            'food'                    => $foodRow,
+        ];
+    } catch (Throwable $e) {
+        if ($ownsTx && $pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        return ['success' => false, 'error' => 'Approval failed: ' . $e->getMessage()];
+    }
+}
+}
+
+if (!function_exists('reject_food_item_with_reason')) {
+function reject_food_item_with_reason(PDO $pdo, int $foodId, int $reviewerUserId, string $reason): array
+{
+    $stmtF = $pdo->prepare("SELECT * FROM food_items WHERE food_id = ?");
+    $stmtF->execute([$foodId]);
+    $foodRow = $stmtF->fetch(PDO::FETCH_ASSOC);
+    if (!is_array($foodRow)) {
+        return ['success' => false, 'error' => 'Food item not found.'];
+    }
+
+    $savedReason = trim($reason) !== '' ? trim($reason) : 'Did not meet nutritional validation criteria.';
+    $setClauses = [
+        "verification_status = 'rejected'",
+        'verified_at = ?',
+        'verified_by_user_id = ?',
+        'rejection_reason = ?',
+    ];
+    $params = [date('Y-m-d H:i:s'), $reviewerUserId, $savedReason];
+    if (function_exists('food_items_has_column') && food_items_has_column($pdo, 'approved_recipe_version')) {
+        $setClauses[] = 'approved_recipe_version = NULL';
+    }
+    $params[] = $foodId;
+
+    $pdo->prepare('UPDATE food_items SET ' . implode(', ', $setClauses) . ' WHERE food_id = ?')->execute($params);
+    return ['success' => true, 'food' => $foodRow, 'reason' => $savedReason];
+}
+}
+
 function food_library_page(): void
 {
     $user = require_roles(['platform_admin', 'gym_owner', 'trainer']);
@@ -37,37 +814,6 @@ function food_library_page(): void
         }
     }
 
-    // Auto-migration & seed check for ingredients & verification columns
-    try {
-        $hasCol = (bool) $pdo->query("SHOW COLUMNS FROM food_items LIKE 'ingredients'")->fetch();
-        if (!$hasCol) {
-            $pdo->exec("ALTER TABLE food_items ADD COLUMN ingredients TEXT NULL AFTER recipe_desc");
-        }
-        $hasVerif = (bool) $pdo->query("SHOW COLUMNS FROM food_items LIKE 'verification_status'")->fetch();
-        if (!$hasVerif) {
-            $pdo->exec("ALTER TABLE food_items ADD COLUMN verification_status ENUM('unverified', 'verified', 'rejected') NOT NULL DEFAULT 'unverified' AFTER source");
-            $pdo->exec("ALTER TABLE food_items ADD COLUMN rejection_reason TEXT DEFAULT NULL AFTER verification_status");
-            $pdo->exec("ALTER TABLE food_items ADD COLUMN verified_at DATETIME DEFAULT NULL AFTER rejection_reason");
-            $pdo->exec("ALTER TABLE food_items ADD COLUMN verified_by_user_id INT DEFAULT NULL AFTER verified_at");
-            $pdo->exec("ALTER TABLE food_items ADD COLUMN created_by_user_id INT DEFAULT NULL AFTER verified_by_user_id");
-            $pdo->exec("UPDATE food_items SET verification_status = 'verified' WHERE source = 'system' OR gym_id IS NULL");
-        }
-        $unseeded = $pdo->query("SELECT food_id, name FROM food_items WHERE (ingredients IS NULL OR ingredients = '') AND source = 'system'")->fetchAll(PDO::FETCH_ASSOC);
-        if (!empty($unseeded)) {
-            $staples = get_staple_recipes_ingredients();
-            $upd = $pdo->prepare("UPDATE food_items SET ingredients = ? WHERE food_id = ?");
-            foreach ($unseeded as $uItem) {
-                $uName = trim((string)$uItem['name']);
-                foreach ($staples as $sName => $sList) {
-                    if (strcasecmp($uName, $sName) === 0 || stripos($uName, $sName) !== false || stripos($sName, $uName) !== false) {
-                        $upd->execute([json_encode($sList), (int)$uItem['food_id']]);
-                        break;
-                    }
-                }
-            }
-        }
-    } catch (Throwable $e) {}
-
     // Handle AJAX request to view / fetch ingredients
     if ((isset($_GET['action']) && $_GET['action'] === 'get_ingredients') || (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && post('action') === 'get_ingredients')) {
         $foodId = (int) ($_GET['food_id'] ?? post('food_id'));
@@ -79,8 +825,14 @@ function food_library_page(): void
             echo json_encode(['success' => false, 'error' => 'Food item not found']);
             exit;
         }
+        // Tenant isolation: gym owners/trainers may only inspect platform foods or their own gym's foods
+        if (in_array($user['role'], ['gym_owner', 'trainer'], true) && $food['gym_id'] !== null && (int) $food['gym_id'] !== (int) $gymId) {
+            header('Content-Type: application/json; charset=utf-8');
+            echo json_encode(['success' => false, 'error' => 'Unauthorized food item.']);
+            exit;
+        }
 
-        $ingredientsStruct = get_food_ingredients($food);
+        $ingredientsStruct = get_food_ingredients($food, $pdo);
         $photoUrl = get_meal_photo_url($food['image_url'], $food['name'], $food['meal_type']);
         $food['photo_url'] = $photoUrl;
         $food['ingredients_data'] = $ingredientsStruct;
@@ -97,30 +849,12 @@ function food_library_page(): void
     $searchQuery = trim((string) ($_GET['q'] ?? ''));
     $scopeFilter = trim((string) ($_GET['scope'] ?? 'all')); // 'all', 'gym', 'global'
 
-    // Handle Form Submissions (Create, Edit, Delete)
+    // Handle Form Submissions (Create, Edit, Delete, Approve, Reject, Import)
     if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         $postAction = post('action');
 
         if ($postAction === 'create') {
-            $name = trim((string) post('name'));
-            $mealType = (string) post('meal_type');
-            $restriction = trim((string) post('dietary_restriction')) ?: 'none';
-            $servingSize = trim((string) post('serving_size')) ?: '1 serving';
-            $calories = max(0, (int) post('calories'));
-            $protein = max(0.0, (float) post('protein_g'));
-            $carbs = max(0.0, (float) post('carbs_g'));
-            $fat = max(0.0, (float) post('fat_g'));
-            $desc = trim((string) post('recipe_desc')) ?: null;
             $imageUrl = trim((string) post('image_url')) ?: null;
-
-            $ingredientsRaw = trim((string) post('ingredients')) ?: null;
-            $ingredientsToSave = null;
-            if (!empty($ingredientsRaw)) {
-                $parsed = parse_ingredients_data($ingredientsRaw);
-                $ingredientsToSave = !empty($parsed['all']) ? json_encode($parsed['all']) : $ingredientsRaw;
-            }
-
-            // Optional image file upload via ImageKit CDN
             if (isset($_FILES['food_image']) && !empty($_FILES['food_image']['tmp_name'])) {
                 try {
                     require_once __DIR__ . '/../../core/file_handler.php';
@@ -130,90 +864,38 @@ function food_library_page(): void
                 }
             }
 
-            if (!$name) {
-                flash('Food item name is required.', 'danger');
-            } else {
-                $targetGymId = ($user['role'] === 'platform_admin' && post('is_global') === '1') ? null : $gymId;
-                $initialStatus = ($user['role'] === 'platform_admin') ? 'verified' : 'unverified';
-                $stmt = $pdo->prepare("
-                    INSERT INTO food_items 
-                    (gym_id, name, meal_type, dietary_restriction, serving_size, calories, protein_g, carbs_g, fat_g, image_url, recipe_desc, ingredients, source, verification_status, created_by_user_id)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'custom', ?, ?)
-                ");
-                $stmt->execute([
-                    $targetGymId,
-                    $name,
-                    $mealType,
-                    $restriction,
-                    $servingSize,
-                    $calories,
-                    $protein,
-                    $carbs,
-                    $fat,
-                    $imageUrl,
-                    $desc,
-                    $ingredientsToSave,
-                    $initialStatus,
-                    (int)$user['user_id']
-                ]);
-                $newFoodId = (int)$pdo->lastInsertId();
-                if ($newFoodId > 0) {
-                    if (function_exists('sync_food_dietary_restrictions')) {
-                        sync_food_dietary_restrictions($newFoodId, $restriction);
-                    }
-                    if (!empty($ingredientsRaw) && function_exists('parse_ingredients_data') && function_exists('save_food_ingredients')) {
-                        $parsed = parse_ingredients_data($ingredientsRaw);
-                        if (!empty($parsed['all'])) {
-                            save_food_ingredients($newFoodId, $parsed['all']);
-                        }
-                    }
-                }
+            $res = create_food_item_record($pdo, [
+                'name'                => post('name'),
+                'meal_type'           => post('meal_type'),
+                'dietary_restriction' => post('dietary_restriction'),
+                'serving_size'        => post('serving_size'),
+                'calories'            => post('calories'),
+                'protein_g'           => post('protein_g'),
+                'carbs_g'             => post('carbs_g'),
+                'fat_g'               => post('fat_g'),
+                'recipe_desc'         => post('recipe_desc'),
+                'image_url'           => $imageUrl,
+                'nutrition_source'    => post('nutrition_source'),
+                'ingredients_raw'     => post('ingredients'),
+                'is_global'           => post('is_global') === '1',
+            ], (int) $user['user_id'], (string) $user['role'], $gymId);
 
-                if ($initialStatus === 'unverified') {
+            if (empty($res['success'])) {
+                flash($res['error'] ?? 'Could not create food item.', 'danger');
+            } else {
+                $createdName = trim((string) post('name'));
+                if ($user['role'] !== 'platform_admin') {
                     $creatorName = $user['name'] ?? 'Gym Staff';
-                    notify_admins('system', 'New Custom Food Submitted', "A custom food '{$name}' was added by {$creatorName} and is awaiting review in the Food Library.");
-                    flash("Custom food item '{$name}' added to your library! (Status: Unverified — awaiting review by Platform Administrator)", 'success');
-                } else {
-                    flash('New food item added to library!', 'success');
+                    notify_admins('system', 'New Custom Food Submitted', "A custom food '{$createdName}' was added by {$creatorName} and is awaiting review in the Food Library.");
                 }
+                flash("Food item '{$createdName}' added! Status: Unverified — please complete nutrition & allergen review in Approvals before publishing to members.", 'success');
                 redirect('food_library');
             }
         }
 
         if ($postAction === 'edit') {
             $foodId = (int) post('food_id');
-            $name = trim((string) post('name'));
-            $mealType = (string) post('meal_type');
-            $restriction = trim((string) post('dietary_restriction')) ?: 'none';
-            $servingSize = trim((string) post('serving_size')) ?: '1 serving';
-            $calories = max(0, (int) post('calories'));
-            $protein = max(0.0, (float) post('protein_g'));
-            $carbs = max(0.0, (float) post('carbs_g'));
-            $fat = max(0.0, (float) post('fat_g'));
-            $desc = trim((string) post('recipe_desc')) ?: null;
             $imageUrl = trim((string) post('image_url')) ?: null;
-
-            $ingredientsRaw = trim((string) post('ingredients')) ?: null;
-            $ingredientsToSave = null;
-            if (!empty($ingredientsRaw)) {
-                $parsed = parse_ingredients_data($ingredientsRaw);
-                $ingredientsToSave = !empty($parsed['all']) ? json_encode($parsed['all']) : $ingredientsRaw;
-            }
-
-            // Check permissions
-            $stmtEx = $pdo->prepare("SELECT * FROM food_items WHERE food_id = ?");
-            $stmtEx->execute([$foodId]);
-            $existing = $stmtEx->fetch(PDO::FETCH_ASSOC);
-            if (!is_array($existing)) {
-                flash('Food item not found.', 'danger');
-                redirect('food_library');
-            }
-
-            if (in_array($user['role'], ['gym_owner', 'trainer'], true) && (string)$existing['gym_id'] !== (string)$gymId) {
-                flash('Permission denied. You can only edit your own gym items.', 'danger');
-                redirect('food_library');
-            }
-
             if (isset($_FILES['food_image']) && !empty($_FILES['food_image']['tmp_name'])) {
                 try {
                     require_once __DIR__ . '/../../core/file_handler.php';
@@ -223,54 +905,32 @@ function food_library_page(): void
                 }
             }
 
-            // Automatic Status Updates:
-            // If a rejected food is edited and resubmitted, return it to the Unverified status until it is reviewed again.
-            $newVerificationStatus = $existing['verification_status'] ?? 'verified';
-            $resetRejectionReason = false;
+            $res = apply_food_item_edit($pdo, $foodId, [
+                'name'                => post('name'),
+                'meal_type'           => post('meal_type'),
+                'dietary_restriction' => post('dietary_restriction'),
+                'serving_size'        => post('serving_size'),
+                'calories'            => post('calories'),
+                'protein_g'           => post('protein_g'),
+                'carbs_g'             => post('carbs_g'),
+                'fat_g'               => post('fat_g'),
+                'recipe_desc'         => post('recipe_desc'),
+                'image_url'           => $imageUrl,
+                'nutrition_source'    => post('nutrition_source'),
+                'ingredients_raw'     => post('ingredients'),
+            ], (int) $user['user_id'], (string) $user['role'], $gymId);
 
-            if ($user['role'] !== 'platform_admin') {
-                if ($existing['verification_status'] === 'rejected' || $existing['source'] === 'custom') {
-                    $newVerificationStatus = 'unverified';
-                    $resetRejectionReason = true;
-                }
+            if (empty($res['success'])) {
+                flash($res['error'] ?? 'Failed to update food item.', 'danger');
+                redirect('food_library');
             }
 
-            $stmt = $pdo->prepare("
-                UPDATE food_items 
-                SET name = ?, meal_type = ?, dietary_restriction = ?, serving_size = ?, calories = ?, protein_g = ?, carbs_g = ?, fat_g = ?, recipe_desc = ?, ingredients = ?, image_url = COALESCE(?, image_url), verification_status = ?, rejection_reason = CASE WHEN ? = 1 THEN NULL ELSE rejection_reason END
-                WHERE food_id = ?
-            ");
-            $stmt->execute([
-                $name,
-                $mealType,
-                $restriction,
-                $servingSize,
-                $calories,
-                $protein,
-                $carbs,
-                $fat,
-                $desc,
-                $ingredientsToSave,
-                $imageUrl,
-                $newVerificationStatus,
-                $resetRejectionReason ? 1 : 0,
-                $foodId
-            ]);
-            if ($foodId > 0) {
-                if (function_exists('sync_food_dietary_restrictions')) {
-                    sync_food_dietary_restrictions($foodId, $restriction);
-                }
-                if (!empty($ingredientsRaw) && function_exists('parse_ingredients_data') && function_exists('save_food_ingredients')) {
-                    $parsed = parse_ingredients_data($ingredientsRaw);
-                    if (!empty($parsed['all'])) {
-                        save_food_ingredients($foodId, $parsed['all']);
-                    }
-                }
-            }
-
-            if ($newVerificationStatus === 'unverified' && ($existing['verification_status'] ?? '') === 'rejected') {
-                notify_admins('system', 'Rejected Food Resubmitted', "The custom food '{$name}' was edited and resubmitted for verification.");
-                flash("Food item updated and resubmitted for Platform Admin review (Status: Unverified).", 'success');
+            $editedName = trim((string) post('name'));
+            if (!empty($res['material_changed']) && !empty($res['was_rejected'])) {
+                notify_admins('system', 'Rejected Food Resubmitted', "The food '{$editedName}' was edited and resubmitted for verification.");
+                flash('Food item updated and resubmitted for review (Status: Unverified).', 'success');
+            } elseif (!empty($res['material_changed']) && !empty($res['was_verified'])) {
+                flash('Material recipe or nutrition fields changed. Verification has been reset to Unverified until re-approved.', 'warning');
             } else {
                 flash('Food item updated successfully!', 'success');
             }
@@ -279,26 +939,40 @@ function food_library_page(): void
 
         if ($postAction === 'approve_food') {
             if ($user['role'] !== 'platform_admin') {
-                flash('Permission denied: Only platform administrators can approve custom foods.', 'danger');
+                flash('Permission denied: Only platform administrators can approve foods.', 'danger');
                 redirect('food_library');
             }
             $foodId = (int) post('food_id');
-            $stmtF = $pdo->prepare("SELECT fi.*, g.name AS gym_name FROM food_items fi LEFT JOIN gyms g ON g.gym_id = fi.gym_id WHERE fi.food_id = ?");
-            $stmtF->execute([$foodId]);
-            $foodRow = $stmtF->fetch(PDO::FETCH_ASSOC);
-            if (is_array($foodRow)) {
-                $up = $pdo->prepare("UPDATE food_items SET verification_status = 'verified', verified_at = NOW(), verified_by_user_id = ?, rejection_reason = NULL WHERE food_id = ?");
-                $up->execute([(int)$user['user_id'], $foodId]);
+            $reviewNotes = trim((string) post('review_notes'));
+            $reviewerCreds = trim((string) post('reviewer_credentials'));
+            $expectedVer = (int) post('expected_recipe_version');
 
-                // Notify creator or gym owner
-                $notifyTarget = (int)($foodRow['created_by_user_id'] ?? 0);
+            $approvePayload = [
+                'review_notes'         => $reviewNotes,
+                'reviewer_credentials' => $reviewerCreds,
+            ];
+            if ($expectedVer > 0) {
+                $approvePayload['expected_recipe_version'] = $expectedVer;
+            }
+            $proposedRestrictions = post('restrictions_list');
+            if (is_array($proposedRestrictions)) {
+                $approvePayload['restrictions_list'] = $proposedRestrictions;
+            }
+
+            $res = approve_food_item_with_audit($pdo, $foodId, (int) $user['user_id'], $approvePayload);
+
+            if (empty($res['success'])) {
+                flash($res['error'] ?? 'Food item could not be approved.', 'danger');
+            } else {
+                $foodRow = $res['food'];
+                $notifyTarget = (int) ($foodRow['created_by_user_id'] ?? 0);
                 if (!$notifyTarget && !empty($foodRow['gym_id'])) {
-                    $notifyTarget = (int) scalar('SELECT owner_user_id FROM gyms WHERE gym_id = ?', [(int)$foodRow['gym_id']]);
+                    $notifyTarget = (int) scalar('SELECT owner_user_id FROM gyms WHERE gym_id = ?', [(int) $foodRow['gym_id']]);
                 }
-                if ($notifyTarget > 0) {
-                    notify_user($notifyTarget, 'system', 'Custom Food Approved', "Your custom food '{$foodRow['name']}' has been reviewed and approved by Platform Administrator.");
+                if ($notifyTarget > 0 && $notifyTarget !== (int) $user['user_id']) {
+                    notify_user($notifyTarget, 'system', 'Food Approved', "Your food '{$foodRow['name']}' has been reviewed and approved by Platform Administrator.");
                 }
-                flash("Custom food '{$foodRow['name']}' has been approved and marked as Verified.", 'success');
+                flash("Food '{$foodRow['name']}' (v{$res['approved_recipe_version']}) has been approved and marked as Verified.", 'success');
             }
             $returnTab = post('return_tab') === 'verifications' ? 'verifications' : 'library';
             redirect("food_library&tab={$returnTab}");
@@ -306,29 +980,23 @@ function food_library_page(): void
 
         if ($postAction === 'reject_food') {
             if ($user['role'] !== 'platform_admin') {
-                flash('Permission denied: Only platform administrators can reject custom foods.', 'danger');
+                flash('Permission denied: Only platform administrators can reject foods.', 'danger');
                 redirect('food_library');
             }
             $foodId = (int) post('food_id');
             $reason = trim((string) post('rejection_reason'));
-            $stmtF = $pdo->prepare("SELECT fi.*, g.name AS gym_name FROM food_items fi LEFT JOIN gyms g ON g.gym_id = fi.gym_id WHERE fi.food_id = ?");
-            $stmtF->execute([$foodId]);
-            $foodRow = $stmtF->fetch(PDO::FETCH_ASSOC);
-            if (is_array($foodRow)) {
-                $savedReason = $reason !== '' ? $reason : 'Did not meet nutritional validation criteria.';
-                $up = $pdo->prepare("UPDATE food_items SET verification_status = 'rejected', verified_at = NOW(), verified_by_user_id = ?, rejection_reason = ? WHERE food_id = ?");
-                $up->execute([(int)$user['user_id'], $savedReason, $foodId]);
-
-                // Notify creator or gym owner
-                $notifyTarget = (int)($foodRow['created_by_user_id'] ?? 0);
+            $res = reject_food_item_with_reason($pdo, $foodId, (int) $user['user_id'], $reason);
+            if (!empty($res['success'])) {
+                $foodRow = $res['food'];
+                $notifyTarget = (int) ($foodRow['created_by_user_id'] ?? 0);
                 if (!$notifyTarget && !empty($foodRow['gym_id'])) {
-                    $notifyTarget = (int) scalar('SELECT owner_user_id FROM gyms WHERE gym_id = ?', [(int)$foodRow['gym_id']]);
+                    $notifyTarget = (int) scalar('SELECT owner_user_id FROM gyms WHERE gym_id = ?', [(int) $foodRow['gym_id']]);
                 }
-                if ($notifyTarget > 0) {
+                if ($notifyTarget > 0 && $notifyTarget !== (int) $user['user_id']) {
                     $reasonMsg = $reason !== '' ? " Reason: {$reason}" : '';
-                    notify_user($notifyTarget, 'system', 'Custom Food Rejected', "Your custom food '{$foodRow['name']}' was not approved by Platform Administrator.{$reasonMsg}");
+                    notify_user($notifyTarget, 'system', 'Food Rejected', "Your food '{$foodRow['name']}' was not approved by Platform Administrator.{$reasonMsg}");
                 }
-                flash("Custom food '{$foodRow['name']}' has been rejected.", 'info');
+                flash("Food '{$foodRow['name']}' has been rejected.", 'info');
             }
             $returnTab = post('return_tab') === 'verifications' ? 'verifications' : 'library';
             redirect("food_library&tab={$returnTab}");
@@ -425,55 +1093,14 @@ function food_library_page(): void
                 redirect('food_library');
             }
             $sourceFoodId = (int) post('food_id');
-            $stmtSrc = $pdo->prepare("SELECT * FROM food_items WHERE food_id = ? AND is_active = 1 AND gym_id IS NULL");
-            $stmtSrc->execute([$sourceFoodId]);
-            $src = $stmtSrc->fetch(PDO::FETCH_ASSOC);
-            if (!$src) {
-                flash('Platform food item not found.', 'danger');
+            $res = import_platform_food_to_gym($pdo, $sourceFoodId, (int) $gymId, (int) $user['user_id']);
+            if (empty($res['success'])) {
+                flash($res['error'] ?? 'Verified platform food item not found or not eligible for import.', 'danger');
                 redirect('food_library&tab=import');
-            }
-
-            // Check if already in gym
-            $alreadyExists = (bool) scalar(
-                "SELECT 1 FROM food_items WHERE gym_id = ? AND LOWER(TRIM(name)) = LOWER(TRIM(?)) AND is_active = 1 LIMIT 1",
-                [$gymId, $src['name']]
-            );
-            if ($alreadyExists) {
-                flash("'{$src['name']}' is already in your gym library.", 'info');
+            } elseif (($res['status'] ?? '') === 'duplicate') {
+                flash("'{$res['name']}' is already in your gym library.", 'info');
             } else {
-                $stmtIns = $pdo->prepare("
-                    INSERT INTO food_items 
-                    (gym_id, name, meal_type, dietary_restriction, serving_size, calories, protein_g, carbs_g, fat_g, image_url, recipe_desc, ingredients, source, verification_status, created_by_user_id)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'imported', 'verified', ?)
-                ");
-                $stmtIns->execute([
-                    $gymId,
-                    $src['name'],
-                    $src['meal_type'],
-                    $src['dietary_restriction'],
-                    $src['serving_size'],
-                    $src['calories'],
-                    $src['protein_g'],
-                    $src['carbs_g'],
-                    $src['fat_g'],
-                    $src['image_url'],
-                    $src['recipe_desc'],
-                    $src['ingredients'],
-                    (int)$user['user_id']
-                ]);
-                $newId = (int) $pdo->lastInsertId();
-                if ($newId > 0) {
-                    if (function_exists('sync_food_dietary_restrictions') && !empty($src['dietary_restriction'])) {
-                        sync_food_dietary_restrictions($newId, $src['dietary_restriction']);
-                    }
-                    if (function_exists('save_food_ingredients') && !empty($src['ingredients'])) {
-                        $parsed = json_decode($src['ingredients'], true);
-                        if (is_array($parsed)) {
-                            save_food_ingredients($newId, $parsed);
-                        }
-                    }
-                }
-                flash("'{$src['name']}' successfully imported into your gym library! It is now available in My Gym Foods below.", 'success');
+                flash("'{$res['name']}' successfully imported into your gym library! It is now available in My Gym Foods below.", 'success');
             }
             redirect('food_library&tab=library');
         }
@@ -490,71 +1117,35 @@ function food_library_page(): void
             }
 
             $selectedIds = is_array($selectedRaw) ? $selectedRaw : explode(',', (string)$selectedRaw);
-            $selectedIds = array_values(array_filter(array_map('intval', $selectedIds), fn($v) => $v > 0));
+            $selectedIds = array_values(array_unique(array_filter(array_map('intval', $selectedIds), fn($v) => $v > 0)));
             if (empty($selectedIds)) {
                 flash('Please select at least one food item to import.', 'warning');
                 redirect('food_library&tab=import');
             }
 
-            $inPlaceholders = implode(',', array_fill(0, count($selectedIds), '?'));
-            $stmtSrc = $pdo->prepare("SELECT * FROM food_items WHERE food_id IN ({$inPlaceholders}) AND is_active = 1 AND gym_id IS NULL");
-            $stmtSrc->execute($selectedIds);
-            $selectedFoods = $stmtSrc->fetchAll(PDO::FETCH_ASSOC);
-
             $importedCount = 0;
             $alreadyCount = 0;
-            foreach ($selectedFoods as $src) {
-                $alreadyExists = (bool) scalar(
-                    "SELECT 1 FROM food_items WHERE gym_id = ? AND LOWER(TRIM(name)) = LOWER(TRIM(?)) AND is_active = 1 LIMIT 1",
-                    [$gymId, $src['name']]
-                );
-                if ($alreadyExists) {
+            $ineligibleCount = 0;
+            foreach ($selectedIds as $srcId) {
+                $res = import_platform_food_to_gym($pdo, $srcId, (int) $gymId, (int) $user['user_id']);
+                if (!empty($res['success']) && ($res['status'] ?? '') === 'imported') {
+                    $importedCount++;
+                } elseif (!empty($res['success']) && ($res['status'] ?? '') === 'duplicate') {
                     $alreadyCount++;
-                    continue;
+                } else {
+                    $ineligibleCount++;
                 }
-
-                $stmtIns = $pdo->prepare("
-                    INSERT INTO food_items 
-                    (gym_id, name, meal_type, dietary_restriction, serving_size, calories, protein_g, carbs_g, fat_g, image_url, recipe_desc, ingredients, source, verification_status, created_by_user_id)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'imported', 'verified', ?)
-                ");
-                $stmtIns->execute([
-                    $gymId,
-                    $src['name'],
-                    $src['meal_type'],
-                    $src['dietary_restriction'],
-                    $src['serving_size'],
-                    $src['calories'],
-                    $src['protein_g'],
-                    $src['carbs_g'],
-                    $src['fat_g'],
-                    $src['image_url'],
-                    $src['recipe_desc'],
-                    $src['ingredients'],
-                    (int)$user['user_id']
-                ]);
-                $newId = (int) $pdo->lastInsertId();
-                if ($newId > 0) {
-                    if (function_exists('sync_food_dietary_restrictions') && !empty($src['dietary_restriction'])) {
-                        sync_food_dietary_restrictions($newId, $src['dietary_restriction']);
-                    }
-                    if (function_exists('save_food_ingredients') && !empty($src['ingredients'])) {
-                        $parsed = json_decode($src['ingredients'], true);
-                        if (is_array($parsed)) {
-                            save_food_ingredients($newId, $parsed);
-                        }
-                    }
-                }
-                $importedCount++;
             }
 
             if ($importedCount > 0) {
-                flash("Successfully imported {$importedCount} food item" . ($importedCount === 1 ? '' : 's') . " into your gym library! You can view them in My Gym Foods below.", 'success');
-                redirect('food_library&tab=library');
+                $note = $ineligibleCount > 0 ? " ({$ineligibleCount} skipped because not verified/eligible)." : '';
+                flash("Successfully imported {$importedCount} food item" . ($importedCount === 1 ? '' : 's') . " into your gym library!{$note}", 'success');
+            } elseif ($ineligibleCount > 0) {
+                flash('Selected foods could not be imported because they are not verified platform foods.', 'warning');
             } else {
                 flash('All selected foods are already present in your gym library.', 'info');
-                redirect('food_library&tab=library');
             }
+            redirect('food_library&tab=library');
         }
 
         if ($postAction === 'import_all_platform_foods') {
@@ -562,53 +1153,21 @@ function food_library_page(): void
                 flash('Permission denied.', 'danger');
                 redirect('food_library');
             }
-            $staples = query_all("SELECT * FROM food_items WHERE gym_id IS NULL AND is_active = 1 AND verification_status = 'verified'");
+            $eligibleRes = function_exists('get_eligible_foods')
+                ? get_eligible_foods($pdo, ['context' => 'platform_import', 'randomize' => false])
+                : ['eligible' => []];
+            $staples = $eligibleRes['eligible'] ?? [];
             $importedCount = 0;
             foreach ($staples as $src) {
-                $alreadyExists = (bool) scalar(
-                    "SELECT 1 FROM food_items WHERE gym_id = ? AND LOWER(TRIM(name)) = LOWER(TRIM(?)) AND is_active = 1 LIMIT 1",
-                    [$gymId, $src['name']]
-                );
-                if ($alreadyExists) continue;
-
-                $stmtIns = $pdo->prepare("
-                    INSERT INTO food_items 
-                    (gym_id, name, meal_type, dietary_restriction, serving_size, calories, protein_g, carbs_g, fat_g, image_url, recipe_desc, ingredients, source, verification_status, created_by_user_id)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'imported', 'verified', ?)
-                ");
-                $stmtIns->execute([
-                    $gymId,
-                    $src['name'],
-                    $src['meal_type'],
-                    $src['dietary_restriction'],
-                    $src['serving_size'],
-                    $src['calories'],
-                    $src['protein_g'],
-                    $src['carbs_g'],
-                    $src['fat_g'],
-                    $src['image_url'],
-                    $src['recipe_desc'],
-                    $src['ingredients'],
-                    (int)$user['user_id']
-                ]);
-                $newId = (int) $pdo->lastInsertId();
-                if ($newId > 0) {
-                    if (function_exists('sync_food_dietary_restrictions') && !empty($src['dietary_restriction'])) {
-                        sync_food_dietary_restrictions($newId, $src['dietary_restriction']);
-                    }
-                    if (function_exists('save_food_ingredients') && !empty($src['ingredients'])) {
-                        $parsed = json_decode($src['ingredients'], true);
-                        if (is_array($parsed)) {
-                            save_food_ingredients($newId, $parsed);
-                        }
-                    }
+                $res = import_platform_food_to_gym($pdo, (int) $src['food_id'], (int) $gymId, (int) $user['user_id']);
+                if (!empty($res['success']) && ($res['status'] ?? '') === 'imported') {
+                    $importedCount++;
                 }
-                $importedCount++;
             }
             if ($importedCount > 0) {
-                flash("Successfully imported {$importedCount} platform food" . ($importedCount === 1 ? '' : 's') . " into your gym library!", 'success');
+                flash("Successfully imported {$importedCount} verified platform food" . ($importedCount === 1 ? '' : 's') . " into your gym library!", 'success');
             } else {
-                flash('All platform staple foods are already in your gym library.', 'info');
+                flash('All verified platform staple foods are already in your gym library.', 'info');
             }
             redirect('food_library&tab=library');
         }
@@ -697,40 +1256,69 @@ function food_library_page(): void
     $page = max(1, min($totalPages, (int) ($_GET['p'] ?? 1)));
     $offset = ($page - 1) * $perPage;
 
-    $stmt = $pdo->prepare("SELECT * FROM food_items WHERE {$whereSql} ORDER BY (gym_id IS NOT NULL) DESC, name ASC LIMIT {$perPage} OFFSET {$offset}");
+    $hasSourceCols = function_exists('food_items_has_column')
+        && food_items_has_column($pdo, 'source_food_id')
+        && food_items_has_column($pdo, 'recipe_version')
+        && food_items_has_column($pdo, 'source_recipe_version');
+
+    if ($hasSourceCols) {
+        $stmt = $pdo->prepare("
+            SELECT fi.*,
+                   pf.recipe_version AS latest_platform_version,
+                   CASE WHEN fi.source_food_id IS NOT NULL AND pf.recipe_version IS NOT NULL AND pf.recipe_version > COALESCE(fi.source_recipe_version, 1) THEN 1 ELSE 0 END AS is_outdated_import
+            FROM food_items fi
+            LEFT JOIN food_items pf ON pf.food_id = fi.source_food_id
+            WHERE " . str_replace(
+                ['is_active', 'gym_id', 'verification_status', 'meal_type', 'dietary_restriction', 'name LIKE', 'recipe_desc LIKE', 'ingredients LIKE'],
+                ['fi.is_active', 'fi.gym_id', 'fi.verification_status', 'fi.meal_type', 'fi.dietary_restriction', 'fi.name LIKE', 'fi.recipe_desc LIKE', 'fi.ingredients LIKE'],
+                $whereSql
+            ) . "
+            ORDER BY (fi.gym_id IS NOT NULL) DESC, fi.name ASC
+            LIMIT {$perPage} OFFSET {$offset}
+        ");
+    } else {
+        $stmt = $pdo->prepare("SELECT * FROM food_items WHERE {$whereSql} ORDER BY (gym_id IS NOT NULL) DESC, name ASC LIMIT {$perPage} OFFSET {$offset}");
+    }
     $stmt->execute($params);
     $foods = $stmt->fetchAll(PDO::FETCH_ASSOC);
     foreach ($foods as $idx => $f) {
-        $foods[$idx]['ingredients_data'] = get_food_ingredients($f);
+        $foods[$idx]['ingredients_data'] = get_food_ingredients($f, $pdo);
         $foods[$idx]['ingredients_text'] = format_ingredients_for_textarea($f['ingredients'] ?? null, $f['name']);
     }
 
     $fromCount = $totalFoods > 0 ? $offset + 1 : 0;
     $toCount = min($offset + $perPage, $totalFoods);
 
-    // Platform Admin Food Verification Approvals Tab Data
+    // Platform Admin Food Verification Approvals Tab Data (includes BOTH Platform AND Gym foods)
     $pendingVerificationsCount = 0;
     $verifiedVerificationsCount = 0;
     $rejectedVerificationsCount = 0;
     $vItems = [];
     $allGymsList = [];
     $vStatus = 'all';
+    $vScope = 'all';
     $vGymId = 0;
     $vSearch = '';
 
     if ($user['role'] === 'platform_admin') {
-        $pendingVerificationsCount = (int)$pdo->query("SELECT COUNT(*) FROM food_items WHERE gym_id IS NOT NULL AND verification_status = 'unverified' AND is_active = 1")->fetchColumn();
-        $verifiedVerificationsCount = (int)$pdo->query("SELECT COUNT(*) FROM food_items WHERE gym_id IS NOT NULL AND verification_status = 'verified' AND is_active = 1")->fetchColumn();
-        $rejectedVerificationsCount = (int)$pdo->query("SELECT COUNT(*) FROM food_items WHERE gym_id IS NOT NULL AND verification_status = 'rejected' AND is_active = 1")->fetchColumn();
+        $pendingVerificationsCount = (int)$pdo->query("SELECT COUNT(*) FROM food_items WHERE verification_status = 'unverified' AND is_active = 1")->fetchColumn();
+        $verifiedVerificationsCount = (int)$pdo->query("SELECT COUNT(*) FROM food_items WHERE verification_status = 'verified' AND is_active = 1")->fetchColumn();
+        $rejectedVerificationsCount = (int)$pdo->query("SELECT COUNT(*) FROM food_items WHERE verification_status = 'rejected' AND is_active = 1")->fetchColumn();
 
         if ($activeTab === 'verifications') {
             $vStatus = trim((string) ($_GET['v_status'] ?? 'all'));
+            $vScope = trim((string) ($_GET['v_scope'] ?? 'all')); // 'all', 'platform', 'gym'
             $vGymId = (int)($_GET['v_gym'] ?? 0);
             $vSearch = trim((string) ($_GET['v_q'] ?? ''));
 
-            $vWhere = ['f.gym_id IS NOT NULL', 'f.is_active = 1'];
+            $vWhere = ['f.is_active = 1'];
             $vParams = [];
 
+            if ($vScope === 'platform') {
+                $vWhere[] = 'f.gym_id IS NULL';
+            } elseif ($vScope === 'gym') {
+                $vWhere[] = 'f.gym_id IS NOT NULL';
+            }
             if (in_array($vStatus, ['unverified', 'verified', 'rejected'], true)) {
                 $vWhere[] = 'f.verification_status = ?';
                 $vParams[] = $vStatus;
@@ -740,7 +1328,7 @@ function food_library_page(): void
                 $vParams[] = $vGymId;
             }
             if ($vSearch) {
-                $vWhere[] = '(f.name LIKE ? OR f.ingredients LIKE ? OR g.name LIKE ?)';
+                $vWhere[] = '(f.name LIKE ? OR f.ingredients LIKE ? OR COALESCE(g.name, "Platform Catalog") LIKE ?)';
                 $vParams[] = "%{$vSearch}%";
                 $vParams[] = "%{$vSearch}%";
                 $vParams[] = "%{$vSearch}%";
@@ -757,13 +1345,18 @@ function food_library_page(): void
                 LEFT JOIN users u ON f.created_by_user_id = u.user_id
                 LEFT JOIN users v ON f.verified_by_user_id = v.user_id
                 WHERE {$vWhereSql}
-                ORDER BY CASE WHEN f.verification_status = 'unverified' THEN 0 ELSE 1 END, f.food_id DESC
+                ORDER BY CASE WHEN f.verification_status = 'unverified' THEN 0 ELSE 1 END, (f.gym_id IS NULL) DESC, f.food_id ASC
             ");
             $vStmt->execute($vParams);
             $vItems = $vStmt->fetchAll(PDO::FETCH_ASSOC);
+            $vFoodIds = array_map('intval', array_column($vItems, 'food_id'));
+            $vTagsMap = function_exists('load_food_restriction_tags_map') ? (load_food_restriction_tags_map($pdo, $vFoodIds) ?? []) : [];
             foreach ($vItems as $idx => $item) {
-                $vItems[$idx]['ingredients_data'] = get_food_ingredients($item);
+                $vItems[$idx]['ingredients_data'] = get_food_ingredients($item, $pdo);
                 $vItems[$idx]['ingredients_text'] = format_ingredients_for_textarea($item['ingredients'] ?? null, $item['name']);
+                $vItems[$idx]['approval_audit'] = function_exists('audit_food_for_approval')
+                    ? audit_food_for_approval($item, $vItems[$idx]['ingredients_data'], $vTagsMap[(int) $item['food_id']] ?? [])
+                    : ['approvable' => true, 'blockers' => [], 'warnings' => []];
             }
 
             $allGymsList = $pdo->query("SELECT gym_id, name as gym_name FROM gyms ORDER BY name ASC")->fetchAll(PDO::FETCH_ASSOC);
@@ -871,7 +1464,7 @@ function food_library_page(): void
             </a>
             <a href="index.php?page=food_library&tab=verifications" class="food-tab-link <?= $activeTab === 'verifications' ? 'active' : '' ?>">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>
-                <span>Custom Food Approvals</span>
+                <span>Food Review & Approvals</span>
                 <?php if ($pendingVerificationsCount > 0): ?>
                     <span class="tab-badge-pending"><?= $pendingVerificationsCount ?></span>
                 <?php endif; ?>
@@ -1108,7 +1701,10 @@ function food_library_page(): void
                                 <?php endif; ?>
                             </div>
                             <div style="position: absolute; top: 10px; right: 10px; display: flex; align-items: center; gap: 6px; z-index: 2;">
-                                <?= render_food_verification_badge($food['verification_status'] ?? 'unverified', $isCustom, $food['rejection_reason'] ?? null) ?>
+                                <?= render_food_verification_badge($food['verification_status'] ?? 'unverified', true, $food['rejection_reason'] ?? null) ?>
+                                <?php if (!empty($food['is_outdated_import'])): ?>
+                                    <span class="food-vbadge vbadge-unverified" title="The platform catalog food has been updated (v<?= (int)($food['latest_platform_version'] ?? 1) ?> vs your imported v<?= (int)($food['source_recipe_version'] ?? 1) ?>). Review before updating.">Update Available</span>
+                                <?php endif; ?>
                             </div>
                             <div class="food-calories-pill">
                                 <svg width="12" height="12" viewBox="0 0 24 24" fill="#f59e0b" stroke="#f59e0b" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0;"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 17c1.38 0 2.5-1.12 2.5-2.5 0-1.63-1.04-2.88-1.78-3.77a6.8 6.8 0 0 1-1.42-2.43c-.04-.05-.1-.08-.16-.08s-.12.03-.16.08a8.87 8.87 0 0 0-1.48 2.43C8.16 11.68 8.5 13.3 8.5 14.5z"/><path d="M12 2c-.15 0-.3.06-.41.17-.11.11-.17.26-.17.41 0 1.25-.43 2.45-1.22 3.39A9.9 9.9 0 0 1 8 8.13C6.73 9.77 6 11.8 6 14c0 3.31 2.69 6 6 6s6-2.69 6-6c0-2.8-1.22-5.4-3.32-7.14C13.56 5.92 12.8 4.2 12.8 2.58c0-.15-.06-.3-.17-.41A.58.58 0 0 0 12 2z"/></svg>
@@ -1303,6 +1899,12 @@ function food_library_page(): void
                     <?php endif; ?>
                 </div>
                 
+                <select name="v_scope" onchange="this.form.submit()">
+                    <option value="all" <?= ($vScope ?? 'all') === 'all' ? 'selected' : '' ?>>All Catalog Scopes</option>
+                    <option value="platform" <?= ($vScope ?? 'all') === 'platform' ? 'selected' : '' ?>>Platform Catalog Only</option>
+                    <option value="gym" <?= ($vScope ?? 'all') === 'gym' ? 'selected' : '' ?>>Gym Custom Foods Only</option>
+                </select>
+                
                 <select name="v_gym" onchange="this.form.submit()">
                     <option value="0">All Gyms</option>
                     <?php foreach ($allGymsList as $g): ?>
@@ -1356,18 +1958,35 @@ function food_library_page(): void
                                                     <strong>Rejection Note:</strong> <?= h($item['rejection_reason']) ?>
                                                 </div>
                                             <?php endif; ?>
+                                            <?php if (!empty($item['nutrition_source'])): ?>
+                                                <div style="font-size: 11px; color: var(--muted); margin-top: 3px;">
+                                                    <strong>Source:</strong> <?= h((string) $item['nutrition_source']) ?>
+                                                    <?php if (!empty($item['recipe_version'])): ?>
+                                                        • v<?= (int) $item['recipe_version'] ?>
+                                                    <?php endif; ?>
+                                                </div>
+                                            <?php endif; ?>
+                                            <?php if (!empty($item['approval_audit']['blockers'])): ?>
+                                                <div class="verif-rejection-box" style="margin-top: 4px;">
+                                                    <strong>Review Blockers:</strong> <?= h(implode(' ', $item['approval_audit']['blockers'])) ?>
+                                                </div>
+                                            <?php elseif (!empty($item['approval_audit']['warnings'])): ?>
+                                                <div style="font-size: 11px; color: #f59e0b; margin-top: 3px;">
+                                                    <strong>Review Notes Needed:</strong> <?= h(implode(' ', $item['approval_audit']['warnings'])) ?>
+                                                </div>
+                                            <?php endif; ?>
                                         </div>
                                     </div>
                                 </td>
                                 <td class="verif-cell verif-cell-gym" data-label="Gym & Submitter">
                                     <div class="verif-cell-inner">
-                                        <div class="verif-cell-label">Gym & Submitter</div>
+                                        <div class="verif-cell-label">Scope & Submitter</div>
                                         <div style="font-weight: 700; color: var(--ink); font-size: 13px;">
-                                            <?= h($item['gym_name'] ?? 'Custom Gym') ?>
+                                            <?= $item['gym_id'] === null ? 'Platform Catalog (Global)' : h($item['gym_name'] ?? 'Custom Gym') ?>
                                         </div>
                                         <div style="font-size: 11.5px; color: var(--muted); margin-top: 2px;">
-                                            <?= h($item['submitter_name'] ?? 'Gym Staff') ?>
-                                            <?php if ($item['submitter_role']): ?>
+                                            <?= h($item['submitter_name'] ?: ($item['gym_id'] === null ? 'Platform Catalog' : 'Gym Staff')) ?>
+                                            <?php if (!empty($item['submitter_role'])): ?>
                                                 <span style="opacity: 0.8;">(<?= ucfirst($item['submitter_role']) ?>)</span>
                                             <?php endif; ?>
                                         </div>
@@ -1419,7 +2038,7 @@ function food_library_page(): void
                                 <td class="verif-cell verif-cell-actions" style="text-align: right;" data-label="Review Actions">
                                     <div class="verif-actions-col" style="justify-content: flex-end;">
                                         <?php if ($itemVStatus !== 'verified'): ?>
-                                            <button type="button" onclick="confirmApproveFood(<?= (int)$item['food_id'] ?>, <?= htmlspecialchars(json_encode($item['name']), ENT_QUOTES, 'UTF-8') ?>, 'verifications')" class="btn-verif-approve" title="Approve custom food submission">
+                                            <button type="button" onclick="confirmApproveFood(<?= (int)$item['food_id'] ?>, <?= htmlspecialchars(json_encode($item['name']), ENT_QUOTES, 'UTF-8') ?>, 'verifications', <?= (int)($item['recipe_version'] ?? 1) ?>)" class="btn-verif-approve" title="Approve food submission">
                                                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
                                                 <span>Approve</span>
                                             </button>

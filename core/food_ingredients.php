@@ -7,32 +7,98 @@ declare(strict_types=1);
  */
 
 /**
+ * Parses a numeric quantity string (mixed fraction "1 1/2", simple fraction "3/4", decimal "2.5", or integer "150").
+ * Returns null if no valid positive number is present.
+ */
+function parse_ingredient_quantity_float(string $raw): ?float
+{
+    $s = trim($raw);
+    if ($s === '') {
+        return null;
+    }
+    // Mixed fraction first: "1 1/2"
+    if (preg_match('/^(\d+)\s+(\d+)\s*\/\s*(\d+)$/', $s, $m)) {
+        $den = (float) $m[3];
+        return $den > 0 ? ((float) $m[1] + ((float) $m[2] / $den)) : null;
+    }
+    // Simple fraction second: "3/4"
+    if (preg_match('/^(\d+)\s*\/\s*(\d+)$/', $s, $m)) {
+        $den = (float) $m[2];
+        return $den > 0 ? ((float) $m[1] / $den) : null;
+    }
+    // Decimal or whole number last
+    if (preg_match('/^(\d+(?:\.\d+)?)$/', $s, $m)) {
+        $val = (float) $m[1];
+        return $val > 0 ? $val : null;
+    }
+    return null;
+}
+
+/**
  * Returns structured ingredients for any food item.
  *
  * @param array $food Food item database record
+ * @param PDO|null $pdo Optional PDO connection (defaults to db())
  * @return array{main: array, optional: array, all: array}
  */
-function get_food_ingredients(array $food): array
+function get_food_ingredients(array $food, ?PDO $pdo = null): array
 {
-    // 0. Check relational food_ingredients table first
+    $jsonParsed = null;
+    if (!empty($food['ingredients'])) {
+        $raw = trim((string) $food['ingredients']);
+        $parsed = parse_ingredients_data($raw);
+        if (!empty($parsed['all'])) {
+            $jsonParsed = $parsed;
+        }
+    }
+
+    // 0. Check relational food_ingredients table first.
+    //    Only carry over embedded USDA nutrition metadata from JSON when ingredient name, amount, AND unit match
+    //    identically — never associate old reference nutrients with changed quantities!
     if (!empty($food['food_id'])) {
         try {
-            $stmt = db()->prepare('SELECT name, amount, unit, type, (type = "optional") AS is_optional FROM food_ingredients WHERE food_id = ? ORDER BY display_order ASC, ingredient_id ASC');
+            $conn = $pdo ?? db();
+            $stmt = $conn->prepare('SELECT name, amount, unit, type, (type = "optional") AS is_optional FROM food_ingredients WHERE food_id = ? ORDER BY display_order ASC, ingredient_id ASC');
             $stmt->execute([(int)$food['food_id']]);
             $dbRows = $stmt->fetchAll(PDO::FETCH_ASSOC);
             if (!empty($dbRows)) {
+                if ($jsonParsed !== null) {
+                    $jsonByName = [];
+                    foreach ($jsonParsed['all'] as $ji) {
+                        $jsonByName[strtolower(trim((string)($ji['name'] ?? '')))] = $ji;
+                    }
+                    foreach ($dbRows as &$row) {
+                        $k = strtolower(trim((string)($row['name'] ?? '')));
+                        if (isset($jsonByName[$k])) {
+                            $ji = $jsonByName[$k];
+                            $sameAmt = trim((string)($row['amount'] ?? '')) === trim((string)($ji['amount'] ?? ''));
+                            $sameUnit = strtolower(trim((string)($row['unit'] ?? ''))) === strtolower(trim((string)($ji['unit'] ?? '')));
+                            // Reference ID/URL stays attached to the ingredient identity
+                            foreach (['fdc_id', 'reference_description', 'source_url'] as $refKey) {
+                                if (array_key_exists($refKey, $ji) && $ji[$refKey] !== null && $ji[$refKey] !== '') {
+                                    $row[$refKey] = $ji[$refKey];
+                                }
+                            }
+                            // Calculated nutrients ONLY carry over if quantity & unit are unchanged
+                            if ($sameAmt && $sameUnit) {
+                                foreach (['calories', 'protein_g', 'carbs_g', 'fat_g', 'fiber_g', 'sodium_mg'] as $nutKey) {
+                                    if (array_key_exists($nutKey, $ji) && $ji[$nutKey] !== null && $ji[$nutKey] !== '') {
+                                        $row[$nutKey] = $ji[$nutKey];
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    unset($row);
+                }
                 return format_ingredients_structure($dbRows);
             }
         } catch (Throwable) {}
     }
 
-    // 1. Check if custom ingredients are already saved in the database
-    if (!empty($food['ingredients'])) {
-        $raw = trim((string) $food['ingredients']);
-        $parsed = parse_ingredients_data($raw);
-        if (!empty($parsed['all'])) {
-            return $parsed;
-        }
+    // 1. Return parsed JSON/text ingredients from food_items.ingredients if available
+    if ($jsonParsed !== null) {
+        return $jsonParsed;
     }
 
     // 2. Check built-in master dictionary for staple and seeded recipes
@@ -58,19 +124,43 @@ function format_ingredients_structure(array $items): array
     $optional = [];
     $all = [];
     foreach ($items as $item) {
-        $isOptional = !empty($item['is_optional']);
+        $isOptional = !empty($item['is_optional']) || strtolower(trim((string) ($item['type'] ?? ''))) === 'optional';
+        $amount = trim((string) ($item['amount'] ?? ''));
+        $unit = trim((string) ($item['unit'] ?? ''));
+        $measure = trim((string) ($item['measure'] ?? ''));
+
+        if ($measure === '') {
+            $measure = trim($amount . ($amount !== '' && $unit !== '' ? ' ' : '') . $unit);
+        }
+        if ($measure === '' && !empty($item['portion'])) {
+            $measure = trim((string) $item['portion']);
+        }
+
+        // Backfill amount & unit from measure if missing: match mixed fractions first, simple fractions second, whole/decimals last
+        if ($amount === '' && $measure !== '') {
+            if (preg_match('/^(\d+\s+\d+\s*\/\s*\d+|\d+\s*\/\s*\d+|\d+(?:\.\d+)?)\s*(.*)$/u', $measure, $m)) {
+                $amount = trim($m[1]);
+                if ($unit === '' && trim($m[2]) !== '') {
+                    $unit = trim($m[2]);
+                }
+            }
+        }
+
         $cleanItem = [
             'name'        => trim((string) ($item['name'] ?? '')),
-            'amount'      => trim((string) ($item['amount'] ?? '')),
-            'unit'        => trim((string) ($item['unit'] ?? '')),
-            'measure'     => trim((string) (($item['amount'] ?? '') . ' ' . ($item['unit'] ?? ''))),
+            'amount'      => $amount,
+            'unit'        => $unit,
+            'measure'     => $measure,
             'type'        => $isOptional ? 'optional' : 'main',
             'is_optional' => $isOptional,
             'notes'       => trim((string) ($item['notes'] ?? ''))
         ];
 
-        if (empty($cleanItem['measure']) && !empty($item['portion'])) {
-            $cleanItem['measure'] = trim((string) $item['portion']);
+        // Preserve traceable USDA FDC / embedded ingredient nutrition fields when present
+        foreach (['fdc_id', 'reference_description', 'source_url', 'calories', 'protein_g', 'carbs_g', 'fat_g', 'fiber_g', 'sodium_mg'] as $metaKey) {
+            if (array_key_exists($metaKey, $item) && $item[$metaKey] !== null && $item[$metaKey] !== '') {
+                $cleanItem[$metaKey] = $item[$metaKey];
+            }
         }
 
         $all[] = $cleanItem;
@@ -97,236 +187,339 @@ function format_ingredients_structure(array $items): array
  * @param string $portionStr Full portion text if available (e.g. "50 g (1/2 cup)", "to taste")
  * @return array{calories: int, protein_g: float, carbs_g: float, fat_g: float, fiber_g: float, sodium_mg: int}
  */
-function calculate_ingredient_nutrition(string $name, string $amountStr = '', string $unitStr = '', string $portionStr = ''): array
+function calculate_ingredient_nutrition(string $name, string $amountStr = '', string $unitStr = '', string $portionStr = '', ?int $fdcId = null): array
 {
     $n = strtolower(trim($name));
     $portion = strtolower(trim($portionStr ?: ($amountStr . ' ' . $unitStr)));
 
-    // 1. Zero / Negligible Calorie Items (Sweeteners, spices, pinches, water, ice, aromatics)
-    if (preg_match('/\b(stevia|splenda|monkfruit|erythritol|sweetener|sweeteners|bay leaf|bay leaves|ice|water|pinch|black pepper|cracked pepper|peppercorn|peppercorns|oregano|paprika|parsley|rosemary|thyme|cinnamon|chili flake|chili flakes|mint)\b/i', $n) ||
-        preg_match('/\b(to taste|pinch|cubes)\b/i', $portion) ||
-        preg_match('/^to taste$/i', $amountStr)) {
-        return ['calories' => 0, 'protein_g' => 0.0, 'carbs_g' => 0.0, 'fat_g' => 0.0, 'fiber_g' => 0.0, 'sodium_mg' => 5];
+    // 1. Only truly zero-calorie plain water, ice, or pure table salt are zeroed automatically.
+    //    Never zero out food items like water spinach or cubed tofu, and never auto-zero spices or "to taste" items.
+    $isPlainWaterOrIce = (bool) preg_match('/^(?:cold|warm|hot|boiling|filtered|drinking|plain|tap)?\s*(?:water|ice|ice\s+cubes?)$/i', $n);
+    $isPlainSalt = (bool) preg_match('/^(?:table|sea|iodized|kosher|pink\s+himalayan)?\s*salt$/i', $n);
+
+    if ($isPlainWaterOrIce) {
+        return [
+            'calories'              => 0,
+            'protein_g'             => 0.0,
+            'carbs_g'               => 0.0,
+            'fat_g'                 => 0.0,
+            'fiber_g'               => 0.0,
+            'sodium_mg'             => 0,
+            'matched'               => true,
+            'requires_verification' => false,
+            'nutrition_status'      => 'reference_zero',
+        ];
     }
 
-    // 2. Parse quantity amount
-    $amt = 1.0;
-    if (preg_match('/^(\d+)\s*\/\s*(\d+)/', $amountStr, $m)) {
-        $amt = (float)$m[1] / max(1, (float)$m[2]);
-    } elseif (is_numeric($amountStr) && (float)$amountStr > 0) {
-        $amt = (float)$amountStr;
-    } elseif (preg_match('/(\d+[\/\d\.]*)/', $portion, $m)) {
-        if (strpos($m[1], '/') !== false) {
-            $f = explode('/', $m[1]);
-            $amt = (float)$f[0] / max(1, (float)$f[1]);
-        } else {
-            $amt = (float)$m[1];
+    // 2. Parse quantity amount (mixed fraction first, simple fraction second, decimal/whole last)
+    $amt = parse_ingredient_quantity_float($amountStr);
+    if ($amt === null && $portion !== '') {
+        if (preg_match('/(\d+\s+\d+\s*\/\s*\d+|\d+\s*\/\s*\d+|\d+(?:\.\d+)?)/u', $portion, $m)) {
+            $amt = parse_ingredient_quantity_float($m[1]);
         }
+    }
+
+    // If an item is unmeasured ("to taste", "pinch", missing numeric quantity), flag as requiring verification
+    // rather than inventing zero calories or an assumed 100g portion.
+    if ($amt === null || $amt <= 0) {
+        if ($isPlainSalt) {
+            return [
+                'calories'              => 0,
+                'protein_g'             => 0.0,
+                'carbs_g'               => 0.0,
+                'fat_g'                 => 0.0,
+                'fiber_g'               => 0.0,
+                'sodium_mg'             => null,
+                'matched'               => false,
+                'requires_verification' => true,
+                'nutrition_status'      => 'unmeasured_requires_verification',
+            ];
+        }
+        return [
+            'calories'              => null,
+            'protein_g'             => null,
+            'carbs_g'               => null,
+            'fat_g'                 => null,
+            'fiber_g'               => null,
+            'sodium_mg'             => null,
+            'matched'               => false,
+            'requires_verification' => true,
+            'nutrition_status'      => 'unmeasured_requires_verification',
+        ];
     }
 
     // 3. Normalize unit
     $unit = strtolower(trim($unitStr));
     if (empty($unit)) {
-        if (preg_match('/(g|gram|grams|kg|ml|oz|tbsp|tsp|cup|cups|scoop|scoops|clove|cloves|pc|pcs|slice|slices|can|cans|cracker|crackers)/i', $portion, $um)) {
-            $unit = $um[1];
+        if (preg_match('/\b(grams?|g|kg|ml|oz|tbsp|tsp|cups?|scoops?|cloves?|pcs?|pieces?|slices?|cans?|crackers?)\b/i', $portion, $um)) {
+            $unit = strtolower($um[1]);
         }
     }
 
-    // 4. Authentic Nutritional Benchmark Database
+    if ($isPlainSalt) {
+        $grams = ($unit === 'g' || str_starts_with($unit, 'gram')) ? $amt : (($unit === 'tsp') ? $amt * 6.0 : null);
+        return [
+            'calories'              => 0,
+            'protein_g'             => 0.0,
+            'carbs_g'               => 0.0,
+            'fat_g'                 => 0.0,
+            'fiber_g'               => 0.0,
+            'sodium_mg'             => $grams !== null ? (int) round($grams * 387.58) : null,
+            'matched'               => $grams !== null,
+            'requires_verification' => $grams === null,
+            'nutrition_status'      => $grams !== null ? 'usda_fdc_reference' : 'unsupported_unit_conversion',
+        ];
+    }
+
+    // 4. USDA-aligned Reference Database (distinguishes raw/cooked/dry/drained + exact fdc_id index)
     $db = [
         // Grains, Oats & Starches
-        'rolled oat' => ['cals_100g' => 375, 'p_100g' => 13.0, 'c_100g' => 66.0, 'f_100g' => 6.5, 'fib_100g' => 10.0],
-        'oat' => ['cals_100g' => 375, 'p_100g' => 13.0, 'c_100g' => 66.0, 'f_100g' => 6.5, 'fib_100g' => 10.0],
-        'garlic brown rice' => ['cals_cup' => 195, 'p_cup' => 4.0, 'c_cup' => 42.0, 'f_cup' => 1.5, 'cals_100g' => 135, 'p_100g' => 2.8, 'c_100g' => 28.0, 'f_100g' => 1.0],
-        'brown rice' => ['cals_cup' => 190, 'p_cup' => 4.0, 'c_cup' => 40.0, 'f_cup' => 1.5, 'cals_100g' => 123, 'p_100g' => 2.7, 'c_100g' => 25.6, 'f_100g' => 1.0],
-        'white rice' => ['cals_cup' => 205, 'p_cup' => 4.2, 'c_cup' => 45.0, 'f_cup' => 0.4, 'cals_100g' => 130, 'p_100g' => 2.7, 'c_100g' => 28.0, 'f_100g' => 0.3],
-        'rice' => ['cals_cup' => 200, 'p_cup' => 4.0, 'c_cup' => 44.0, 'f_cup' => 0.5, 'cals_100g' => 130, 'p_100g' => 2.7, 'c_100g' => 28.0, 'f_100g' => 0.3],
-        'quinoa' => ['cals_cup' => 220, 'p_cup' => 8.0, 'c_cup' => 39.0, 'f_cup' => 3.5, 'cals_100g' => 120, 'p_100g' => 4.4, 'c_100g' => 21.3, 'f_100g' => 1.9],
+        'rolled oat' => ['fdc_id' => 173904, 'cals_100g' => 379, 'p_100g' => 13.15, 'c_100g' => 67.7, 'f_100g' => 6.52, 'fib_100g' => 10.1],
+        'dry rolled oat' => ['fdc_id' => 173904, 'cals_100g' => 379, 'p_100g' => 13.15, 'c_100g' => 67.7, 'f_100g' => 6.52, 'fib_100g' => 10.1],
+        'oat' => ['fdc_id' => 173904, 'cals_100g' => 379, 'p_100g' => 13.15, 'c_100g' => 67.7, 'f_100g' => 6.52, 'fib_100g' => 10.1],
+        'dry brown rice' => ['cals_100g' => 362, 'p_100g' => 7.5, 'c_100g' => 76.2, 'f_100g' => 2.7],
+        'uncooked brown rice' => ['cals_100g' => 362, 'p_100g' => 7.5, 'c_100g' => 76.2, 'f_100g' => 2.7],
+        'dry white rice' => ['cals_100g' => 365, 'p_100g' => 7.1, 'c_100g' => 80.0, 'f_100g' => 0.7],
+        'uncooked white rice' => ['cals_100g' => 365, 'p_100g' => 7.1, 'c_100g' => 80.0, 'f_100g' => 0.7],
+        'dry glutinous rice' => ['cals_100g' => 370, 'p_100g' => 6.8, 'c_100g' => 81.7, 'f_100g' => 0.6],
+        'garlic brown rice' => ['fdc_id' => 169704, 'cup_g' => 195.0, 'cals_100g' => 123, 'p_100g' => 2.74, 'c_100g' => 25.58, 'f_100g' => 0.97, 'fib_100g' => 1.6],
+        'brown rice, cooked' => ['fdc_id' => 169704, 'cup_g' => 195.0, 'cals_100g' => 123, 'p_100g' => 2.74, 'c_100g' => 25.58, 'f_100g' => 0.97, 'fib_100g' => 1.6],
+        'brown rice' => ['fdc_id' => 169704, 'cup_g' => 195.0, 'cals_100g' => 123, 'p_100g' => 2.74, 'c_100g' => 25.58, 'f_100g' => 0.97, 'fib_100g' => 1.6],
+        'white rice, cooked' => ['fdc_id' => 169757, 'cup_g' => 195.0, 'cals_100g' => 130, 'p_100g' => 2.69, 'c_100g' => 28.17, 'f_100g' => 0.28, 'fib_100g' => 0.4],
+        'white rice' => ['fdc_id' => 169757, 'cup_g' => 195.0, 'cals_100g' => 130, 'p_100g' => 2.69, 'c_100g' => 28.17, 'f_100g' => 0.28, 'fib_100g' => 0.4],
+        'rice' => ['fdc_id' => 169757, 'cup_g' => 195.0, 'cals_100g' => 130, 'p_100g' => 2.69, 'c_100g' => 28.17, 'f_100g' => 0.28, 'fib_100g' => 0.4],
+        'quinoa, cooked' => ['fdc_id' => 168917, 'cup_g' => 185.0, 'cals_100g' => 120, 'p_100g' => 4.4, 'c_100g' => 21.3, 'f_100g' => 1.92, 'fib_100g' => 2.8],
+        'quinoa' => ['fdc_id' => 168917, 'cup_g' => 185.0, 'cals_100g' => 120, 'p_100g' => 4.4, 'c_100g' => 21.3, 'f_100g' => 1.92, 'fib_100g' => 2.8],
+        'sweet potato, boiled' => ['fdc_id' => 168484, 'cals_100g' => 76, 'p_100g' => 1.37, 'c_100g' => 17.72, 'f_100g' => 0.14, 'fib_100g' => 2.5],
         'sweet potato' => ['cals_100g' => 86, 'p_100g' => 1.6, 'c_100g' => 20.1, 'f_100g' => 0.1, 'fib_100g' => 3.0],
         'kamote' => ['cals_100g' => 86, 'p_100g' => 1.6, 'c_100g' => 20.1, 'f_100g' => 0.1, 'fib_100g' => 3.0],
-        'sourdough' => ['cals_pc' => 90, 'p_pc' => 3.5, 'c_pc' => 17.5, 'f_pc' => 0.6, 'cals_100g' => 260, 'p_100g' => 9.0, 'c_100g' => 50.0, 'f_100g' => 1.5],
-        'cracker' => ['cals_pc' => 22, 'p_pc' => 0.6, 'c_pc' => 4.2, 'f_pc' => 0.4, 'cals_100g' => 420, 'p_100g' => 10.0, 'c_100g' => 70.0, 'f_100g' => 9.0],
-        'bread' => ['cals_pc' => 80, 'p_pc' => 3.0, 'c_pc' => 15.0, 'f_pc' => 1.0, 'cals_100g' => 265, 'p_100g' => 9.0, 'c_100g' => 49.0, 'f_100g' => 3.2],
-        
-        // Proteins, Poultry & Seafood
-        'whey' => ['serving_g' => 30, 'cals_100g' => 367, 'p_100g' => 80.0, 'c_100g' => 4.0, 'f_100g' => 2.0, 'cals' => 110, 'p' => 24.0, 'c' => 1.2, 'f' => 0.6],
-        'protein powder' => ['serving_g' => 30, 'cals_100g' => 367, 'p_100g' => 80.0, 'c_100g' => 4.0, 'f_100g' => 2.0, 'cals' => 110, 'p' => 24.0, 'c' => 1.2, 'f' => 0.6],
-        'isolate' => ['serving_g' => 30, 'cals_100g' => 367, 'p_100g' => 80.0, 'c_100g' => 4.0, 'f_100g' => 2.0, 'cals' => 110, 'p' => 24.0, 'c' => 1.2, 'f' => 0.6],
-        'chicken breast' => ['cals_100g' => 120, 'p_100g' => 23.5, 'c_100g' => 0.0, 'f_100g' => 1.5],
-        'chicken' => ['cals_100g' => 140, 'p_100g' => 22.0, 'c_100g' => 0.0, 'f_100g' => 5.0],
-        'beef sirloin' => ['cals_100g' => 165, 'p_100g' => 23.0, 'c_100g' => 0.0, 'f_100g' => 7.5],
-        'beef' => ['cals_100g' => 180, 'p_100g' => 22.0, 'c_100g' => 0.0, 'f_100g' => 10.0],
-        'tapa' => ['cals_100g' => 175, 'p_100g' => 22.0, 'c_100g' => 2.0, 'f_100g' => 8.0],
-        'egg white' => ['cals_pc' => 17, 'p_pc' => 3.6, 'c_pc' => 0.2, 'f_pc' => 0.1, 'cals_100g' => 52, 'p_100g' => 11.0, 'c_100g' => 0.7, 'f_100g' => 0.2],
-        'egg' => ['cals_pc' => 72, 'p_pc' => 6.3, 'c_pc' => 0.4, 'f_pc' => 4.8, 'cals_100g' => 143, 'p_100g' => 12.6, 'c_100g' => 0.8, 'f_100g' => 9.5],
-        'tofu' => ['cals_100g' => 85, 'p_100g' => 10.0, 'c_100g' => 2.0, 'f_100g' => 4.5],
-        'salmon' => ['cals_100g' => 180, 'p_100g' => 20.0, 'c_100g' => 0.0, 'f_100g' => 11.0],
-        'tuna' => ['cals_100g' => 110, 'p_100g' => 24.0, 'c_100g' => 0.0, 'f_100g' => 1.0],
-        'tinapa' => ['cals_100g' => 150, 'p_100g' => 22.0, 'c_100g' => 0.0, 'f_100g' => 6.5],
-        'bangus' => ['cals_100g' => 148, 'p_100g' => 20.5, 'c_100g' => 0.0, 'f_100g' => 6.7],
-        'milkfish' => ['cals_100g' => 148, 'p_100g' => 20.5, 'c_100g' => 0.0, 'f_100g' => 6.7],
-        'shrimp' => ['cals_100g' => 85, 'p_100g' => 18.0, 'c_100g' => 0.5, 'f_100g' => 1.0],
-        'bacon' => ['cals_pc' => 45, 'p_pc' => 3.0, 'c_pc' => 0.1, 'f_pc' => 3.5, 'cals_100g' => 450, 'p_100g' => 30.0, 'c_100g' => 1.0, 'f_100g' => 35.0],
-        'chicharon' => ['cals_100g' => 540, 'p_100g' => 60.0, 'c_100g' => 0.0, 'f_100g' => 32.0],
-        'edamame' => ['cals_100g' => 120, 'p_100g' => 11.0, 'c_100g' => 10.0, 'f_100g' => 5.0],
-        'mung' => ['cals_100g' => 105, 'p_100g' => 7.0, 'c_100g' => 19.0, 'f_100g' => 0.4],
+        'sourdough' => ['fdc_id' => 172675, 'cals_pc' => 95, 'p_pc' => 3.8, 'c_pc' => 18.2, 'f_pc' => 0.8, 'cals_100g' => 272, 'p_100g' => 10.75, 'c_100g' => 51.88, 'f_100g' => 2.42],
+        'cracker' => ['fdc_id' => 172749, 'cals_pc' => 22, 'p_pc' => 0.6, 'c_pc' => 4.2, 'f_pc' => 0.4, 'cals_100g' => 427, 'p_100g' => 10.58, 'c_100g' => 69.55, 'f_100g' => 14.13],
+        'bread' => ['fdc_id' => 172688, 'cals_pc' => 88, 'p_pc' => 4.4, 'c_pc' => 14.9, 'f_pc' => 1.2, 'cals_100g' => 252, 'p_100g' => 12.45, 'c_100g' => 42.71, 'f_100g' => 3.5],
+
+        // Proteins, Poultry & Seafood (raw vs cooked distinguished)
+        'whey' => ['fdc_id' => 173177, 'serving_g' => 30, 'cals_100g' => 359, 'p_100g' => 58.14, 'c_100g' => 29.07, 'f_100g' => 1.16, 'cals' => 108, 'p' => 17.4, 'c' => 8.7, 'f' => 0.3],
+        'chicken breast, raw' => ['cals_100g' => 120, 'p_100g' => 22.5, 'c_100g' => 0.0, 'f_100g' => 2.6],
+        'chicken breast, skinless, cooked' => ['fdc_id' => 171477, 'cals_100g' => 165, 'p_100g' => 31.02, 'c_100g' => 0.0, 'f_100g' => 3.57],
+        'chicken breast' => ['fdc_id' => 171477, 'cals_100g' => 165, 'p_100g' => 31.02, 'c_100g' => 0.0, 'f_100g' => 3.57],
+        'chicken' => ['cals_100g' => 165, 'p_100g' => 31.0, 'c_100g' => 0.0, 'f_100g' => 3.6],
+        'top sirloin beef, lean, cooked' => ['fdc_id' => 168634, 'cals_100g' => 183, 'p_100g' => 30.55, 'c_100g' => 0.0, 'f_100g' => 5.79],
+        'beef sirloin' => ['fdc_id' => 168634, 'cals_100g' => 183, 'p_100g' => 30.55, 'c_100g' => 0.0, 'f_100g' => 5.79],
+        'beef' => ['cals_100g' => 183, 'p_100g' => 30.55, 'c_100g' => 0.0, 'f_100g' => 5.79],
+        'egg white' => ['fdc_id' => 172183, 'cals_pc' => 17, 'p_pc' => 3.6, 'c_pc' => 0.2, 'f_pc' => 0.1, 'cals_100g' => 52, 'p_100g' => 10.9, 'c_100g' => 0.73, 'f_100g' => 0.17],
+        'egg, hard-boiled' => ['fdc_id' => 173424, 'cals_pc' => 78, 'p_pc' => 6.3, 'c_pc' => 0.6, 'f_pc' => 5.3, 'cals_100g' => 155, 'p_100g' => 12.58, 'c_100g' => 1.12, 'f_100g' => 10.61],
+        'egg' => ['fdc_id' => 171287, 'cals_pc' => 72, 'p_pc' => 6.28, 'c_pc' => 0.36, 'f_pc' => 4.76, 'cals_100g' => 143, 'p_100g' => 12.56, 'c_100g' => 0.72, 'f_100g' => 9.51],
+        'firm tofu' => ['fdc_id' => 172475, 'cals_100g' => 144, 'p_100g' => 17.27, 'c_100g' => 2.78, 'f_100g' => 8.72, 'fib_100g' => 2.3],
+        'soft tofu' => ['fdc_id' => 172449, 'cals_100g' => 61, 'p_100g' => 7.17, 'c_100g' => 1.18, 'f_100g' => 3.69, 'fib_100g' => 0.2],
+        'tofu' => ['fdc_id' => 172475, 'cals_100g' => 144, 'p_100g' => 17.27, 'c_100g' => 2.78, 'f_100g' => 8.72, 'fib_100g' => 2.3],
+        'salmon' => ['fdc_id' => 175168, 'cals_100g' => 206, 'p_100g' => 22.1, 'c_100g' => 0.0, 'f_100g' => 12.35],
+        'tuna' => ['fdc_id' => 172006, 'cals_100g' => 130, 'p_100g' => 29.15, 'c_100g' => 0.0, 'f_100g' => 0.59],
+        'bangus' => ['fdc_id' => 171995, 'cals_100g' => 190, 'p_100g' => 26.32, 'c_100g' => 0.0, 'f_100g' => 8.63],
+        'milkfish' => ['fdc_id' => 171995, 'cals_100g' => 190, 'p_100g' => 26.32, 'c_100g' => 0.0, 'f_100g' => 8.63],
+        'shrimp' => ['fdc_id' => 171971, 'cals_100g' => 119, 'p_100g' => 22.78, 'c_100g' => 1.52, 'f_100g' => 1.7],
+        'bacon' => ['fdc_id' => 167914, 'cals_pc' => 45, 'p_pc' => 3.0, 'c_pc' => 0.1, 'f_pc' => 3.5, 'cals_100g' => 548, 'p_100g' => 35.73, 'c_100g' => 1.35, 'f_100g' => 43.27],
+        'edamame' => ['fdc_id' => 168411, 'cals_100g' => 121, 'p_100g' => 11.91, 'c_100g' => 8.91, 'f_100g' => 5.2, 'fib_100g' => 5.2],
+        'mung beans, cooked' => ['fdc_id' => 174257, 'cals_100g' => 105, 'p_100g' => 7.02, 'c_100g' => 19.15, 'f_100g' => 0.38, 'fib_100g' => 7.6],
+        'mung' => ['fdc_id' => 174257, 'cals_100g' => 105, 'p_100g' => 7.02, 'c_100g' => 19.15, 'f_100g' => 0.38, 'fib_100g' => 7.6],
 
         // Dairy & Plant Milks
-        'unsweetened almond milk' => ['cals_cup' => 35, 'p_cup' => 1.0, 'c_cup' => 1.0, 'f_cup' => 2.5, 'cals_100g' => 15, 'p_100g' => 0.5, 'c_100g' => 0.5, 'f_100g' => 1.1],
-        'almond milk' => ['cals_cup' => 35, 'p_cup' => 1.0, 'c_cup' => 1.0, 'f_cup' => 2.5, 'cals_100g' => 15, 'p_100g' => 0.5, 'c_100g' => 0.5, 'f_100g' => 1.1],
-        'skim milk' => ['cals_cup' => 85, 'p_cup' => 8.5, 'c_cup' => 12.0, 'f_cup' => 0.2, 'cals_100g' => 35, 'p_100g' => 3.5, 'c_100g' => 5.0, 'f_100g' => 0.1],
-        'coconut cream' => ['cals_cup' => 450, 'p_cup' => 4.5, 'c_cup' => 7.0, 'f_cup' => 48.0, 'cals_tbsp' => 35, 'p_tbsp' => 0.4, 'c_tbsp' => 0.6, 'f_tbsp' => 3.5],
-        'coconut milk' => ['cals_cup' => 400, 'p_cup' => 4.0, 'c_cup' => 6.0, 'f_cup' => 43.0, 'cals_tbsp' => 30, 'p_tbsp' => 0.3, 'c_tbsp' => 0.5, 'f_tbsp' => 3.0],
-        'cottage cheese' => ['cals_cup' => 180, 'p_cup' => 24.0, 'c_cup' => 8.0, 'f_cup' => 5.0, 'cals_100g' => 85, 'p_100g' => 11.0, 'c_100g' => 3.5, 'f_100g' => 2.5],
-        'greek yogurt' => ['cals_cup' => 130, 'p_cup' => 18.0, 'c_cup' => 6.5, 'f_cup' => 1.5, 'cals_100g' => 70, 'p_100g' => 10.0, 'c_100g' => 3.6, 'f_100g' => 0.8],
-        'cheddar' => ['cals_100g' => 400, 'p_100g' => 25.0, 'c_100g' => 1.3, 'f_100g' => 33.0],
+        'unsweetened almond milk' => ['fdc_id' => 174832, 'cup_g' => 240.0, 'cals_100g' => 15, 'p_100g' => 0.4, 'c_100g' => 1.31, 'f_100g' => 0.96],
+        'almond milk' => ['fdc_id' => 174832, 'cup_g' => 240.0, 'cals_100g' => 15, 'p_100g' => 0.4, 'c_100g' => 1.31, 'f_100g' => 0.96],
+        'skim milk' => ['fdc_id' => 173432, 'cup_g' => 245.0, 'cals_100g' => 35, 'p_100g' => 3.37, 'c_100g' => 4.86, 'f_100g' => 0.18],
+        'coconut milk' => ['fdc_id' => 170173, 'cup_g' => 226.0, 'tbsp_g' => 15.0, 'cals_100g' => 197, 'p_100g' => 2.02, 'c_100g' => 2.81, 'f_100g' => 21.33],
+        'cottage cheese' => ['fdc_id' => 173417, 'cup_g' => 226.0, 'cals_100g' => 72, 'p_100g' => 12.39, 'c_100g' => 2.72, 'f_100g' => 1.02],
+        'greek yogurt' => ['fdc_id' => 170894, 'cup_g' => 245.0, 'cals_100g' => 59, 'p_100g' => 10.19, 'c_100g' => 3.6, 'f_100g' => 0.39],
+        'cheddar' => ['fdc_id' => 173414, 'cals_100g' => 403, 'p_100g' => 22.87, 'c_100g' => 3.37, 'f_100g' => 33.31],
 
         // Fats, Butters & Seeds
-        'almond butter' => ['cals_tbsp' => 98, 'p_tbsp' => 3.4, 'c_tbsp' => 3.0, 'f_tbsp' => 8.8, 'cals_100g' => 610, 'p_100g' => 21.0, 'c_100g' => 19.0, 'f_100g' => 55.0],
-        'peanut butter' => ['cals_tbsp' => 95, 'p_tbsp' => 4.0, 'c_tbsp' => 3.5, 'f_tbsp' => 8.0, 'cals_100g' => 590, 'p_100g' => 25.0, 'c_100g' => 20.0, 'f_100g' => 50.0],
-        'chia' => ['cals_tsp' => 22, 'p_tsp' => 0.8, 'c_tsp' => 1.9, 'f_tsp' => 1.4, 'cals_tbsp' => 65, 'p_tbsp' => 2.5, 'c_tbsp' => 5.5, 'f_tbsp' => 4.2, 'cals_100g' => 485, 'p_100g' => 16.5, 'c_100g' => 42.0, 'f_100g' => 31.0],
-        'oil' => ['cals_tsp' => 40, 'p_tsp' => 0.0, 'c_tsp' => 0.0, 'f_tsp' => 4.5, 'cals_tbsp' => 120, 'p_tbsp' => 0.0, 'c_tbsp' => 0.0, 'f_tbsp' => 14.0],
-        'butter' => ['cals_tbsp' => 102, 'p_tbsp' => 0.1, 'c_tbsp' => 0.0, 'f_tbsp' => 11.5, 'cals_tsp' => 34, 'p_tsp' => 0.0, 'c_tsp' => 0.0, 'f_tsp' => 3.8],
-        'avocado' => ['cals_pc' => 240, 'p_pc' => 3.0, 'c_pc' => 12.0, 'f_pc' => 22.0, 'cals_100g' => 160, 'p_100g' => 2.0, 'c_100g' => 8.5, 'f_100g' => 14.5],
-        'almond' => ['cals_tbsp' => 45, 'p_tbsp' => 1.6, 'c_tbsp' => 1.6, 'f_tbsp' => 4.0, 'cals_100g' => 580, 'p_100g' => 21.0, 'c_100g' => 22.0, 'f_100g' => 50.0],
-        'mayonnaise' => ['cals_tbsp' => 45, 'p_tbsp' => 0.2, 'c_tbsp' => 1.0, 'f_tbsp' => 4.5],
+        'almond butter' => ['fdc_id' => 168588, 'tbsp_g' => 16.0, 'cals_100g' => 614, 'p_100g' => 20.96, 'c_100g' => 18.82, 'f_100g' => 55.5, 'fib_100g' => 10.3],
+        'peanut butter' => ['fdc_id' => 172470, 'tbsp_g' => 16.0, 'cals_100g' => 598, 'p_100g' => 22.21, 'c_100g' => 22.31, 'f_100g' => 51.36, 'fib_100g' => 5.0],
+        'chia' => ['fdc_id' => 170554, 'tbsp_g' => 12.0, 'tsp_g' => 4.0, 'cals_100g' => 486, 'p_100g' => 16.54, 'c_100g' => 42.12, 'f_100g' => 30.74, 'fib_100g' => 34.4],
+        'olive oil' => ['fdc_id' => 171413, 'tbsp_g' => 13.5, 'tsp_g' => 4.5, 'cals_100g' => 884, 'p_100g' => 0.0, 'c_100g' => 0.0, 'f_100g' => 100.0],
+        'oil' => ['fdc_id' => 171413, 'tbsp_g' => 13.5, 'tsp_g' => 4.5, 'cals_100g' => 884, 'p_100g' => 0.0, 'c_100g' => 0.0, 'f_100g' => 100.0],
+        'butter' => ['fdc_id' => 173430, 'tbsp_g' => 14.2, 'tsp_g' => 4.7, 'cals_100g' => 717, 'p_100g' => 0.85, 'c_100g' => 0.06, 'f_100g' => 81.11],
+        'avocado' => ['fdc_id' => 171705, 'cals_pc' => 240, 'p_pc' => 3.0, 'c_pc' => 12.8, 'f_pc' => 22.0, 'cals_100g' => 160, 'p_100g' => 2.0, 'c_100g' => 8.53, 'f_100g' => 14.66, 'fib_100g' => 6.7],
+        'almond' => ['fdc_id' => 170567, 'cals_100g' => 579, 'p_100g' => 21.15, 'c_100g' => 21.55, 'f_100g' => 49.93, 'fib_100g' => 12.5],
 
-        // Cocoa, Seasonings & Sauces
-        'tablea' => ['cals_tbsp' => 20, 'p_tbsp' => 1.5, 'c_tbsp' => 4.0, 'f_tbsp' => 1.2],
-        'cocoa' => ['cals_tbsp' => 18, 'p_tbsp' => 1.5, 'c_tbsp' => 4.0, 'f_tbsp' => 1.0, 'cals_tsp' => 6, 'p_tsp' => 0.5, 'c_tsp' => 1.3, 'f_tsp' => 0.3],
-        'cacao' => ['cals_tbsp' => 20, 'p_tbsp' => 1.5, 'c_tbsp' => 4.0, 'f_tbsp' => 1.2],
-        'soy sauce' => ['cals_tbsp' => 10, 'p_tbsp' => 1.5, 'c_tbsp' => 1.0, 'f_tbsp' => 0.0],
-        'tamari' => ['cals_tbsp' => 12, 'p_tbsp' => 1.8, 'c_tbsp' => 1.0, 'f_tbsp' => 0.0],
-        'vinegar' => ['cals_tbsp' => 3, 'p_tbsp' => 0.0, 'c_tbsp' => 0.5, 'f_tbsp' => 0.0],
-        'garlic' => ['cals_clove' => 4, 'p_clove' => 0.2, 'c_clove' => 1.0, 'f_clove' => 0.0, 'cals_100g' => 145, 'p_100g' => 6.4, 'c_100g' => 33.0, 'f_100g' => 0.5],
-        'ginger' => ['cals_tbsp' => 5, 'p_tbsp' => 0.1, 'c_tbsp' => 1.0, 'f_tbsp' => 0.0],
-        'calamansi' => ['cals_pc' => 4, 'p_pc' => 0.1, 'c_pc' => 1.0, 'f_pc' => 0.0],
-        'lemon' => ['cals_tbsp' => 4, 'p_tbsp' => 0.1, 'c_tbsp' => 1.0, 'f_tbsp' => 0.0],
-        'tamarind' => ['cals_cup' => 10, 'p_cup' => 0.5, 'c_cup' => 2.0, 'f_cup' => 0.0],
-        'maple' => ['cals_tbsp' => 10, 'p_tbsp' => 0.0, 'c_tbsp' => 2.5, 'f_tbsp' => 0.0],
-        'honey' => ['cals_tsp' => 21, 'p_tsp' => 0.0, 'c_tsp' => 5.7, 'f_tsp' => 0.0],
-        'miso' => ['cals_tsp' => 12, 'p_tsp' => 0.7, 'c_tsp' => 1.5, 'f_tsp' => 0.4],
+        // Seasonings, Spices & Sauces (measured accurately, NOT auto-zeroed)
+        'cocoa' => ['fdc_id' => 169593, 'tbsp_g' => 5.4, 'tsp_g' => 1.8, 'cals_100g' => 228, 'p_100g' => 19.6, 'c_100g' => 57.9, 'f_100g' => 13.7, 'fib_100g' => 37.0],
+        'black pepper' => ['fdc_id' => 170931, 'tsp_g' => 2.3, 'cals_100g' => 251, 'p_100g' => 10.39, 'c_100g' => 63.95, 'f_100g' => 3.26, 'fib_100g' => 25.3],
+        'cinnamon' => ['fdc_id' => 171320, 'tsp_g' => 2.6, 'cals_100g' => 247, 'p_100g' => 3.99, 'c_100g' => 80.59, 'f_100g' => 1.24, 'fib_100g' => 53.1],
+        'paprika' => ['fdc_id' => 171329, 'tsp_g' => 2.3, 'cals_100g' => 282, 'p_100g' => 14.14, 'c_100g' => 53.99, 'f_100g' => 12.89, 'fib_100g' => 34.9],
+        'soy sauce' => ['fdc_id' => 172473, 'tbsp_g' => 16.0, 'cals_100g' => 57, 'p_100g' => 9.05, 'c_100g' => 5.59, 'f_100g' => 0.3],
+        'tamari' => ['fdc_id' => 174278, 'tbsp_g' => 18.0, 'cals_100g' => 60, 'p_100g' => 10.51, 'c_100g' => 5.57, 'f_100g' => 0.1],
+        'vinegar' => ['fdc_id' => 172237, 'tbsp_g' => 15.0, 'cals_100g' => 18, 'p_100g' => 0.0, 'c_100g' => 0.04, 'f_100g' => 0.0],
+        'garlic' => ['fdc_id' => 169230, 'cals_clove' => 4.5, 'p_clove' => 0.19, 'c_clove' => 0.99, 'f_clove' => 0.015, 'cals_100g' => 149, 'p_100g' => 6.36, 'c_100g' => 33.06, 'f_100g' => 0.5],
+        'ginger' => ['fdc_id' => 169231, 'tbsp_g' => 6.0, 'cals_100g' => 80, 'p_100g' => 1.82, 'c_100g' => 17.77, 'f_100g' => 0.75],
+        'calamansi' => ['fdc_id' => 168156, 'cals_pc' => 4, 'p_pc' => 0.1, 'c_pc' => 1.0, 'f_pc' => 0.0, 'cals_100g' => 25, 'p_100g' => 0.42, 'c_100g' => 8.42, 'f_100g' => 0.07],
+        'lemon' => ['fdc_id' => 167747, 'tbsp_g' => 15.0, 'cals_100g' => 22, 'p_100g' => 0.35, 'c_100g' => 6.9, 'f_100g' => 0.24],
+        'honey' => ['tsp_g' => 7.0, 'tbsp_g' => 21.0, 'cals_100g' => 304, 'p_100g' => 0.3, 'c_100g' => 82.4, 'f_100g' => 0.0],
+        'miso' => ['fdc_id' => 172442, 'tsp_g' => 6.0, 'cals_100g' => 198, 'p_100g' => 12.79, 'c_100g' => 25.37, 'f_100g' => 6.01],
 
         // Vegetables & Fruits
-        'saba' => ['cals_pc' => 80, 'p_pc' => 1.0, 'c_pc' => 20.0, 'f_pc' => 0.2, 'cals_100g' => 110, 'p_100g' => 1.2, 'c_100g' => 28.0, 'f_100g' => 0.2],
-        'banana' => ['cals_pc' => 105, 'p_pc' => 1.3, 'c_pc' => 27.0, 'f_pc' => 0.3, 'cals_100g' => 89, 'p_100g' => 1.1, 'c_100g' => 22.8, 'f_100g' => 0.3],
-        'blueberry' => ['cals_cup' => 85, 'p_cup' => 1.1, 'c_cup' => 21.0, 'f_cup' => 0.5, 'cals_100g' => 57, 'p_100g' => 0.7, 'c_100g' => 14.5, 'f_100g' => 0.3],
-        'apple' => ['cals_pc' => 95, 'p_pc' => 0.5, 'c_pc' => 25.0, 'f_pc' => 0.3, 'cals_100g' => 52, 'p_100g' => 0.3, 'c_100g' => 13.8, 'f_100g' => 0.2],
-        'pineapple' => ['cals_cup' => 82, 'p_cup' => 0.9, 'c_cup' => 22.0, 'f_cup' => 0.2, 'cals_100g' => 50, 'p_100g' => 0.5, 'c_100g' => 13.0, 'f_100g' => 0.1],
-        'cabbage' => ['cals_100g' => 25, 'p_100g' => 1.3, 'c_100g' => 5.8, 'f_100g' => 0.1],
-        'sitaw' => ['cals_100g' => 47, 'p_100g' => 2.8, 'c_100g' => 8.3, 'f_100g' => 0.4],
-        'green bean' => ['cals_100g' => 35, 'p_100g' => 1.9, 'c_100g' => 7.0, 'f_100g' => 0.2],
-        'spinach' => ['cals_100g' => 23, 'p_100g' => 2.9, 'c_100g' => 3.6, 'f_100g' => 0.4],
-        'kangkong' => ['cals_100g' => 19, 'p_100g' => 2.6, 'c_100g' => 3.1, 'f_100g' => 0.2],
-        'malunggay' => ['cals_cup' => 20, 'p_cup' => 2.0, 'c_cup' => 2.5, 'f_cup' => 0.3, 'cals_100g' => 64, 'p_100g' => 9.4, 'c_100g' => 8.3, 'f_100g' => 1.4],
-        'eggplant' => ['cals_100g' => 25, 'p_100g' => 1.0, 'c_100g' => 5.9, 'f_100g' => 0.2],
-        'talong' => ['cals_100g' => 25, 'p_100g' => 1.0, 'c_100g' => 5.9, 'f_100g' => 0.2],
-        'tomato' => ['cals_pc' => 22, 'p_pc' => 1.1, 'c_pc' => 4.8, 'f_pc' => 0.2, 'cals_100g' => 18, 'p_100g' => 0.9, 'c_100g' => 3.9, 'f_100g' => 0.2],
-        'cucumber' => ['cals_100g' => 15, 'p_100g' => 0.7, 'c_100g' => 3.6, 'f_100g' => 0.1],
-        'broccoli' => ['cals_100g' => 34, 'p_100g' => 2.8, 'c_100g' => 6.6, 'f_100g' => 0.4],
-        'asparagus' => ['cals_100g' => 20, 'p_100g' => 2.2, 'c_100g' => 3.9, 'f_100g' => 0.1],
-        'mushroom' => ['cals_100g' => 22, 'p_100g' => 3.1, 'c_100g' => 3.3, 'f_100g' => 0.3],
-        'radish' => ['cals_100g' => 16, 'p_100g' => 0.7, 'c_100g' => 3.4, 'f_100g' => 0.1],
-        'labanos' => ['cals_100g' => 16, 'p_100g' => 0.7, 'c_100g' => 3.4, 'f_100g' => 0.1],
-        'onion' => ['cals_pc' => 44, 'p_pc' => 1.2, 'c_pc' => 10.0, 'f_pc' => 0.1, 'cals_100g' => 40, 'p_100g' => 1.1, 'c_100g' => 9.3, 'f_100g' => 0.1],
-        'shallot' => ['cals_tbsp' => 7, 'p_tbsp' => 0.2, 'c_tbsp' => 1.7, 'f_tbsp' => 0.0],
-        'chili' => ['cals_pc' => 4, 'p_pc' => 0.2, 'c_pc' => 0.9, 'f_pc' => 0.0]
+        'saba' => ['fdc_id' => 168216, 'cals_100g' => 121, 'p_100g' => 1.09, 'c_100g' => 29.15, 'f_100g' => 0.08, 'fib_100g' => 2.6],
+        'banana' => ['fdc_id' => 173944, 'cals_pc' => 105, 'p_pc' => 1.29, 'c_pc' => 26.95, 'f_pc' => 0.39, 'cals_100g' => 89, 'p_100g' => 1.09, 'c_100g' => 22.84, 'f_100g' => 0.33, 'fib_100g' => 2.6],
+        'blueberry' => ['fdc_id' => 171711, 'cup_g' => 148.0, 'cals_100g' => 57, 'p_100g' => 0.74, 'c_100g' => 14.49, 'f_100g' => 0.33, 'fib_100g' => 2.4],
+        'apple' => ['fdc_id' => 167793, 'cals_pc' => 95, 'p_pc' => 0.3, 'c_pc' => 22.8, 'f_pc' => 0.27, 'cals_100g' => 63, 'p_100g' => 0.2, 'c_100g' => 15.22, 'f_100g' => 0.18, 'fib_100g' => 2.1],
+        'pineapple' => ['fdc_id' => 169124, 'cup_g' => 165.0, 'cals_100g' => 50, 'p_100g' => 0.54, 'c_100g' => 13.12, 'f_100g' => 0.12, 'fib_100g' => 1.4],
+        'cabbage' => ['fdc_id' => 169976, 'cals_100g' => 23, 'p_100g' => 1.27, 'c_100g' => 5.51, 'f_100g' => 0.06, 'fib_100g' => 1.9],
+        'sitaw' => ['fdc_id' => 169223, 'cals_100g' => 47, 'p_100g' => 2.53, 'c_100g' => 9.18, 'f_100g' => 0.1],
+        'yardlong bean' => ['fdc_id' => 169223, 'cals_100g' => 47, 'p_100g' => 2.53, 'c_100g' => 9.18, 'f_100g' => 0.1],
+        'green bean' => ['fdc_id' => 169141, 'cals_100g' => 35, 'p_100g' => 1.89, 'c_100g' => 7.88, 'f_100g' => 0.28, 'fib_100g' => 3.2],
+        'water spinach' => ['fdc_id' => 169302, 'cals_100g' => 20, 'p_100g' => 2.08, 'c_100g' => 3.7, 'f_100g' => 0.24, 'fib_100g' => 1.9],
+        'kangkong' => ['fdc_id' => 169302, 'cals_100g' => 20, 'p_100g' => 2.08, 'c_100g' => 3.7, 'f_100g' => 0.24, 'fib_100g' => 1.9],
+        'spinach, cooked' => ['fdc_id' => 168463, 'cals_100g' => 23, 'p_100g' => 2.97, 'c_100g' => 3.75, 'f_100g' => 0.26, 'fib_100g' => 2.4],
+        'spinach' => ['fdc_id' => 168462, 'cals_100g' => 23, 'p_100g' => 2.86, 'c_100g' => 3.63, 'f_100g' => 0.39, 'fib_100g' => 2.2],
+        'malunggay' => ['fdc_id' => 168417, 'cals_100g' => 60, 'p_100g' => 5.27, 'c_100g' => 11.15, 'f_100g' => 0.93, 'fib_100g' => 2.0],
+        'eggplant, cooked' => ['fdc_id' => 169229, 'cals_100g' => 35, 'p_100g' => 0.83, 'c_100g' => 8.73, 'f_100g' => 0.23, 'fib_100g' => 2.5],
+        'eggplant' => ['cals_100g' => 25, 'p_100g' => 0.98, 'c_100g' => 5.88, 'f_100g' => 0.18, 'fib_100g' => 3.0],
+        'talong' => ['cals_100g' => 25, 'p_100g' => 0.98, 'c_100g' => 5.88, 'f_100g' => 0.18, 'fib_100g' => 3.0],
+        'tomato' => ['fdc_id' => 170457, 'cals_pc' => 22, 'p_pc' => 1.08, 'c_pc' => 4.78, 'f_pc' => 0.25, 'cals_100g' => 18, 'p_100g' => 0.88, 'c_100g' => 3.89, 'f_100g' => 0.2, 'fib_100g' => 1.2],
+        'cucumber' => ['fdc_id' => 168409, 'cals_100g' => 15, 'p_100g' => 0.65, 'c_100g' => 3.63, 'f_100g' => 0.11, 'fib_100g' => 0.5],
+        'broccoli' => ['cals_100g' => 34, 'p_100g' => 2.8, 'c_100g' => 6.6, 'f_100g' => 0.4, 'fib_100g' => 2.6],
+        'asparagus' => ['fdc_id' => 168390, 'cals_100g' => 22, 'p_100g' => 2.4, 'c_100g' => 4.11, 'f_100g' => 0.22, 'fib_100g' => 2.0],
+        'mushroom' => ['fdc_id' => 169252, 'cals_100g' => 28, 'p_100g' => 2.17, 'c_100g' => 5.29, 'f_100g' => 0.47, 'fib_100g' => 2.2],
+        'radish' => ['fdc_id' => 169276, 'cals_100g' => 16, 'p_100g' => 0.68, 'c_100g' => 3.4, 'f_100g' => 0.1, 'fib_100g' => 1.6],
+        'onion' => ['fdc_id' => 170000, 'cals_pc' => 44, 'p_pc' => 1.21, 'c_pc' => 10.27, 'f_pc' => 0.11, 'cals_100g' => 40, 'p_100g' => 1.1, 'c_100g' => 9.34, 'f_100g' => 0.1, 'fib_100g' => 1.7],
+        'chili' => ['fdc_id' => 170497, 'cals_pc' => 4, 'p_pc' => 0.2, 'c_pc' => 0.95, 'f_pc' => 0.02, 'cals_100g' => 40, 'p_100g' => 2.0, 'c_100g' => 9.46, 'f_100g' => 0.2]
     ];
 
-    // Find best match in database
     $matched = null;
-    foreach ($db as $k => $info) {
-        if (strpos($n, $k) !== false) {
-            $matched = $info;
-            break;
+    $matchedKey = null;
+
+    // 4a. Prefer exact fdc_id reference match when provided
+    if ($fdcId !== null && $fdcId > 0) {
+        foreach ($db as $k => $info) {
+            if (isset($info['fdc_id']) && (int) $info['fdc_id'] === $fdcId) {
+                $matched = $info;
+                $matchedKey = $k;
+                break;
+            }
         }
     }
 
+    // 4b. Otherwise, longest-key-first word-boundary matching so "eggplant" never matches "egg"
     if (!$matched) {
-        // Fallback by broad food category
-        if (preg_match('/(meat|pork|beef|fish|chicken|turkey|tuna|salmon)/', $n)) {
-            $matched = ['cals_100g' => 150, 'p_100g' => 22.0, 'c_100g' => 0.0, 'f_100g' => 6.0];
-        } elseif (preg_match('/(seed|nut|butter|oil)/', $n)) {
-            $matched = ['cals_100g' => 550, 'p_100g' => 18.0, 'c_100g' => 20.0, 'f_100g' => 48.0, 'cals_tbsp' => 90, 'p_tbsp' => 3.0, 'c_tbsp' => 3.0, 'f_tbsp' => 8.0];
-        } elseif (preg_match('/(vegetable|green|leaf|bean|sprout)/', $n)) {
-            $matched = ['cals_100g' => 30, 'p_100g' => 2.0, 'c_100g' => 6.0, 'f_100g' => 0.2];
-        } else {
-            $matched = ['cals_100g' => 60, 'p_100g' => 2.0, 'c_100g' => 10.0, 'f_100g' => 1.0];
+        uksort($db, static fn(string $a, string $b): int => strlen($b) <=> strlen($a));
+        foreach ($db as $k => $info) {
+            if (preg_match('/\b' . preg_quote($k, '/') . 's?\b/i', $n)) {
+                $matched = $info;
+                $matchedKey = $k;
+                break;
+            }
         }
     }
 
-    // Calculate macros based on unit & amount
-    $cals = 0; $pro = 0; $carbs = 0; $fat = 0;
+    // Never silently invent nutritional values for unknown ingredients: flag as requiring verification
+    if (!$matched) {
+        return [
+            'calories'              => null,
+            'protein_g'             => null,
+            'carbs_g'               => null,
+            'fat_g'                 => null,
+            'fiber_g'               => null,
+            'sodium_mg'             => null,
+            'matched'               => false,
+            'requires_verification' => true,
+            'nutrition_status'      => 'unverified_missing_reference',
+        ];
+    }
 
-    $isGrams = preg_match('/^g\b|^gram/i', $unit) || ($unit === 'g' || $unit === 'grams');
+    // 5. Strict unit conversion: NEVER fabricate generic cup-to-gram weights!
+    $grams = null;
+    $cals = null;
+    $pro = null;
+    $carbs = null;
+    $fat = null;
 
-    if (!$isGrams && str_contains($unit, 'cup') && isset($matched['cals_cup'])) {
-        $cals = $matched['cals_cup'] * $amt;
-        $pro = ($matched['p_cup'] ?? 0) * $amt;
-        $carbs = ($matched['c_cup'] ?? 0) * $amt;
-        $fat = ($matched['f_cup'] ?? 0) * $amt;
-    } elseif (!$isGrams && str_contains($unit, 'tbsp') && isset($matched['cals_tbsp'])) {
-        $cals = $matched['cals_tbsp'] * $amt;
-        $pro = ($matched['p_tbsp'] ?? 0) * $amt;
-        $carbs = ($matched['c_tbsp'] ?? 0) * $amt;
-        $fat = ($matched['f_tbsp'] ?? 0) * $amt;
-    } elseif (!$isGrams && str_contains($unit, 'tsp') && isset($matched['cals_tsp'])) {
-        $cals = $matched['cals_tsp'] * $amt;
-        $pro = ($matched['p_tsp'] ?? 0) * $amt;
-        $carbs = ($matched['c_tsp'] ?? 0) * $amt;
-        $fat = ($matched['f_tsp'] ?? 0) * $amt;
-    } elseif (!$isGrams && str_contains($unit, 'clove') && isset($matched['cals_clove'])) {
-        $cals = $matched['cals_clove'] * $amt;
-        $pro = ($matched['p_clove'] ?? 0) * $amt;
-        $carbs = ($matched['c_clove'] ?? 0) * $amt;
-        $fat = ($matched['f_clove'] ?? 0) * $amt;
-    } elseif (!$isGrams && preg_match('/(pc|pcs|slice|slices|egg|cracker|crackers)/', $unit) && isset($matched['cals_pc'])) {
-        $cals = $matched['cals_pc'] * $amt;
-        $pro = ($matched['p_pc'] ?? 0) * $amt;
-        $carbs = ($matched['c_pc'] ?? 0) * $amt;
-        $fat = ($matched['f_pc'] ?? 0) * $amt;
-    } elseif (!$isGrams && str_contains($unit, 'scoop') && isset($matched['cals'])) {
-        $cals = $matched['cals'] * $amt;
-        $pro = ($matched['p'] ?? 0) * $amt;
-        $carbs = ($matched['c'] ?? 0) * $amt;
-        $fat = ($matched['f'] ?? 0) * $amt;
-    } else {
-        // Grams / volume calculation
-        $grams = 100.0;
-        if (str_contains($unit, 'g') && !str_contains($unit, 'kg')) {
-            $grams = $amt;
-        } elseif (str_contains($unit, 'kg')) {
-            $grams = $amt * 1000.0;
-        } elseif (str_contains($unit, 'ml')) {
-            $grams = $amt; // 1ml ~ 1g
-        } elseif (str_contains($unit, 'oz')) {
-            $grams = $amt * 28.35;
-        } elseif (str_contains($unit, 'cup')) {
-            $grams = $amt * 160.0;
-        } elseif (str_contains($unit, 'tbsp')) {
-            $grams = $amt * 15.0;
-        } elseif (str_contains($unit, 'tsp')) {
-            $grams = $amt * 5.0;
-        } elseif (isset($matched['serving_g'])) {
-            $grams = $amt * $matched['serving_g'];
+    if ($unit === 'g' || $unit === 'gram' || $unit === 'grams') {
+        $grams = $amt;
+    } elseif ($unit === 'kg') {
+        $grams = $amt * 1000.0;
+    } elseif ($unit === 'oz') {
+        $grams = $amt * 28.3495;
+    } elseif (str_contains($unit, 'cup')) {
+        if (isset($matched['cup_g'])) {
+            $grams = $amt * (float) $matched['cup_g'];
+        } elseif (isset($matched['cals_cup'])) {
+            $cals = $matched['cals_cup'] * $amt;
+            $pro = ($matched['p_cup'] ?? 0.0) * $amt;
+            $carbs = ($matched['c_cup'] ?? 0.0) * $amt;
+            $fat = ($matched['f_cup'] ?? 0.0) * $amt;
         }
+    } elseif (str_contains($unit, 'tbsp')) {
+        if (isset($matched['tbsp_g'])) {
+            $grams = $amt * (float) $matched['tbsp_g'];
+        } elseif (isset($matched['cals_tbsp'])) {
+            $cals = $matched['cals_tbsp'] * $amt;
+            $pro = ($matched['p_tbsp'] ?? 0.0) * $amt;
+            $carbs = ($matched['c_tbsp'] ?? 0.0) * $amt;
+            $fat = ($matched['f_tbsp'] ?? 0.0) * $amt;
+        }
+    } elseif (str_contains($unit, 'tsp')) {
+        if (isset($matched['tsp_g'])) {
+            $grams = $amt * (float) $matched['tsp_g'];
+        } elseif (isset($matched['cals_tsp'])) {
+            $cals = $matched['cals_tsp'] * $amt;
+            $pro = ($matched['p_tsp'] ?? 0.0) * $amt;
+            $carbs = ($matched['c_tsp'] ?? 0.0) * $amt;
+            $fat = ($matched['f_tsp'] ?? 0.0) * $amt;
+        }
+    } elseif (str_contains($unit, 'clove') && isset($matched['cals_clove'])) {
+        $cals = $matched['cals_clove'] * $amt;
+        $pro = ($matched['p_clove'] ?? 0.0) * $amt;
+        $carbs = ($matched['c_clove'] ?? 0.0) * $amt;
+        $fat = ($matched['f_clove'] ?? 0.0) * $amt;
+    } elseif (preg_match('/^(pc|pcs|piece|pieces|slice|slices|egg|cracker|crackers)$/', $unit) && isset($matched['cals_pc'])) {
+        $cals = $matched['cals_pc'] * $amt;
+        $pro = ($matched['p_pc'] ?? 0.0) * $amt;
+        $carbs = ($matched['c_pc'] ?? 0.0) * $amt;
+        $fat = ($matched['f_pc'] ?? 0.0) * $amt;
+    } elseif (str_contains($unit, 'scoop') && isset($matched['cals'])) {
+        $cals = $matched['cals'] * $amt;
+        $pro = ($matched['p'] ?? 0.0) * $amt;
+        $carbs = ($matched['c'] ?? 0.0) * $amt;
+        $fat = ($matched['f'] ?? 0.0) * $amt;
+    } elseif ($unit === 'ml' && isset($matched['cup_g'])) {
+        // Ingredient-specific liquid density derived from cup_g / 240ml
+        $grams = $amt * ((float) $matched['cup_g'] / 240.0);
+    }
 
-        $cals100 = $matched['cals_100g'] ?? 100;
-        $p100 = $matched['p_100g'] ?? 5;
-        $c100 = $matched['c_100g'] ?? 10;
-        $f100 = $matched['f_100g'] ?? 2;
+    if ($grams !== null && isset($matched['cals_100g'])) {
+        $cals = ($matched['cals_100g'] * $grams) / 100.0;
+        $pro = (($matched['p_100g'] ?? 0.0) * $grams) / 100.0;
+        $carbs = (($matched['c_100g'] ?? 0.0) * $grams) / 100.0;
+        $fat = (($matched['f_100g'] ?? 0.0) * $grams) / 100.0;
+    }
 
-        $cals = ($cals100 * $grams) / 100.0;
-        $pro = ($p100 * $grams) / 100.0;
-        $carbs = ($c100 * $grams) / 100.0;
-        $fat = ($f100 * $grams) / 100.0;
+    // Unsupported unit conversion (e.g., "1 cup chicken breast" or "2 bowls") -> return explicit requires_verification
+    if ($cals === null) {
+        return [
+            'calories'              => null,
+            'protein_g'             => null,
+            'carbs_g'               => null,
+            'fat_g'                 => null,
+            'fiber_g'               => null,
+            'sodium_mg'             => null,
+            'matched'               => false,
+            'matched_reference'     => $matchedKey,
+            'requires_verification' => true,
+            'nutrition_status'      => 'unsupported_unit_conversion',
+        ];
     }
 
     return [
-        'calories' => max(0, (int)round($cals)),
-        'protein_g' => max(0.0, round($pro, 1)),
-        'carbs_g' => max(0.0, round($carbs, 1)),
-        'fat_g' => max(0.0, round($fat, 1))
+        'calories'              => max(0, (int) round($cals)),
+        'protein_g'             => max(0.0, round((float) $pro, 1)),
+        'carbs_g'               => max(0.0, round((float) $carbs, 1)),
+        'fat_g'                 => max(0.0, round((float) $fat, 1)),
+        'fiber_g'               => isset($matched['fib_100g']) && $grams !== null ? round(($matched['fib_100g'] * $grams) / 100.0, 1) : null,
+        'sodium_mg'             => null,
+        'matched'               => true,
+        'matched_reference'     => $matchedKey,
+        'fdc_id'                => $matched['fdc_id'] ?? null,
+        'requires_verification' => false,
+        'nutrition_status'      => isset($matched['fdc_id']) ? 'usda_fdc_reference' : 'reference_estimate',
     ];
 }
 
@@ -365,12 +558,13 @@ function parse_ingredients_data(string $raw): array
         $name = '';
         $measure = '';
 
-        // Match "Name — 150 g" or "Name - 150g" or "Name: 150g"
-        if (preg_match('/^(.+?)\s*(?:—|–|-|:)\s*(.+)$/u', $cleanLine, $matches)) {
+        // Match "Name — 150 g", "Name – 150g", "Name - 150g" (hyphen MUST have surrounding spaces), or "Name: 150g"
+        // Never split on internal word hyphens like "Sunny-side up egg", "Low-sodium soy sauce", or "Yard-long beans".
+        if (preg_match('/^(.+?)(?:\s*(?:—|–|:)\s*|\s+-\s+)(.+)$/u', $cleanLine, $matches)) {
             $name = trim($matches[1]);
             $measure = trim($matches[2]);
-        } elseif (preg_match('/^(\d+[\/\d\.]*\s*(?:g|kg|ml|oz|tbsp|tsp|cup|cups|clove|cloves|pc|pcs|slice|slices|scoop|scoops|plate|bowl|strip|strips|can|cans))\s+(?:of\s+)?(.+)$/i', $cleanLine, $matches)) {
-            // E.g., "150g Sitaw"
+        } elseif (preg_match('/^(\d+(?:\s+\d+\/\d+|\s*\/\s*\d+|\.\d+)?\s*(?:g|kg|ml|oz|tbsp|tsp|cup|cups|clove|cloves|pc|pcs|piece|pieces|slice|slices|scoop|scoops|plate|bowl|strip|strips|can|cans))\s+(?:of\s+)?(.+)$/i', $cleanLine, $matches)) {
+            // E.g., "150g Sitaw" or "1/2 cup Oats"
             $measure = trim($matches[1]);
             $name = trim($matches[2]);
         } else {
@@ -821,26 +1015,338 @@ function get_staple_recipes_ingredients(): array
 /**
  * Persists an array of ingredients for a food item into food_ingredients.
  */
-function save_food_ingredients(int $foodId, array $items): void
+/**
+ * Persists an array of ingredients for a food item into food_ingredients.
+ * Properly respects caller-owned transactions: never starts nested transactions
+ * and propagates exceptions when participating in an outer transaction.
+ */
+function save_food_ingredients(int $foodId, array $items, ?PDO $pdo = null): void
 {
     if ($foodId <= 0) {
         return;
     }
-    $pdo = db();
+    $conn = $pdo ?? db();
+    $ownsTx = !$conn->inTransaction();
     try {
-        $pdo->prepare('DELETE FROM food_ingredients WHERE food_id = ?')->execute([$foodId]);
-        $ins = $pdo->prepare('INSERT INTO food_ingredients (food_id, name, amount, unit, type, display_order) VALUES (?, ?, ?, ?, ?, ?)');
+        if ($ownsTx) {
+            $conn->beginTransaction();
+        }
+        $conn->prepare('DELETE FROM food_ingredients WHERE food_id = ?')->execute([$foodId]);
+        $ins = $conn->prepare('INSERT INTO food_ingredients (food_id, name, amount, unit, type, display_order) VALUES (?, ?, ?, ?, ?, ?)');
         $order = 1;
         foreach ($items as $item) {
             if (!empty($item['name'])) {
                 $name = trim((string)$item['name']);
-                $amount = !empty($item['amount']) ? trim((string)$item['amount']) : null;
-                $unit = !empty($item['unit']) ? trim((string)$item['unit']) : null;
-                $type = (!empty($item['type']) && strtolower((string)$item['type']) === 'optional') ? 'optional' : 'main';
+                $amount = (isset($item['amount']) && trim((string)$item['amount']) !== '') ? trim((string)$item['amount']) : null;
+                $unit = (isset($item['unit']) && trim((string)$item['unit']) !== '') ? trim((string)$item['unit']) : null;
+                if ($amount === null && !empty($item['measure'])) {
+                    if (preg_match('/^(\d+\s+\d+\s*\/\s*\d+|\d+\s*\/\s*\d+|\d+(?:\.\d+)?)\s*(.*)$/u', trim((string)$item['measure']), $m)) {
+                        $amount = trim($m[1]);
+                        if ($unit === null && trim($m[2]) !== '') {
+                            $unit = trim($m[2]);
+                        }
+                    }
+                }
+                $isOpt = !empty($item['is_optional']) || (!empty($item['type']) && strtolower((string)$item['type']) === 'optional');
+                $type = $isOpt ? 'optional' : 'main';
                 $ins->execute([$foodId, $name, $amount, $unit, $type, $order++]);
             }
         }
+        if ($ownsTx) {
+            $conn->commit();
+        }
     } catch (Throwable $e) {
+        if ($ownsTx && $conn->inTransaction()) {
+            $conn->rollBack();
+        }
         error_log('save_food_ingredients error: ' . $e->getMessage());
+        throw $e;
+    }
+}
+
+/**
+ * Checks whether `meal_foods` contains the immutable recipe snapshot columns.
+ * Never caches failed schema inspection queries.
+ */
+function meal_foods_has_snapshot_columns(PDO $pdo, bool $forceRefresh = false): bool
+{
+    static $cache = [];
+    $pdoKey = spl_object_id($pdo);
+    if (!$forceRefresh && isset($cache[$pdoKey])) {
+        return $cache[$pdoKey];
+    }
+
+    $required = [
+        'recipe_version',
+        'serving_size',
+        'recipe_desc',
+        'nutrition_source',
+        'ingredients_snapshot',
+        'snapshot_captured_at',
+        'verification_status_at_capture',
+        'is_custom_entry',
+        'custom_review_status',
+    ];
+    $cols = [];
+    try {
+        $driver = (string) $pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
+        if ($driver === 'sqlite') {
+            $stmt = $pdo->query('PRAGMA table_info(meal_foods)');
+            if ($stmt === false) {
+                return false;
+            }
+            foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $r) {
+                $cols[strtolower((string) ($r['name'] ?? ''))] = true;
+            }
+        } else {
+            $stmt = $pdo->query("
+                SELECT COLUMN_NAME
+                FROM INFORMATION_SCHEMA.COLUMNS
+                WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'meal_foods'
+            ");
+            if ($stmt === false) {
+                return false;
+            }
+            foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $c) {
+                $cols[strtolower((string) $c)] = true;
+            }
+        }
+    } catch (Throwable $e) {
+        error_log('meal_foods_has_snapshot_columns error: ' . $e->getMessage());
+        return false;
+    }
+
+    $hasAll = true;
+    foreach ($required as $req) {
+        if (!isset($cols[$req])) {
+            $hasAll = false;
+            break;
+        }
+    }
+    $cache[$pdoKey] = $hasAll;
+    return $hasAll;
+}
+
+/**
+ * Builds an immutable historical recipe snapshot from an approved `food_items` record
+ * at the moment it is assigned to a meal. Subsequent edits, rejections, or deactivations
+ * of `food_items` will never alter this snapshot.
+ */
+function build_immutable_meal_food_snapshot(PDO $pdo, array $foodRow): array
+{
+    $ingStruct = get_food_ingredients($foodRow, $pdo);
+    $rawItems = $ingStruct['all'] ?? [];
+    $snapshotItems = [];
+
+    foreach ($rawItems as $ing) {
+        $ingName = trim((string) ($ing['name'] ?? ''));
+        if ($ingName === '') {
+            continue;
+        }
+        $amtStr = trim((string) ($ing['amount'] ?? ''));
+        $unitStr = trim((string) ($ing['unit'] ?? ''));
+        $portion = trim((string) ($ing['measure'] ?? ''));
+        if ($portion === '') {
+            $portion = $amtStr !== '' ? ($amtStr . ($unitStr !== '' ? ' ' . $unitStr : '')) : '1 portion';
+        }
+        $isOptional = !empty($ing['is_optional']) || strtolower((string) ($ing['type'] ?? '')) === 'optional';
+        $fdcId = !empty($ing['fdc_id']) ? (int) $ing['fdc_id'] : null;
+
+        if (isset($ing['calories']) && is_numeric($ing['calories'])) {
+            $cals = (float) $ing['calories'];
+            $pro  = isset($ing['protein_g']) && is_numeric($ing['protein_g']) ? (float) $ing['protein_g'] : null;
+            $carb = isset($ing['carbs_g']) && is_numeric($ing['carbs_g']) ? (float) $ing['carbs_g'] : null;
+            $fat  = isset($ing['fat_g']) && is_numeric($ing['fat_g']) ? (float) $ing['fat_g'] : null;
+            $fib  = isset($ing['fiber_g']) && is_numeric($ing['fiber_g']) ? (float) $ing['fiber_g'] : null;
+            $sod  = isset($ing['sodium_mg']) && is_numeric($ing['sodium_mg']) ? (float) $ing['sodium_mg'] : null;
+            $matched = true;
+            $reqVerif = false;
+            $status = $fdcId ? 'usda_fdc_reference' : 'stored_ingredient_reference';
+        } else {
+            $calc = calculate_ingredient_nutrition($ingName, $amtStr, $unitStr, $portion, $fdcId);
+            $cals = $calc['calories'];
+            $pro  = $calc['protein_g'];
+            $carb = $calc['carbs_g'];
+            $fat  = $calc['fat_g'];
+            $fib  = $calc['fiber_g'] ?? null;
+            $sod  = $calc['sodium_mg'] ?? null;
+            $matched = !empty($calc['matched']);
+            $reqVerif = !empty($calc['requires_verification']);
+            $status = (string) ($calc['nutrition_status'] ?? 'reference_estimate');
+            if ($fdcId === null && !empty($calc['fdc_id'])) {
+                $fdcId = (int) $calc['fdc_id'];
+            }
+        }
+
+        $snapshotItems[] = [
+            'name'                  => $ingName,
+            'amount'                => $amtStr,
+            'unit'                  => $unitStr,
+            'measure'               => $portion,
+            'type'                  => $isOptional ? 'optional' : 'main',
+            'is_optional'           => $isOptional,
+            'fdc_id'                => $fdcId,
+            'reference_description' => !empty($ing['reference_description']) ? (string) $ing['reference_description'] : null,
+            'source_url'            => !empty($ing['source_url']) ? (string) $ing['source_url'] : null,
+            'calories'              => $cals,
+            'protein_g'             => $pro,
+            'carbs_g'               => $carb,
+            'fat_g'                 => $fat,
+            'fiber_g'               => $fib,
+            'sodium_mg'             => $sod,
+            'matched'               => $matched,
+            'requires_verification' => $reqVerif,
+            'nutrition_status'      => $status,
+        ];
+    }
+
+    return [
+        'recipe_version'                 => max(1, (int) ($foodRow['recipe_version'] ?? 1)),
+        'serving_size'                   => trim((string) ($foodRow['serving_size'] ?? '1 serving')) ?: '1 serving',
+        'recipe_desc'                    => isset($foodRow['recipe_desc']) && trim((string) $foodRow['recipe_desc']) !== '' ? trim((string) $foodRow['recipe_desc']) : null,
+        'nutrition_source'               => isset($foodRow['nutrition_source']) && trim((string) $foodRow['nutrition_source']) !== '' ? trim((string) $foodRow['nutrition_source']) : null,
+        'ingredients_snapshot'           => json_encode($snapshotItems, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+        'snapshot_captured_at'           => date('Y-m-d H:i:s'),
+        'verification_status_at_capture' => strtolower(trim((string) ($foodRow['verification_status'] ?? 'unverified'))),
+        'is_custom_entry'                => 0,
+        'custom_review_status'           => null,
+    ];
+}
+
+/**
+ * Inserts a `meal_foods` row along with its immutable historical recipe snapshot.
+ * Propagates all DB exceptions so enclosing transactions roll back cleanly.
+ */
+function insert_meal_food_snapshot(PDO $pdo, int $mealId, ?array $foodRow, array $mealFoodData): void
+{
+    $foodId = $foodRow !== null ? (int) ($foodRow['food_id'] ?? 0) : (isset($mealFoodData['food_id']) && (int) $mealFoodData['food_id'] > 0 ? (int) $mealFoodData['food_id'] : null);
+    if ($foodId !== null && $foodId <= 0) {
+        $foodId = null;
+    }
+    $foodName = (string) ($mealFoodData['food_name'] ?? ($foodRow['name'] ?? 'Meal Component'));
+    $servings = (float) ($mealFoodData['servings'] ?? 1.0);
+    $calories = (int) ($mealFoodData['calories'] ?? 0);
+    $protein  = (float) ($mealFoodData['protein_g'] ?? 0.0);
+    $carbs    = (float) ($mealFoodData['carbs_g'] ?? 0.0);
+    $fat      = (float) ($mealFoodData['fat_g'] ?? 0.0);
+
+    if (meal_foods_has_snapshot_columns($pdo)) {
+        if ($foodRow !== null) {
+            $snap = is_array($mealFoodData['snapshot'] ?? null)
+                ? $mealFoodData['snapshot']
+                : build_immutable_meal_food_snapshot($pdo, $foodRow);
+        } else {
+            $snap = [
+                'recipe_version'                 => null,
+                'serving_size'                   => $mealFoodData['serving_size'] ?? '1 custom serving',
+                'recipe_desc'                    => $mealFoodData['recipe_desc'] ?? null,
+                'nutrition_source'               => $mealFoodData['nutrition_source'] ?? 'Custom Coach Entry',
+                'ingredients_snapshot'           => null,
+                'snapshot_captured_at'           => date('Y-m-d H:i:s'),
+                'verification_status_at_capture' => 'custom_professional',
+                'is_custom_entry'                => !empty($mealFoodData['is_custom_entry']) ? 1 : 0,
+                'custom_review_status'           => $mealFoodData['custom_review_status'] ?? 'unreviewed',
+            ];
+        }
+
+        $stmt = $pdo->prepare('
+            INSERT INTO meal_foods (
+                meal_id, food_id, food_name, servings, calories, protein_g, carbs_g, fat_g,
+                recipe_version, serving_size, recipe_desc, nutrition_source, ingredients_snapshot,
+                snapshot_captured_at, verification_status_at_capture, is_custom_entry, custom_review_status
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ');
+        $stmt->execute([
+            $mealId,
+            $foodId,
+            $foodName,
+            $servings,
+            $calories,
+            $protein,
+            $carbs,
+            $fat,
+            $snap['recipe_version'],
+            $snap['serving_size'],
+            $snap['recipe_desc'],
+            $snap['nutrition_source'],
+            $snap['ingredients_snapshot'],
+            $snap['snapshot_captured_at'],
+            $snap['verification_status_at_capture'],
+            (int) ($snap['is_custom_entry'] ?? 0),
+            $snap['custom_review_status'] ?? null,
+        ]);
+    } else {
+        $stmt = $pdo->prepare('
+            INSERT INTO meal_foods (meal_id, food_id, food_name, servings, calories, protein_g, carbs_g, fat_g)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ');
+        $stmt->execute([$mealId, $foodId, $foodName, $servings, $calories, $protein, $carbs, $fat]);
+    }
+}
+
+/**
+ * Verbatim copy of `meal_foods` rows (including immutable recipe snapshots) from one meal to another.
+ * Used during trainer plan cloning and day-menu copying so historical snapshots are never lost.
+ */
+function copy_meal_food_snapshots(PDO $pdo, int $sourceMealId, int $destMealId): void
+{
+    if (meal_foods_has_snapshot_columns($pdo)) {
+        $fetch = $pdo->prepare('
+            SELECT food_id, food_name, servings, calories, protein_g, carbs_g, fat_g,
+                   recipe_version, serving_size, recipe_desc, nutrition_source, ingredients_snapshot,
+                   snapshot_captured_at, verification_status_at_capture, is_custom_entry, custom_review_status
+            FROM meal_foods
+            WHERE meal_id = ?
+            ORDER BY id ASC
+        ');
+        $fetch->execute([$sourceMealId]);
+        $rows = $fetch->fetchAll(PDO::FETCH_ASSOC);
+
+        $ins = $pdo->prepare('
+            INSERT INTO meal_foods (
+                meal_id, food_id, food_name, servings, calories, protein_g, carbs_g, fat_g,
+                recipe_version, serving_size, recipe_desc, nutrition_source, ingredients_snapshot,
+                snapshot_captured_at, verification_status_at_capture, is_custom_entry, custom_review_status
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ');
+        foreach ($rows as $mf) {
+            $ins->execute([
+                $destMealId,
+                $mf['food_id'] !== null ? (int) $mf['food_id'] : null,
+                $mf['food_name'],
+                (float) ($mf['servings'] ?? 1.0),
+                (int) ($mf['calories'] ?? 0),
+                (float) ($mf['protein_g'] ?? 0.0),
+                (float) ($mf['carbs_g'] ?? 0.0),
+                (float) ($mf['fat_g'] ?? 0.0),
+                $mf['recipe_version'] !== null ? (int) $mf['recipe_version'] : null,
+                $mf['serving_size'] ?? null,
+                $mf['recipe_desc'] ?? null,
+                $mf['nutrition_source'] ?? null,
+                $mf['ingredients_snapshot'] ?? null,
+                $mf['snapshot_captured_at'] ?? null,
+                $mf['verification_status_at_capture'] ?? null,
+                (int) ($mf['is_custom_entry'] ?? 0),
+                $mf['custom_review_status'] ?? null,
+            ]);
+        }
+    } else {
+        $fetch = $pdo->prepare('SELECT food_id, food_name, servings, calories, protein_g, carbs_g, fat_g FROM meal_foods WHERE meal_id = ? ORDER BY id ASC');
+        $fetch->execute([$sourceMealId]);
+        $rows = $fetch->fetchAll(PDO::FETCH_ASSOC);
+
+        $ins = $pdo->prepare('INSERT INTO meal_foods (meal_id, food_id, food_name, servings, calories, protein_g, carbs_g, fat_g) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+        foreach ($rows as $mf) {
+            $ins->execute([
+                $destMealId,
+                $mf['food_id'] !== null ? (int) $mf['food_id'] : null,
+                $mf['food_name'],
+                (float) ($mf['servings'] ?? 1.0),
+                (int) ($mf['calories'] ?? 0),
+                (float) ($mf['protein_g'] ?? 0.0),
+                (float) ($mf['carbs_g'] ?? 0.0),
+                (float) ($mf['fat_g'] ?? 0.0),
+            ]);
+        }
     }
 }

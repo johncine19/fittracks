@@ -2,37 +2,34 @@
 declare(strict_types=1);
 
 if (!function_exists('get_swap_meal_catalog')) {
-function get_swap_meal_catalog(?PDO $pdo = null, ?int $gymId = null): array
+function get_swap_meal_catalog(?PDO $pdo = null, ?int $gymId = null, array $options = []): array
 {
     if (!$pdo) {
         $pdo = db();
     }
 
-    $query = "
-        SELECT food_id, gym_id, name, meal_type, dietary_restriction, serving_size, 
-               calories, protein_g, carbs_g, fat_g, image_url, recipe_desc 
-        FROM food_items 
-        WHERE is_active = 1 
-          AND verification_status = 'verified'
-          AND (gym_id = ? OR gym_id IS NULL)
-        ORDER BY (gym_id IS NOT NULL) DESC, name ASC
-    ";
-    $stmt = $pdo->prepare($query);
-    $stmt->execute([$gymId]);
-    $items = $stmt->fetchAll(PDO::FETCH_ASSOC);
+    $context = (string) ($options['context'] ?? 'self_guided');
+    $restrictions = $options['restrictions'] ?? null;
 
-    // Global fallback if no items found
-    if (empty($items)) {
-        $fallbackStmt = $pdo->query("
+    if (function_exists('get_eligible_foods')) {
+        $res = get_eligible_foods($pdo, [
+            'context'      => $context,
+            'gym_id'       => $gymId,
+            'restrictions' => $restrictions,
+            'randomize'    => false,
+        ]);
+        $items = $res['eligible'] ?? [];
+    } else {
+        $stmt = $pdo->query("
             SELECT food_id, gym_id, name, meal_type, dietary_restriction, serving_size, 
                    calories, protein_g, carbs_g, fat_g, image_url, recipe_desc 
             FROM food_items 
             WHERE is_active = 1 
               AND verification_status = 'verified'
-              AND gym_id IS NULL
+              AND (gym_id IS NULL OR gym_id = 0)
             ORDER BY name ASC
         ");
-        $items = $fallbackStmt->fetchAll(PDO::FETCH_ASSOC);
+        $items = $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 
     $catalog = [
@@ -67,9 +64,12 @@ function get_swap_meal_catalog(?PDO $pdo = null, ?int $gymId = null): array
             $tags[] = 'Balanced';
         }
 
-        $restrictions = ['none'];
+        $restrictionsList = ['none'];
         if ($rest !== 'none') {
-            $restrictions[] = $rest;
+            $restrictionsList[] = $rest;
+        }
+        if (!empty($item['_normalized_tags']) && is_array($item['_normalized_tags'])) {
+            $restrictionsList = array_values(array_unique(array_merge($restrictionsList, $item['_normalized_tags'])));
         }
 
         $baseCals = max(50, (float) $item['calories']);
@@ -83,7 +83,7 @@ function get_swap_meal_catalog(?PDO $pdo = null, ?int $gymId = null): array
             'title' => (string) $item['name'],
             'serving_size' => !empty($item['serving_size']) ? (string) $item['serving_size'] : '1 serving',
             'tags' => $tags,
-            'restrictions' => $restrictions,
+            'restrictions' => $restrictionsList,
             'dietary_restriction' => $rest,
             'base_calories' => (int) $item['calories'],
             'base_protein' => (float) $item['protein_g'],
@@ -94,7 +94,6 @@ function get_swap_meal_catalog(?PDO $pdo = null, ?int $gymId = null): array
             'fat_pct' => $fatPct,
             'desc' => !empty($item['recipe_desc']) ? (string) $item['recipe_desc'] : (string) $item['name'],
             'image_url' => $item['image_url'] ?? null,
-            'serving_size' => $item['serving_size'] ?? '',
         ];
     }
 
@@ -240,11 +239,369 @@ if (!function_exists('get_meal_photo_url')) {
     }
 }
 
+if (!function_exists('get_member_swap_options')) {
+function get_member_swap_options(PDO $pdo, int $userId, int $mealId, ?array $profileOverride = null): array
+{
+    if ($mealId <= 0) {
+        return ['success' => false, 'error' => 'A valid meal_id is required to load swap options.'];
+    }
+
+    $stmtCheck = $pdo->prepare(
+        'SELECT dpm.meal_id, dpm.plan_id, dpm.day_of_week, dpm.meal_type, dpm.calories AS current_calories,
+                dp.trainer_id, dp.gym_id
+         FROM dietary_plan_meals dpm
+         JOIN dietary_plans dp ON dp.plan_id = dpm.plan_id
+         WHERE dpm.meal_id = ? AND dp.member_user_id = ? AND dp.status = ?'
+    );
+    $stmtCheck->execute([$mealId, $userId, 'active']);
+    $mealRow = $stmtCheck->fetch(PDO::FETCH_ASSOC);
+
+    if (!$mealRow) {
+        return ['success' => false, 'error' => 'Active meal not found or unauthorized.'];
+    }
+
+    if ($mealRow['trainer_id'] !== null && (int) $mealRow['trainer_id'] > 0) {
+        return ['success' => false, 'error' => 'This meal plan is managed by your coach/trainer. Please contact your coach to request meal changes.'];
+    }
+
+    $mealType = ucfirst(strtolower(trim((string) ($mealRow['meal_type'] ?? 'Lunch'))));
+    $targetCals = max(100, (int) ($mealRow['current_calories'] ?? 400));
+
+    $profile = $profileOverride ?? (function_exists('member_profile') ? member_profile($userId) : null);
+    $effectiveRest = function_exists('get_member_effective_restrictions')
+        ? get_member_effective_restrictions($pdo, $userId, $profile)
+        : ['restrictions' => [], 'allergies' => [], 'preferences' => [], 'unknown' => [], 'valid' => false, 'db_error' => true];
+
+    if (empty($effectiveRest['valid'])) {
+        return [
+            'success' => true,
+            'meal_type' => $mealType,
+            'user_restriction' => 'restricted',
+            'target_calories' => $targetCals,
+            'options' => [],
+            'unavailable_message' => defined('FOOD_NO_COMPLIANT_MEAL_MESSAGE')
+                ? FOOD_NO_COMPLIANT_MEAL_MESSAGE
+                : 'No verified meal currently meets your dietary requirements. Please contact your gym or a qualified nutrition professional for assistance.',
+        ];
+    }
+
+    $userRest = !empty($effectiveRest['restrictions']) ? implode(', ', $effectiveRest['restrictions']) : 'none';
+
+    // Self-guided members strictly receive verified platform foods (gym_id IS NULL)
+    $catalog = get_swap_meal_catalog($pdo, null, [
+        'context'      => 'self_guided',
+        'restrictions' => $effectiveRest,
+    ]);
+    $candidates = $catalog[$mealType] ?? [];
+
+    if (empty($candidates)) {
+        // Relax meal_type only within the ALREADY verified & restriction-compliant pool
+        $candidates = !empty($catalog) ? array_merge(...array_values($catalog)) : [];
+    }
+
+    $options = [];
+    foreach ($candidates as $rec) {
+        if (function_exists('scale_food_item_for_target') && (int) ($rec['base_calories'] ?? 0) > 0) {
+            $scaled = scale_food_item_for_target($rec, (float) $targetCals);
+            $optCals = (int) $scaled['calories'];
+            $p_g = (float) $scaled['protein_g'];
+            $c_g = (float) $scaled['carbs_g'];
+            $f_g = (float) $scaled['fat_g'];
+            $foodStr = $scaled['food_items'];
+            $grams = $scaled['grams'];
+            $servings = (float) $scaled['servings'];
+        } else {
+            continue;
+        }
+
+        $options[] = [
+            'id' => $rec['id'],
+            'food_id' => $rec['food_id'] ?? null,
+            'title' => $rec['title'],
+            'food_items' => $foodStr,
+            'calories' => $optCals,
+            'protein_g' => $p_g,
+            'carbs_g' => $c_g,
+            'fat_g' => $f_g,
+            'grams' => $grams,
+            'servings' => $servings,
+            'tags' => $rec['tags'] ?? [],
+            'desc' => $rec['desc'] ?? '',
+            'image_url' => $rec['image_url'] ?? null,
+            'is_diet_match' => true,
+        ];
+    }
+
+    return [
+        'success' => true,
+        'meal_type' => $mealType,
+        'user_restriction' => $userRest,
+        'target_calories' => $targetCals,
+        'options' => $options,
+        'unavailable_message' => empty($options)
+            ? (defined('FOOD_NO_COMPLIANT_MEAL_MESSAGE') ? FOOD_NO_COMPLIANT_MEAL_MESSAGE : 'No verified meal currently meets your dietary requirements.')
+            : null,
+    ];
+}
+}
+
+if (!function_exists('execute_member_meal_swap')) {
+function execute_member_meal_swap(
+    PDO $pdo,
+    int $userId,
+    int $mealId,
+    int $foodId,
+    mixed $rawServings = null,
+    ?array $profileOverride = null,
+    ?int $currentDayNum = null
+): array {
+    if ($mealId <= 0) {
+        return ['success' => false, 'error' => 'Invalid meal identifier.'];
+    }
+    if ($foodId <= 0) {
+        return ['success' => false, 'error' => 'A verified food item ID is required to swap a meal.'];
+    }
+
+    // Strict serving validation when explicitly supplied
+    $validatedServings = null;
+    if ($rawServings !== null && $rawServings !== '') {
+        if (!is_numeric($rawServings)) {
+            return ['success' => false, 'error' => 'Servings must be a valid finite number between 0.5 and 2.5.'];
+        }
+        $parsedServings = (float) $rawServings;
+        if (!is_finite($parsedServings) || $parsedServings < 0.5 || $parsedServings > 2.5) {
+            return ['success' => false, 'error' => 'Servings must be between 0.5 and 2.5.'];
+        }
+        $validatedServings = round($parsedServings * 4) / 4;
+    }
+
+    // Fail-closed restriction & schema check before opening lock
+    $profile = $profileOverride ?? (function_exists('member_profile') ? member_profile($userId) : null);
+    if (!function_exists('get_member_effective_restrictions') || !function_exists('get_verified_eligible_food_by_id')) {
+        return ['success' => false, 'error' => 'Food eligibility service unavailable.'];
+    }
+
+    $driver = '';
+    try {
+        $driver = (string) $pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
+    } catch (Throwable) {}
+    $lockClause = ($driver === 'mysql') ? ' FOR UPDATE' : '';
+
+    // Single atomic transaction: lock target meal & all meals for that day, revalidate food & day adequacy, and save snapshot
+    $ownsTx = !$pdo->inTransaction();
+    if ($ownsTx) {
+        $pdo->beginTransaction();
+    }
+    try {
+        // Verify ownership & lock active meal row
+        $stmtCheck = $pdo->prepare(
+            "SELECT dpm.meal_id, dpm.plan_id, dpm.day_of_week, dpm.meal_type, dpm.calories AS current_calories,
+                    dpm.image_url, dp.trainer_id, dp.gym_id
+             FROM dietary_plan_meals dpm
+             JOIN dietary_plans dp ON dp.plan_id = dpm.plan_id
+             WHERE dpm.meal_id = ? AND dp.member_user_id = ? AND dp.status = ?{$lockClause}"
+        );
+        $stmtCheck->execute([$mealId, $userId, 'active']);
+        $mealRow = $stmtCheck->fetch(PDO::FETCH_ASSOC);
+
+        if (!$mealRow) {
+            if ($ownsTx) $pdo->rollBack();
+            return ['success' => false, 'error' => 'Active meal not found or unauthorized.'];
+        }
+
+        // Reject member self-swaps on trainer-managed plans
+        if ($mealRow['trainer_id'] !== null && (int) $mealRow['trainer_id'] > 0) {
+            if ($ownsTx) $pdo->rollBack();
+            return ['success' => false, 'error' => 'Cannot swap meals on a trainer-managed plan. Please contact your coach.'];
+        }
+
+        $todayDay = $currentDayNum ?? (int) date('N');
+        if ((int) $mealRow['day_of_week'] < $todayDay) {
+            if ($ownsTx) $pdo->rollBack();
+            return ['success' => false, 'error' => 'Cannot swap meals for past days.'];
+        }
+
+        $effectiveRest = get_member_effective_restrictions($pdo, $userId, $profile);
+        if (empty($effectiveRest['valid'])) {
+            if ($ownsTx) $pdo->rollBack();
+            return ['success' => false, 'error' => 'Unable to verify dietary restrictions safely. Meal swap blocked.'];
+        }
+
+        // Lock and revalidate target verified platform food INSIDE the transaction
+        $verifiedFood = get_verified_eligible_food_by_id($pdo, $foodId, [
+            'context'      => 'self_guided',
+            'gym_id'       => null,
+            'restrictions' => $effectiveRest,
+            'for_update'   => true,
+        ]);
+
+        if (!$verifiedFood) {
+            if ($ownsTx) $pdo->rollBack();
+            return ['success' => false, 'error' => 'This food item is unavailable, unverified, out of scope, or incompatible with your dietary restrictions.'];
+        }
+
+        // Never trust client-submitted calories/macros: calculate authoritatively from stored verified food
+        $targetCals = max(100.0, (float) ($mealRow['current_calories'] ?? 400));
+        if ($validatedServings !== null) {
+            $baseCals = max(1.0, (float) ($verifiedFood['calories'] ?? 300));
+            $scaled = scale_food_item_for_target($verifiedFood, $baseCals * $validatedServings);
+            $scaled['servings'] = $validatedServings;
+            $scaled['calories'] = (int) round((float) ($verifiedFood['calories'] ?? 0) * $validatedServings);
+            $scaled['protein_g'] = round((float) ($verifiedFood['protein_g'] ?? 0) * $validatedServings, 1);
+            $scaled['carbs_g'] = round((float) ($verifiedFood['carbs_g'] ?? 0) * $validatedServings, 1);
+            $scaled['fat_g'] = round((float) ($verifiedFood['fat_g'] ?? 0) * $validatedServings, 1);
+        } else {
+            $scaled = scale_food_item_for_target($verifiedFood, $targetCals);
+        }
+
+        $foodItems = (string) $scaled['food_items'];
+        $calories  = (int) $scaled['calories'];
+        $protein   = (int) round((float) $scaled['protein_g']);
+        $carbs     = (int) round((float) $scaled['carbs_g']);
+        $fat       = (int) round((float) $scaled['fat_g']);
+        $servings  = (float) $scaled['servings'];
+        $newImg    = !empty($verifiedFood['image_url']) ? (string) $verifiedFood['image_url'] : null;
+
+        // Lock ALL meals of the affected day so concurrent swaps serialize and cannot jointly break daily adequacy
+        $dayNum = (int) $mealRow['day_of_week'];
+        $planId = (int) $mealRow['plan_id'];
+        $dayMealsStmt = $pdo->prepare("SELECT meal_id, meal_type, calories, protein_g, carbs_g, fat_g FROM dietary_plan_meals WHERE plan_id = ? AND day_of_week = ? ORDER BY meal_id ASC{$lockClause}");
+        $dayMealsStmt->execute([$planId, $dayNum]);
+        $dayMealsRaw = $dayMealsStmt->fetchAll(PDO::FETCH_ASSOC);
+
+        $proposedDayMeals = [];
+        foreach ($dayMealsRaw as $dm) {
+            if ((int) $dm['meal_id'] === $mealId) {
+                $proposedDayMeals[] = [
+                    'calories'  => $calories,
+                    'protein_g' => $protein,
+                    'carbs_g'   => $carbs,
+                    'fat_g'     => $fat,
+                    'servings'  => $servings,
+                ];
+            } else {
+                $proposedDayMeals[] = [
+                    'calories'  => (float) $dm['calories'],
+                    'protein_g' => (float) $dm['protein_g'],
+                    'carbs_g'   => (float) $dm['carbs_g'],
+                    'fat_g'     => (float) $dm['fat_g'],
+                    'servings'  => 1.0,
+                ];
+            }
+        }
+
+        if (function_exists('validate_daily_plan_adequacy') && is_array($profile)) {
+            $targetCalsForDay = 0;
+            $macroTargetsForDay = [];
+            if (function_exists('compute_member_nutrition_targets')) {
+                $computed = compute_member_nutrition_targets($pdo, $profile, true);
+                if (is_array($computed)) {
+                    $targetCalsForDay = (int) ($computed['target_cals'] ?? 0);
+                    $macroTargetsForDay = (array) ($computed['macro_targets'] ?? []);
+                }
+            }
+            if ($targetCalsForDay <= 0) {
+                $origDayCals = array_sum(array_map(static fn($r) => (float) $r['calories'], $dayMealsRaw));
+                $origDayPro  = array_sum(array_map(static fn($r) => (float) $r['protein_g'], $dayMealsRaw));
+                $targetCalsForDay = max(1200, (int) round($origDayCals));
+                $macroTargetsForDay = ['protein_g' => max(40, (int) round($origDayPro))];
+            }
+            $adequacy = validate_daily_plan_adequacy($proposedDayMeals, $profile, $targetCalsForDay, $macroTargetsForDay);
+            if (empty($adequacy['adequate'])) {
+                if ($ownsTx) $pdo->rollBack();
+                return [
+                    'success' => false,
+                    'error' => 'Swapping to this meal makes the day nutritionally inadequate: ' . implode(' ', $adequacy['warnings']),
+                    'adequacy_reasons' => $adequacy['warnings'],
+                ];
+            }
+        }
+
+        // Update meal & write immutable historical recipe snapshot atomically
+        $stmtUpdate = $pdo->prepare('UPDATE dietary_plan_meals SET food_items = ?, image_url = ?, calories = ?, protein_g = ?, carbs_g = ?, fat_g = ? WHERE meal_id = ?');
+        $stmtUpdate->execute([$foodItems, $newImg, $calories, $protein, $carbs, $fat, $mealId]);
+
+        $pdo->prepare('DELETE FROM meal_foods WHERE meal_id = ?')->execute([$mealId]);
+        if (function_exists('insert_meal_food_snapshot')) {
+            insert_meal_food_snapshot($pdo, $mealId, $verifiedFood, [
+                'food_id'   => (int) $verifiedFood['food_id'],
+                'food_name' => (string) $verifiedFood['name'],
+                'servings'  => $servings,
+                'calories'  => $calories,
+                'protein_g' => $protein,
+                'carbs_g'   => $carbs,
+                'fat_g'     => $fat,
+            ]);
+        } else {
+            $insMealFood = $pdo->prepare('INSERT INTO meal_foods (meal_id, food_id, food_name, servings, calories, protein_g, carbs_g, fat_g) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+            $insMealFood->execute([
+                $mealId, (int) $verifiedFood['food_id'], (string) $verifiedFood['name'],
+                $servings, $calories, $protein, $carbs, $fat,
+            ]);
+        }
+
+        if ($ownsTx) {
+            $pdo->commit();
+        }
+    } catch (Throwable $txEx) {
+        if ($ownsTx && $pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $txEx;
+    }
+
+    // Recalculate day totals
+    $stmtTotals = $pdo->prepare("SELECT SUM(calories) as cals, SUM(protein_g) as pro, SUM(carbs_g) as carbs, SUM(fat_g) as fat FROM dietary_plan_meals WHERE plan_id = ? AND day_of_week = ?");
+    $stmtTotals->execute([$planId, $dayNum]);
+    $dayTotals = $stmtTotals->fetch(PDO::FETCH_ASSOC);
+
+    $isToday = ($dayNum === $todayDay);
+    $todayTargets = null;
+    if ($isToday) {
+        $todayTargets = [
+            'target_cals' => (int) ($dayTotals['cals'] ?? 0),
+            'target_pro' => (float) ($dayTotals['pro'] ?? 0),
+            'target_carbs' => (float) ($dayTotals['carbs'] ?? 0),
+            'target_fat' => (float) ($dayTotals['fat'] ?? 0),
+        ];
+    }
+
+    $resolvedUrl = get_meal_photo_url($newImg, $foodItems, (string) $mealRow['meal_type']);
+
+    return [
+        'success' => true,
+        'meal_id' => $mealId,
+        'food_id' => (int) $verifiedFood['food_id'],
+        'day_of_week' => $dayNum,
+        'meal_type' => $mealRow['meal_type'],
+        'food_items' => $foodItems,
+        'servings' => $servings,
+        'calories' => $calories,
+        'protein_g' => $protein,
+        'carbs_g' => $carbs,
+        'fat_g' => $fat,
+        'is_today' => $isToday,
+        'today_targets' => $todayTargets,
+        'resolved_url' => $resolvedUrl,
+        'day_totals' => [
+            'calories' => (int) ($dayTotals['cals'] ?? 0),
+            'protein_g' => (float) ($dayTotals['pro'] ?? 0),
+            'carbs_g' => (float) ($dayTotals['carbs'] ?? 0),
+            'fat_g' => (float) ($dayTotals['fat'] ?? 0),
+        ],
+    ];
+}
+}
+
 function diet_page(): void
 {
     $user = require_roles(['member']);
     $pdo = db();
     $userId = (int) $user['user_id'];
+
+    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+        verify_csrf();
+    }
 
     $action = (string) (post('action') ?: ($_GET['action'] ?? ''));
 
@@ -259,84 +616,12 @@ function diet_page(): void
     // AJAX: Get Meal Swap Alternatives
     // ----------------------------------------------------
     if ($action === 'get_swap_options') {
-        $mealType = (string) (post('meal_type') ?: ($_GET['meal_type'] ?? 'Lunch'));
-        $targetCals = max(100, (int) (post('calories') ?: ($_GET['calories'] ?? 400)));
-
-        $profile = member_profile($userId);
-        $userRest = (string) ($profile['dietary_restrictions'] ?? 'none');
-
-        $gymId = get_user_gym_id($user);
-        $catalog = get_swap_meal_catalog($pdo, $gymId);
-        $candidates = $catalog[$mealType] ?? ($catalog['Lunch'] ?? []);
-
-        if (empty($candidates)) {
-            $candidates = array_merge(...array_values($catalog));
-        }
-
-        $options = [];
-        foreach ($candidates as $rec) {
-            if (function_exists('scale_food_item_for_target') && (int) ($rec['base_calories'] ?? 0) > 0) {
-                $scaled = scale_food_item_for_target($rec, (float) $targetCals);
-                $optCals = (int) $scaled['calories'];
-                $p_g = (float) $scaled['protein_g'];
-                $c_g = (float) $scaled['carbs_g'];
-                $f_g = (float) $scaled['fat_g'];
-                $foodStr = $scaled['food_items'];
-                $grams = $scaled['grams'];
-                $servings = (float) $scaled['servings'];
-            } else {
-                $optCals = (int) $targetCals;
-                $p_g = (float) round(($targetCals * ($rec['pro_pct'] ?? 0.30)) / 4, 1);
-                $c_g = (float) round(($targetCals * ($rec['carbs_pct'] ?? 0.40)) / 4, 1);
-                $f_g = (float) round(($targetCals * ($rec['fat_pct'] ?? 0.30)) / 9, 1);
-                $foodStr = ($rec['title'] ?? 'Meal') . ' (' . ($rec['serving_size'] ?? '1 serving') . ')';
-                $grams = null;
-                $servings = 1.0;
-            }
-
-            $foodRest = $rec['dietary_restriction'] ?? 'none';
-            $compat = function_exists('get_compatible_dietary_restrictions') ? get_compatible_dietary_restrictions($userRest) : [];
-            if ($userRest === 'none' || empty($compat)) {
-                $isMatched = true;
-            } elseif (in_array($foodRest, $compat, true) || in_array($userRest, $rec['restrictions'] ?? [], true)) {
-                $isMatched = true;
-            } else {
-                $isMatched = false;
-            }
-
-            $options[] = [
-                'id' => $rec['id'],
-                'food_id' => $rec['food_id'] ?? null,
-                'title' => $rec['title'],
-                'food_items' => $foodStr,
-                'calories' => $optCals,
-                'protein_g' => $p_g,
-                'carbs_g' => $c_g,
-                'fat_g' => $f_g,
-                'grams' => $grams,
-                'servings' => $servings,
-                'tags' => $rec['tags'] ?? [],
-                'desc' => $rec['desc'] ?? '',
-                'image_url' => $rec['image_url'] ?? null,
-                'is_diet_match' => $isMatched,
-            ];
-        }
-
-        // Sort: matching user restriction first
-        usort($options, function ($a, $b) {
-            if ($a['is_diet_match'] === $b['is_diet_match']) return 0;
-            return $a['is_diet_match'] ? -1 : 1;
-        });
+        $mealId = (int) (post('meal_id') ?: ($_GET['meal_id'] ?? 0));
+        $result = get_member_swap_options($pdo, $userId, $mealId);
 
         if (ob_get_level()) ob_clean();
-        header('Content-Type: application/json');
-        echo json_encode([
-            'success' => true,
-            'meal_type' => $mealType,
-            'user_restriction' => $userRest,
-            'target_calories' => $targetCals,
-            'options' => $options
-        ]);
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode($result);
         exit;
     }
 
@@ -354,124 +639,20 @@ function diet_page(): void
 
             $mealId = (int) post('meal_id');
             $foodId = (int) post('food_id');
-            $foodItems = trim((string) post('food_items'));
-            $calories = max(0, (int) round((float) post('calories')));
-            $protein = max(0, (int) round((float) post('protein_g')));
-            $carbs = max(0, (int) round((float) post('carbs_g')));
-            $fat = max(0, (int) round((float) post('fat_g')));
+            $rawServings = post('servings');
 
-            if ($mealId <= 0) {
-                if (ob_get_level()) ob_clean();
-                header('Content-Type: application/json; charset=utf-8');
-                echo json_encode(['success' => false, 'error' => 'Invalid meal identifier.']);
-                exit;
-            }
-
-            // Check ownership: ensure this meal belongs to an active plan for $userId
-            $stmtCheck = $pdo->prepare(
-                'SELECT dpm.meal_id, dpm.plan_id, dpm.day_of_week, dpm.meal_type, dpm.image_url 
-                 FROM dietary_plan_meals dpm
-                 JOIN dietary_plans dp ON dp.plan_id = dpm.plan_id
-                 WHERE dpm.meal_id = ? AND dp.member_user_id = ?'
-            );
-            $stmtCheck->execute([$mealId, $userId]);
-            $mealRow = $stmtCheck->fetch(PDO::FETCH_ASSOC);
-
-            if (!$mealRow) {
-                if (ob_get_level()) ob_clean();
-                header('Content-Type: application/json; charset=utf-8');
-                echo json_encode(['success' => false, 'error' => 'Meal not found or unauthorized.']);
-                exit;
-            }
-
-            if ((int) $mealRow['day_of_week'] < (int) date('N')) {
-                if (ob_get_level()) ob_clean();
-                header('Content-Type: application/json; charset=utf-8');
-                echo json_encode(['success' => false, 'error' => 'Cannot swap meals for past days.']);
-                exit;
-            }
-            if (empty($foodItems)) {
-                if (ob_get_level()) ob_clean();
-                header('Content-Type: application/json; charset=utf-8');
-                echo json_encode(['success' => false, 'error' => 'Meal description cannot be empty.']);
-                exit;
-            }
-
-            // Guard: Unverified food items cannot be added to a member's plan
-            if ($foodId > 0) {
-                $checkFood = $pdo->prepare("SELECT verification_status FROM food_items WHERE food_id = ? AND is_active = 1 LIMIT 1");
-                $checkFood->execute([$foodId]);
-                $fVerif = $checkFood->fetchColumn();
-                if ($fVerif && $fVerif !== 'verified') {
-                    if (ob_get_level()) ob_clean();
-                    header('Content-Type: application/json; charset=utf-8');
-                    echo json_encode(['success' => false, 'error' => 'This food item is unverified and cannot be added to your plan.']);
-                    exit;
-                }
-            } else {
-                $checkFood = $pdo->prepare("SELECT verification_status FROM food_items WHERE name = ? AND is_active = 1 LIMIT 1");
-                $checkFood->execute([$foodItems]);
-                $fVerif = $checkFood->fetchColumn();
-                if ($fVerif && $fVerif !== 'verified') {
-                    if (ob_get_level()) ob_clean();
-                    header('Content-Type: application/json; charset=utf-8');
-                    echo json_encode(['success' => false, 'error' => 'This food item is unverified and cannot be added to your plan.']);
-                    exit;
-                }
-            }
-
-            $stmtUpdate = $pdo->prepare('UPDATE dietary_plan_meals SET food_items = ?, calories = ?, protein_g = ?, carbs_g = ?, fat_g = ? WHERE meal_id = ?');
-            $stmtUpdate->execute([$foodItems, $calories, $protein, $carbs, $fat, $mealId]);
-
-            // Recalculate day totals
-            $dayNum = (int) $mealRow['day_of_week'];
-            $planId = (int) $mealRow['plan_id'];
-            $stmtTotals = $pdo->prepare("SELECT SUM(calories) as cals, SUM(protein_g) as pro, SUM(carbs_g) as carbs, SUM(fat_g) as fat FROM dietary_plan_meals WHERE plan_id = ? AND day_of_week = ?");
-            $stmtTotals->execute([$planId, $dayNum]);
-            $dayTotals = $stmtTotals->fetch(PDO::FETCH_ASSOC);
-
-            $isToday = ($dayNum === (int) date('N'));
-            $todayTargets = null;
-            if ($isToday) {
-                $todayTargets = [
-                    'target_cals' => (int) ($dayTotals['cals'] ?? 0),
-                    'target_pro' => (float) ($dayTotals['pro'] ?? 0),
-                    'target_carbs' => (float) ($dayTotals['carbs'] ?? 0),
-                    'target_fat' => (float) ($dayTotals['fat'] ?? 0),
-                ];
-            }
-
-            $resolvedUrl = get_meal_photo_url($mealRow['image_url'], $foodItems, $mealRow['meal_type']);
+            $result = execute_member_meal_swap($pdo, $userId, $mealId, $foodId, $rawServings);
 
             if (ob_get_level()) ob_clean();
             header('Content-Type: application/json; charset=utf-8');
-            echo json_encode([
-                'success' => true,
-                'meal_id' => $mealId,
-                'day_of_week' => $dayNum,
-                'meal_type' => $mealRow['meal_type'],
-                'food_items' => $foodItems,
-                'calories' => $calories,
-                'protein_g' => $protein,
-                'carbs_g' => $carbs,
-                'fat_g' => $fat,
-                'is_today' => $isToday,
-                'today_targets' => $todayTargets,
-                'resolved_url' => $resolvedUrl,
-                'day_totals' => [
-                    'calories' => (int) ($dayTotals['cals'] ?? 0),
-                    'protein_g' => (float) ($dayTotals['pro'] ?? 0),
-                    'carbs_g' => (float) ($dayTotals['carbs'] ?? 0),
-                    'fat_g' => (float) ($dayTotals['fat'] ?? 0),
-                ]
-            ]);
+            echo json_encode($result);
             exit;
         } catch (Throwable $e) {
             if (ob_get_level()) ob_clean();
             header('Content-Type: application/json; charset=utf-8');
             echo json_encode([
                 'success' => false,
-                'error' => 'Database error during meal swap: ' . $e->getMessage()
+                'error' => 'Database error during meal swap.'
             ]);
             exit;
         }
@@ -561,203 +742,25 @@ function diet_page(): void
             $profile = member_profile($userId);
             if (!$profile || !(float)$profile['weight_kg'] || !(float)$profile['height_cm'] || !(int)$profile['age']) {
                 flash('Please ensure your height, weight, and age are set in your profile before generating a plan.', 'danger');
-                redirect('profile'); // Assuming 'profile' is the page to edit this
+                redirect('profile');
             }
-            
-            $goal = $profile['primary_goal'] ?: 'general_health';
-            $expLevel = resolve_member_experience_level($profile);
-            
-            // 1. Calculate BMR (Mifflin-St Jeor)
-            $w = (float) $profile['weight_kg'];
-            $h = (float) $profile['height_cm'];
-            $a = (int) $profile['age'];
-            $bmr = 10 * $w + 6.25 * $h - 5 * $a;
-            $bmr += ($profile['biological_sex'] === 'female') ? -161 : 5;
-            
-            // 2. TDEE
-            $multipliers = ['sedentary'=>1.2, 'lightly_active'=>1.375, 'moderately_active'=>1.55, 'very_active'=>1.725, 'extra_active'=>1.9];
-            $tdee = $bmr * ($multipliers[$profile['activity_level']] ?? 1.2);
-            
-            // 3. Goal Adjustment
-            $targetCals = $tdee;
-            if ($goal === 'fat_loss') $targetCals -= 500;
-            if ($goal === 'muscle_gain') $targetCals += 300;
-            if ($goal === 'casual') $targetCals = $tdee;
-            $targetCals = max(1200, round($targetCals));
-            
-            // 4. Macro Split (use prepared statements to prevent SQL injection)
-            $stmtRule = $pdo->prepare('SELECT protein_pct, carbs_pct, fat_pct FROM diet_rules WHERE primary_goal = ? AND experience_level = ?');
-            $stmtRule->execute([$goal, $expLevel]);
-            $rule = $stmtRule->fetch();
-            if (!$rule) {
-                $stmtRule = $pdo->prepare('SELECT protein_pct, carbs_pct, fat_pct FROM diet_rules WHERE primary_goal = ?');
-                $stmtRule->execute(['general_health']);
-                $rule = $stmtRule->fetch();
-            }
-            $p_pct = ((int)($rule['protein_pct'] ?? 35)) / 100;
-            $c_pct = ((int)($rule['carbs_pct'] ?? 35)) / 100;
-            $f_pct = ((int)($rule['fat_pct'] ?? 30)) / 100;
-            
-            $p_g = round(($targetCals * $p_pct) / 4);
-            $c_g = round(($targetCals * $c_pct) / 4);
-            $f_g = round(($targetCals * $f_pct) / 9);
-            
-            // Resolve gym for current context
+
             $gymId = get_user_gym_id($user);
             $scopedGymId = ($gymId && $gymId > 0) ? (int)$gymId : null;
 
-            // 5. Create Plan - only complete prior active plan for THIS gym (never overwrite other gyms' plans)
-            if ($scopedGymId !== null) {
-                $pdo->prepare('UPDATE dietary_plans SET status = "completed" WHERE member_user_id = ? AND gym_id = ? AND status = "active"')->execute([$userId, $scopedGymId]);
-            } else {
-                $pdo->prepare('UPDATE dietary_plans SET status = "completed" WHERE member_user_id = ? AND (gym_id IS NULL OR gym_id = 0) AND status = "active"')->execute([$userId]);
-            }
-            
-            $hasActivePreferred = (bool) scalar('SELECT 1 FROM dietary_plans WHERE member_user_id = ? AND is_preferred = 1 AND status = "active" LIMIT 1', [$userId]);
-            $isPreferred = $hasActivePreferred ? 0 : 1;
-
-            $title = 'Auto-Generated Diet Plan';
-            $stmtInsert = $pdo->prepare('INSERT INTO dietary_plans (member_user_id, trainer_id, gym_id, title, goal, status, is_preferred) VALUES (?, NULL, ?, ?, ?, "active", ?)');
-            $stmtInsert->execute([$userId, $scopedGymId, $title, $goal, $isPreferred]);
-            $planId = (int) $pdo->lastInsertId();
-
-            if (function_exists('log_plan_change')) {
-                log_plan_change('diet', $planId, $scopedGymId, $userId, 'created', 'Auto-generated diet plan');
-            }
-            
-            // 6. Generate Meals from Database
-            $restriction = (string) ($profile['dietary_restrictions'] ?? 'none');
-            if (empty($restriction)) {
-                $restriction = 'none';
-            }
-            $compatibleDiets = function_exists('get_compatible_dietary_restrictions')
-                ? get_compatible_dietary_restrictions($restriction)
-                : ($restriction !== 'none' ? [$restriction] : []);
-
-            if (!empty($compatibleDiets)) {
-                $inClause = implode(',', array_fill(0, count($compatibleDiets), '?'));
-                $foodQuery = "
-                    SELECT food_id, name, meal_type, serving_size, calories, protein_g, carbs_g, fat_g, image_url, recipe_desc 
-                    FROM food_items 
-                    WHERE is_active = 1 
-                      AND verification_status = 'verified'
-                      AND (gym_id = ? OR gym_id IS NULL OR gym_id = 0)
-                      AND dietary_restriction IN ({$inClause})
-                    ORDER BY (gym_id IS NOT NULL AND gym_id > 0) DESC, RAND()
-                ";
-                $foodParams = array_merge([$gymId], $compatibleDiets);
-            } else {
-                $foodQuery = "
-                    SELECT food_id, name, meal_type, serving_size, calories, protein_g, carbs_g, fat_g, image_url, recipe_desc 
-                    FROM food_items 
-                    WHERE is_active = 1 
-                      AND verification_status = 'verified'
-                      AND (gym_id = ? OR gym_id IS NULL OR gym_id = 0)
-                    ORDER BY (gym_id IS NOT NULL AND gym_id > 0) DESC, (dietary_restriction = 'none') DESC, RAND()
-                ";
-                $foodParams = [$gymId];
+            // Use the single shared generator & eligibility predicate (strictly verified platform foods, fail-closed)
+            $planId = generate_dietary_plan($userId, null, true, $scopedGymId);
+            if (!$planId) {
+                $msg = (function_exists('get_last_diet_generation_error') && get_last_diet_generation_error())
+                    ? get_last_diet_generation_error()
+                    : (defined('FOOD_NO_COMPLIANT_MEAL_MESSAGE')
+                        ? FOOD_NO_COMPLIANT_MEAL_MESSAGE
+                        : 'No verified meal currently meets your dietary requirements. Please contact your gym or a qualified nutrition professional for assistance.');
+                flash($msg, 'warning');
+                redirect('diet');
             }
 
-            $foodStmt = $pdo->prepare($foodQuery);
-            $foodStmt->execute($foodParams);
-            $dbFoods = $foodStmt->fetchAll(PDO::FETCH_ASSOC);
-
-            $foodsByType = ['Breakfast' => [], 'Lunch' => [], 'Dinner' => [], 'Snack' => []];
-            foreach ($dbFoods as $f) {
-                $mt = ucfirst(strtolower((string) $f['meal_type']));
-                if (isset($foodsByType[$mt])) {
-                    $foodsByType[$mt][] = $f;
-                }
-            }
-
-            // Fallback for any meal type that has no matches
-            foreach (['Breakfast', 'Lunch', 'Dinner', 'Snack'] as $mt) {
-                if (empty($foodsByType[$mt])) {
-                    if (!empty($compatibleDiets)) {
-                        $inClause = implode(',', array_fill(0, count($compatibleDiets), '?'));
-                        $fallbackStmt = $pdo->prepare("
-                            SELECT food_id, name, meal_type, serving_size, calories, protein_g, carbs_g, fat_g, image_url, recipe_desc 
-                            FROM food_items 
-                            WHERE is_active = 1 
-                              AND verification_status = 'verified'
-                              AND meal_type = ? 
-                              AND dietary_restriction IN ({$inClause}) 
-                            ORDER BY RAND()
-                        ");
-                        $fallbackStmt->execute(array_merge([$mt], $compatibleDiets));
-                        $foodsByType[$mt] = $fallbackStmt->fetchAll(PDO::FETCH_ASSOC);
-                    }
-                    if (empty($foodsByType[$mt])) {
-                        if (!in_array($restriction, ['vegetarian', 'vegan', 'halal'])) {
-                            $fallbackStmt = $pdo->prepare("
-                                SELECT food_id, name, meal_type, serving_size, calories, protein_g, carbs_g, fat_g, image_url, recipe_desc 
-                                FROM food_items 
-                                WHERE is_active = 1 
-                                  AND verification_status = 'verified'
-                                  AND meal_type = ? 
-                                ORDER BY RAND()
-                            ");
-                            $fallbackStmt->execute([$mt]);
-                            $foodsByType[$mt] = $fallbackStmt->fetchAll(PDO::FETCH_ASSOC);
-                        } else {
-                            $fallbackStmt = $pdo->prepare("
-                                SELECT food_id, name, meal_type, serving_size, calories, protein_g, carbs_g, fat_g, image_url, recipe_desc 
-                                FROM food_items 
-                                WHERE is_active = 1 
-                                  AND verification_status = 'verified'
-                                  AND dietary_restriction IN ('vegetarian', 'vegan') 
-                                ORDER BY RAND()
-                            ");
-                            $fallbackStmt->execute();
-                            $foodsByType[$mt] = $fallbackStmt->fetchAll(PDO::FETCH_ASSOC);
-                        }
-                    }
-                }
-            }
-
-            $dist = ['Breakfast' => 0.25, 'Lunch' => 0.35, 'Dinner' => 0.30, 'Snack' => 0.10];
-            $stmt = $pdo->prepare('INSERT INTO dietary_plan_meals (plan_id, day_of_week, meal_type, food_items, image_url, calories, protein_g, carbs_g, fat_g) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
-
-            for ($d = 1; $d <= 7; $d++) {
-                $mealTargets = [
-                    'Breakfast' => (int) round($targetCals * 0.25),
-                    'Lunch'     => (int) round($targetCals * 0.35),
-                    'Dinner'    => (int) round($targetCals * 0.30),
-                ];
-                $mealTargets['Snack'] = $targetCals - array_sum($mealTargets);
-
-                foreach ($mealTargets as $mType => $mCals) {
-                    $pct = $dist[$mType];
-                    $options = $foodsByType[$mType];
-                    $selectedFood = !empty($options) ? $options[($d - 1) % count($options)] : null;
-
-                    if ($selectedFood) {
-                        $scaled = scale_food_item_for_target($selectedFood, (float) $mCals);
-                        $actualCals = (int) $scaled['calories'];
-                        $mP = (float) $scaled['protein_g'];
-                        $mC = (float) $scaled['carbs_g'];
-                        $mF = (float) $scaled['fat_g'];
-                        $mFood = $scaled['food_items'];
-                        $mImg = !empty($selectedFood['image_url']) 
-                            ? $selectedFood['image_url'] 
-                            : (function_exists('get_diet_meal_image_url') ? get_diet_meal_image_url($selectedFood['name'], $mType) : null);
-                        $servings = (float) $scaled['servings'];
-                    } else {
-                        $actualCals = (int) $mCals;
-                        $mP = (float) round($p_g * $pct, 1);
-                        $mC = (float) round($c_g * $pct, 1);
-                        $mF = (float) round($f_g * $pct, 1);
-                        $mFood = '1 serving of Balanced ' . $mType;
-                        $mImg = function_exists('get_diet_meal_image_url') ? get_diet_meal_image_url($mFood, $mType) : null;
-                        $servings = 1.00;
-                    }
-                    $mCals = $actualCals;
-
-                    $stmt->execute([$planId, $d, $mType, $mFood, $mImg, $mCals, (int) round($mP), (int) round($mC), (int) round($mF)]);
-                }
-            }
-            
-            flash("Dietary plan generated automatically! Target: {$targetCals}kcal", 'success');
+            flash('Dietary plan generated automatically using verified platform foods!', 'success');
             redirect('diet');
         }
 
@@ -854,10 +857,14 @@ function diet_page(): void
     if (!$activePlan) {
         $dietLabel = ($userDietaryRestriction !== 'none') ? ucwords(str_replace('-', ' ', $userDietaryRestriction)) : 'Standard';
         $goalLabel = !empty($memberProfile['primary_goal']) ? ucwords(str_replace('_', ' ', $memberProfile['primary_goal'])) : '';
+        $genNotice = function_exists('get_last_diet_generation_error') ? get_last_diet_generation_error() : null;
+        $emptySubtitle = $genNotice
+            ? h($genNotice)
+            : 'You currently do not have an active diet plan.';
         echo '<div class="panel" style="text-align: center; padding: 50px 20px;">
                 <div style="font-size: 40px; margin-bottom: 12px;">🥗</div>
                 <h2 style="color: var(--ink); margin-bottom: 10px; font-size: 22px; font-weight: 700;">No Active Diet Plan</h2>
-                <p style="margin-bottom: 16px; color: var(--muted); font-size: 14px;">You currently do not have an active diet plan.</p>
+                <p style="margin-bottom: 16px; color: var(--muted); font-size: 14px; max-width: 600px; margin-left: auto; margin-right: auto;">' . $emptySubtitle . '</p>
                 <div style="display: inline-flex; align-items: center; gap: 8px; margin-bottom: 24px; flex-wrap: wrap; justify-content: center;">
                     <span style="display: inline-flex; align-items: center; gap: 6px; background: ' . ($userDietaryRestriction !== 'none' ? 'rgba(52, 211, 153, 0.12)' : 'var(--panel-soft)') . '; color: ' . ($userDietaryRestriction !== 'none' ? '#34d399' : 'var(--ink)') . '; border: 1px solid ' . ($userDietaryRestriction !== 'none' ? 'rgba(52, 211, 153, 0.3)' : 'var(--line)') . '; padding: 6px 14px; border-radius: 20px; font-size: 13px; font-weight: 600;">
                         <span>🥗 Dietary Preference:</span>

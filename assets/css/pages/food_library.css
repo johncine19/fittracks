@@ -1105,30 +1105,82 @@ select {
         overflow-x: hidden !important;
     }
 
-    /* Keep the rejection flow readable without competing text sizes on phones. */
-    .food-verification-reject-modal .swal2-icon {
-        transform: scale(0.78);
-        margin: 0.35em auto 0 !important;
-    }
-    .food-verification-reject-modal .swal2-title {
-        font-size: 20px !important;
-        line-height: 1.2 !important;
-        margin-top: 4px !important;
-    }
-    .food-verification-reject-modal .swal2-html-container {
-        font-size: 15px !important;
-        line-height: 1.45 !important;
-        margin-top: 8px !important;
-    }
-    .food-verification-reject-modal .food-reject-feedback-hint {
-        display: inline-block;
-        margin-top: 6px;
-        color: var(--muted);
-        font-size: 12px;
-        line-height: 1.35;
+
+}
+
+/* Compact food rejection dialog, including the revoke approval flow. */
+.swal2-popup.food-verification-reject-modal {
+    width: 440px !important;
+    max-width: calc(100vw - 32px) !important;
+    padding: 24px !important;
+    border-radius: 12px !important;
+    box-sizing: border-box;
+}
+.food-verification-reject-modal .swal2-icon {
+    width: 40px !important;
+    height: 40px !important;
+    margin: 0 auto 12px !important;
+    border-width: 2px !important;
+    font-size: 16px !important;
+    transform: none;
+}
+.food-verification-reject-modal .swal2-icon .swal2-icon-content {
+    font-size: 24px !important;
+}
+.food-verification-reject-modal .swal2-title {
+    padding: 0 !important;
+    margin: 0 !important;
+    font-size: 20px !important;
+    line-height: 1.3 !important;
+}
+.food-verification-reject-modal .swal2-html-container {
+    margin: 12px 0 0 !important;
+    padding: 0 !important;
+    font-size: 14px !important;
+    line-height: 1.5 !important;
+    text-align: left;
+    overflow-wrap: anywhere;
+}
+.food-verification-reject-modal .food-reject-feedback-hint {
+    display: block;
+    margin-top: 8px;
+    color: var(--muted);
+    font-size: 13px;
+}
+.food-verification-reject-modal .swal2-textarea {
+    width: 100% !important;
+    height: 88px !important;
+    min-height: 88px;
+    margin: 12px 0 0 !important;
+    padding: 12px !important;
+    box-sizing: border-box;
+    font-size: 14px !important;
+    line-height: 1.5;
+    resize: vertical;
+}
+.food-verification-reject-modal .swal2-actions {
+    width: 100%;
+    margin: 16px 0 0 !important;
+    gap: 8px !important;
+}
+.food-verification-reject-modal .swal2-actions button {
+    min-height: 44px;
+    margin: 0 !important;
+    padding: 8px 16px !important;
+    font-size: 14px !important;
+    line-height: 1.4;
+    border-radius: 8px !important;
+}
+.food-verification-reject-modal .swal2-validation-message {
+    margin: 12px 0 0 !important;
+    font-size: 13px !important;
+}
+@media (max-width: 480px) {
+    .swal2-popup.food-verification-reject-modal {
+        padding: 16px !important;
     }
     .food-verification-reject-modal .swal2-textarea {
-        font-size: 12px !important;
+        font-size: 16px !important;
     }
 }
 

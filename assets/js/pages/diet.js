@@ -2264,12 +2264,10 @@ async function inspectPlannedMeal(mealId) {
     try {
         let items = [];
 
-        // 1. Prioritize Gym Owner's Food Library & Verified Recipe Database FIRST
+        // 1. Fetch exact server-authoritative planned meal breakdown by meal_id (never substitute external API for planned recipes)
         let decData = null;
         try {
-            const decUrl = 'index.php?page=food_lookup&action=decompose_meal&query=' + encodeURIComponent(currentInspectingMeal.food) +
-                '&food=' + encodeURIComponent(currentInspectingMeal.food) +
-                `&calories=${currentInspectingMeal.cals}&protein_g=${currentInspectingMeal.pro}&carbs_g=${currentInspectingMeal.carbs}&fat_g=${currentInspectingMeal.fat}`;
+            const decUrl = 'index.php?page=food_lookup&action=decompose_meal&meal_id=' + encodeURIComponent(currentInspectingMeal.mealId);
             const decRes = await fetch(decUrl);
             decData = await decRes.json();
             if (decData && decData.success && Array.isArray(decData.items) && decData.items.length > 0) {
@@ -2277,19 +2275,14 @@ async function inspectPlannedMeal(mealId) {
                 if (decData.verified_food_name) {
                     nameEl.textContent = decData.verified_food_name;
                 }
+                if (decData.snapshot_totals) {
+                    chipCals.textContent = `${decData.snapshot_totals.calories} kcal`;
+                    chipPro.textContent = `${decData.snapshot_totals.protein_g}g P`;
+                    chipCarbs.textContent = `${decData.snapshot_totals.carbs_g}g C`;
+                    chipFat.textContent = `${decData.snapshot_totals.fat_g}g F`;
+                }
             }
         } catch (_) {}
-
-        // 2. Fallback: If no match in gym's food library, query external nutrition API (CalorieNinjas)
-        if (!items || items.length === 0) {
-            try {
-                const res = await fetch('index.php?page=food_lookup&action=calorieninjas&query=' + encodeURIComponent(cleanQuery));
-                const data = await res.json();
-                if (data && data.success && Array.isArray(data.items) && data.items.length > 0) {
-                    items = data.items;
-                }
-            } catch (_) {}
-        }
 
         loadingEl.style.display = 'none';
 
@@ -2410,10 +2403,19 @@ async function inspectPlannedMeal(mealId) {
             // Recalculate based on default checked status
             recalculateInspectedIngredients();
         } else {
-            // Graceful fallback to planned targets
+            // Legacy meal or snapshot without historical ingredients: show saved macros and clear notice
             fallbackEl.style.display = 'block';
-            document.getElementById('inspect-fallback-title').textContent = 'Scheduled Meal Nutrition';
-            document.getElementById('inspect-fallback-msg').textContent = `Target: ${currentInspectingMeal.cals} kcal | ${currentInspectingMeal.pro}g Protein | ${currentInspectingMeal.carbs}g Carbs | ${currentInspectingMeal.fat}g Fat`;
+            const snap = (decData && decData.snapshot_totals) ? decData.snapshot_totals : {
+                calories: currentInspectingMeal.cals,
+                protein_g: currentInspectingMeal.pro,
+                carbs_g: currentInspectingMeal.carbs,
+                fat_g: currentInspectingMeal.fat
+            };
+            document.getElementById('inspect-fallback-title').textContent = (decData && decData.historical_ingredients_unavailable)
+                ? 'Saved Meal Nutrition Snapshot (Historical Ingredients Unavailable)'
+                : 'Scheduled Meal Nutrition';
+            const noticePrefix = (decData && decData.notice) ? (decData.notice + ' — ') : '';
+            document.getElementById('inspect-fallback-msg').textContent = `${noticePrefix}${snap.calories} kcal | ${snap.protein_g}g Protein | ${snap.carbs_g}g Carbs | ${snap.fat_g}g Fat`;
         }
     } catch (err) {
         console.error("Inspection error:", err);
@@ -2638,19 +2640,20 @@ async function openSwapMealModal(mealId) {
 
         if (data && data.success && Array.isArray(data.options)) {
             swapOptionsData = data.options;
+            window._ftSwapUnavailableMsg = data.unavailable_message || 'No verified meal currently meets your dietary requirements. Please contact your gym or a qualified nutrition professional for assistance.';
             
             // Set user diet restriction on filter pill
             const dietPill = document.getElementById('pill-filter-diet');
             if (dietPill) {
                 const restName = data.user_restriction && data.user_restriction !== 'none'
-                    ? data.user_restriction.replace('-', ' ')
+                    ? data.user_restriction.replace(/-/g, ' ')
                     : 'Balanced';
                 dietPill.textContent = `Matched: ${capitalize(restName)}`;
             }
 
             renderSwapRecipes();
         } else {
-            gridEl.innerHTML = `<div style="padding:24px; text-align:center; color:var(--muted);">No alternative recipes found for this meal type.</div>`;
+            gridEl.innerHTML = `<div style="padding:24px; text-align:center; color:var(--muted);">${escapeHtml((data && (data.error || data.unavailable_message)) || 'No verified meal currently meets your dietary requirements.')}</div>`;
         }
     } catch (err) {
         console.error("Swap options fetch error:", err);
@@ -2672,11 +2675,10 @@ function renderSwapRecipes() {
     currentFilteredSwapRecipes = filtered;
 
     if (filtered.length === 0) {
-        gridEl.innerHTML = `<div style="padding:30px 10px; text-align:center; color:var(--muted); font-size:13px;">No recipes match the "${activeSwapFilter}" filter. Showing all options.</div>`;
-        setTimeout(() => {
-            const firstPill = document.querySelector('.swap-filter-pill');
-            filterSwapRecipes('all', firstPill);
-        }, 1200);
+        const msg = swapOptionsData.length === 0
+            ? (window._ftSwapUnavailableMsg || 'No verified meal currently meets your dietary requirements. Please contact your gym or a qualified nutrition professional for assistance.')
+            : `No verified compliant recipes match the "${escapeHtml(activeSwapFilter)}" filter.`;
+        gridEl.innerHTML = `<div style="padding:30px 10px; text-align:center; color:var(--muted); font-size:13px;">${msg}</div>`;
         return;
     }
 
@@ -2717,8 +2719,8 @@ let currentFilteredSwapRecipes = [];
 
 function selectSwapOption(idx, btnEl = null) {
     const opt = (currentFilteredSwapRecipes && currentFilteredSwapRecipes[idx]) || swapOptionsData[idx];
-    if (!opt) return;
-    confirmSwapRecipe(opt.food_items, opt.calories, opt.protein_g, opt.carbs_g, opt.fat_g, btnEl, opt.food_id || opt.id);
+    if (!opt || !opt.food_id) return;
+    confirmSwapRecipe(opt.food_id, opt.servings || '', btnEl);
 }
 
 function filterSwapRecipes(filter, btnEl) {
@@ -2730,13 +2732,12 @@ function filterSwapRecipes(filter, btnEl) {
     renderSwapRecipes();
 }
 
-// Send swap action to backend
-async function confirmSwapRecipe(foodItems, cals, pro, carbs, fat, triggerBtn = null, foodId = null) {
+// Send swap action to backend (only meal_id, food_id, servings, csrf_token; macros calculated authoritatively on server)
+async function confirmSwapRecipe(foodId, servings = '', triggerBtn = null) {
     if (!currentSwappingMeal) return;
 
     const mealId = currentSwappingMeal.mealId;
     const dayNum = currentSwappingMeal.dayNum;
-    const mealType = currentSwappingMeal.type;
 
     // Loading feedback on trigger button
     const allSwapBtns = document.querySelectorAll('.btn-select-swap');
@@ -2750,17 +2751,16 @@ async function confirmSwapRecipe(foodItems, cals, pro, carbs, fat, triggerBtn = 
 
     try {
         const token = getLiveCsrfToken();
-        const body = new URLSearchParams({
+        const params = {
             action: 'swap_meal',
             meal_id: mealId.toString(),
-            food_id: (foodId || '').toString(),
-            food_items: foodItems,
-            calories: cals.toString(),
-            protein_g: pro.toString(),
-            carbs_g: carbs.toString(),
-            fat_g: fat.toString(),
+            food_id: foodId.toString(),
             csrf_token: token
-        });
+        };
+        if (servings !== '' && servings !== null && servings !== undefined) {
+            params.servings = servings.toString();
+        }
+        const body = new URLSearchParams(params);
 
         const res = await fetch('index.php?page=diet&action=swap_meal', {
             method: 'POST',
@@ -2785,14 +2785,20 @@ async function confirmSwapRecipe(foodItems, cals, pro, carbs, fat, triggerBtn = 
         if (data && data.success) {
             closeSwapModal();
 
-            // 1. Update meal card DOM in place
+            // 1. Update meal card DOM strictly from authoritative server-calculated values
+            const srvFood = data.food_items;
+            const srvCals = data.calories;
+            const srvPro = data.protein_g;
+            const srvCarbs = data.carbs_g;
+            const srvFat = data.fat_g;
+
             const card = document.getElementById('meal-card-' + mealId);
             if (card) {
-                card.dataset.food = foodItems;
-                card.dataset.cals = cals;
-                card.dataset.pro = pro;
-                card.dataset.carbs = carbs;
-                card.dataset.fat = fat;
+                card.dataset.food = srvFood;
+                card.dataset.cals = srvCals;
+                card.dataset.pro = srvPro;
+                card.dataset.carbs = srvCarbs;
+                card.dataset.fat = srvFat;
 
                 const calsBadge = document.getElementById('meal-cals-badge-' + mealId);
                 const foodText  = document.getElementById('meal-food-' + mealId);
@@ -2800,11 +2806,11 @@ async function confirmSwapRecipe(foodItems, cals, pro, carbs, fat, triggerBtn = 
                 const carbsEl   = document.getElementById('meal-carbs-' + mealId);
                 const fatEl     = document.getElementById('meal-fat-' + mealId);
 
-                if (calsBadge) calsBadge.textContent = `${cals} kcal`;
-                if (foodText)  foodText.textContent = foodItems;
-                if (proEl)     proEl.textContent = pro;
-                if (carbsEl)   carbsEl.textContent = carbs;
-                if (fatEl)     fatEl.textContent = fat;
+                if (calsBadge) calsBadge.textContent = `${srvCals} kcal`;
+                if (foodText)  foodText.textContent = srvFood;
+                if (proEl)     proEl.textContent = srvPro;
+                if (carbsEl)   carbsEl.textContent = srvCarbs;
+                if (fatEl)     fatEl.textContent = srvFat;
 
                 // Update photo if auto-resolved for new food item
                 if (data.resolved_url) {
@@ -2812,7 +2818,7 @@ async function confirmSwapRecipe(foodItems, cals, pro, carbs, fat, triggerBtn = 
                     if (cardImg) cardImg.src = data.resolved_url;
                     const editPhotoBtn = document.getElementById('btn-edit-photo-' + mealId);
                     if (editPhotoBtn) {
-                        editPhotoBtn.setAttribute('data-food', foodItems);
+                        editPhotoBtn.setAttribute('data-food', srvFood);
                         editPhotoBtn.setAttribute('data-resolved-url', data.resolved_url);
                     }
                 }
