@@ -1530,4 +1530,115 @@ window.submitImportSelected = submitImportSelected;
 window.validateImportSelectedSubmit = validateImportSelectedSubmit;
 window.confirmDeleteFood = confirmDeleteFood;
 
+// Bulk approval uses the existing authenticated, CSRF-protected food review endpoint.
+// Submit one food at a time to avoid request timeouts on remote database connections.
+(function initBulkFoodApproval() {
+    const panel = document.getElementById('bulk-food-approval');
+    if (!panel) return;
+    const form = document.getElementById('bulk-food-form');
+    const choices = Array.from(document.querySelectorAll('.bulk-food-choice'));
+    const selectAll = document.getElementById('bulk-food-select-all');
+    const clear = document.getElementById('bulk-food-clear');
+    const submit = document.getElementById('bulk-food-submit');
+    const confirm = document.getElementById('bulk-food-confirm');
+    const creds = document.getElementById('bulk-food-creds');
+    const notes = document.getElementById('bulk-food-notes');
+    const progress = document.getElementById('bulk-food-progress');
+    const results = document.getElementById('bulk-food-results');
+    const refresh = document.getElementById('bulk-food-refresh');
+    let running = false;
+    const selected = () => choices.filter(c => c.checked && !c.disabled);
+    function update() {
+        document.getElementById('bulk-food-count').textContent = selected().length + ' selected';
+        submit.disabled = running || !selected().length || !confirm.checked;
+    }
+    function selectionChanged() { confirm.checked = false; update(); }
+    choices.forEach(c => c.addEventListener('change', selectionChanged));
+    selectAll.addEventListener('click', () => { choices.forEach(c => { if (!c.disabled) c.checked = true; }); selectionChanged(); });
+    clear.addEventListener('click', () => { choices.forEach(c => { c.checked = false; }); selectionChanged(); });
+    confirm.addEventListener('change', update);
+    creds.addEventListener('input', selectionChanged);
+    notes.addEventListener('input', selectionChanged);
+    refresh.addEventListener('click', () => window.location.reload());
+    form.addEventListener('submit', async event => {
+        event.preventDefault();
+        if (running || !confirm.checked || !form.reportValidity()) return;
+        const queue = selected();
+        if (!queue.length) return;
+        const credentials = creds.value.trim();
+        const reviewNotes = notes.value.trim();
+        if (!credentials || !reviewNotes || !window.FOOD_LIBRARY_CONFIG?.csrfToken) {
+            progress.textContent = 'Reviewer credentials, notes and a valid session are required.';
+            return;
+        }
+        running = true;
+        const controls = [selectAll, clear, confirm, creds, notes, ...choices];
+        const priorDisabled = controls.map(c => c.disabled);
+        controls.forEach(c => { c.disabled = true; });
+        submit.disabled = true;
+        results.replaceChildren();
+        refresh.hidden = true;
+        let approved = 0, failed = 0, uncertain = 0;
+        const append = (message, tone) => {
+            const li = document.createElement('li');
+            li.textContent = message;
+            if (tone && li.classList) {
+                li.classList.add(tone);
+            }
+            results.appendChild(li);
+        };
+        const warn = e => { e.preventDefault(); e.returnValue = ''; };
+        window.addEventListener('beforeunload', warn);
+        try {
+            for (const choice of queue) {
+                progress.textContent = 'Approving ' + (approved + failed + 1) + ' of ' + queue.length + '…';
+                const body = new URLSearchParams({
+                    action: 'bulk_approve_platform_food',
+                    csrf_token: window.FOOD_LIBRARY_CONFIG.csrfToken,
+                    food_id: choice.value,
+                    expected_recipe_version: choice.dataset.version,
+                    reviewer_credentials: credentials,
+                    review_notes: reviewNotes,
+                    review_confirmed: '1'
+                });
+                let result;
+                try {
+                    const response = await fetch('index.php?page=food_library&tab=verifications', {
+                        method: 'POST', body, credentials: 'same-origin',
+                        headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }
+                    });
+                    if (!response.ok || response.redirected) throw new Error('Session or request failed.');
+                    result = await response.json();
+                    if (typeof result.success !== 'boolean') throw new Error('Unexpected response.');
+                } catch (error) {
+                    uncertain = 1;
+                    append(choice.dataset.name + ': outcome not confirmed. Refresh before retrying. Queue stopped.', 'is-uncertain');
+                    break;
+                }
+                if (result.success) {
+                    approved++;
+                    choice.checked = false;
+                    append(choice.dataset.name + ': approved (v' + result.approved_recipe_version + ').', 'is-approved');
+                } else {
+                    failed++;
+                    append(choice.dataset.name + ': not approved — ' + (result.error || 'Review required.'), 'is-failed');
+                }
+            }
+        } finally {
+            window.removeEventListener('beforeunload', warn);
+            controls.forEach((c, index) => { c.disabled = priorDisabled[index]; });
+            // Require refresh after processing so displayed versions/statuses are never reused.
+            choices.forEach(c => { c.disabled = true; c.checked = false; });
+            selectAll.disabled = clear.disabled = confirm.disabled = true;
+            confirm.checked = false;
+            running = false;
+            progress.textContent = approved + ' approved, ' + failed + ' not approved, ' + uncertain +
+                ' unconfirmed, ' + (queue.length - approved - failed - uncertain) + ' not attempted. Refresh the food list before another batch.';
+            refresh.hidden = false;
+            update();
+        }
+    });
+    update();
+})();
+
 

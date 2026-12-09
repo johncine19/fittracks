@@ -596,6 +596,13 @@ function approve_food_item_with_audit(PDO $pdo, int $foodId, int $reviewerUserId
             return ['success' => false, 'error' => 'Cannot approve an inactive food item.'];
         }
 
+        // Bulk approvals are restricted to pending global recipes, checked under the same row lock.
+        if (!empty($reviewData['bulk_platform_pending_only']) &&
+            ($foodRow['gym_id'] !== null || ($foodRow['verification_status'] ?? '') !== 'unverified')) {
+            if ($ownsTx) $pdo->rollBack();
+            return ['success' => false, 'error' => 'Bulk approval requires an active, pending platform food.'];
+        }
+
         $currentVersion = max(1, (int) ($foodRow['recipe_version'] ?? 1));
         // Optimistic concurrency guard: reject stale approval if recipe was edited while under review
         if (empty($reviewData['expected_recipe_version']) || (int) $reviewData['expected_recipe_version'] !== $currentVersion) {
@@ -649,6 +656,12 @@ function approve_food_item_with_audit(PDO $pdo, int $foodId, int $reviewerUserId
             }
             $finalTags = $parsedFinal['restrictions'];
             sort($finalTags);
+        }
+
+        // Common notes must never stand in for recipe-specific dietary claim evidence.
+        if (!empty($reviewData['bulk_platform_pending_only']) && ($hasProposedRestrictions || !empty($finalTags))) {
+            if ($ownsTx) $pdo->rollBack();
+            return ['success' => false, 'error' => 'Dietary claims require individual review and approval.'];
         }
 
         // Canonical primary restriction stored in legacy column stays strictly aligned with normalized tags
@@ -791,6 +804,33 @@ function approve_food_item_with_audit(PDO $pdo, int $foodId, int $reviewerUserId
         }
         return ['success' => false, 'error' => 'Approval failed: ' . $e->getMessage()];
     }
+}
+}
+
+if (!function_exists('bulk_approve_platform_food')) {
+// One audited transaction per selected recipe; the UI submits a sequential queue.
+function bulk_approve_platform_food(PDO $pdo, array $user, array $input): array
+{
+    if (($user['role'] ?? '') !== 'platform_admin' || (int) ($user['user_id'] ?? 0) <= 0) {
+        return ['success' => false, 'error' => 'Only platform administrators may approve foods.'];
+    }
+    if (($input['review_confirmed'] ?? '') !== '1') {
+        return ['success' => false, 'error' => 'Confirm the selected recipe revision was actually reviewed.'];
+    }
+    $id = filter_var($input['food_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+    $version = filter_var($input['expected_recipe_version'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+    $credentials = is_string($input['reviewer_credentials'] ?? null) ? trim($input['reviewer_credentials']) : '';
+    $notes = is_string($input['review_notes'] ?? null) ? trim($input['review_notes']) : '';
+    if (!$id || !$version || $credentials === '' || strlen($credentials) > 500 || $notes === '' || strlen($notes) > 4000) {
+        return ['success' => false, 'error' => 'A food ID, reviewed revision, reviewer credentials and review notes are required (maximum 500/4000 bytes).'];
+    }
+    // Never accept client-proposed tags or approval metadata from the bulk route.
+    return approve_food_item_with_audit($pdo, (int) $id, (int) $user['user_id'], [
+        'expected_recipe_version'    => (int) $version,
+        'reviewer_credentials'       => $credentials,
+        'review_notes'               => $notes,
+        'bulk_platform_pending_only' => true,
+    ]);
 }
 }
 
@@ -961,6 +1001,23 @@ function food_library_page(): void
                 flash('Food item updated successfully!', 'success');
             }
             redirect('food_library');
+        }
+
+        if ($postAction === 'bulk_approve_platform_food') {
+            if (ob_get_level()) ob_clean();
+            header('Content-Type: application/json; charset=utf-8');
+            if ($user['role'] !== 'platform_admin') {
+                http_response_code(403);
+                echo json_encode(['success' => false, 'error' => 'Permission denied.']);
+                exit;
+            }
+            $res = bulk_approve_platform_food($pdo, $user, $_POST);
+            echo json_encode([
+                'success'                 => !empty($res['success']),
+                'error'                   => $res['error'] ?? null,
+                'approved_recipe_version' => $res['approved_recipe_version'] ?? null,
+            ], JSON_INVALID_UTF8_SUBSTITUTE);
+            exit;
         }
 
         if ($postAction === 'approve_food') {
@@ -1417,7 +1474,8 @@ function food_library_page(): void
             $vStmt->execute($vParams);
             $vItems = $vStmt->fetchAll(PDO::FETCH_ASSOC);
             $vFoodIds = array_map('intval', array_column($vItems, 'food_id'));
-            $vTagsMap = function_exists('load_food_restriction_tags_map') ? (load_food_restriction_tags_map($pdo, $vFoodIds) ?? []) : [];
+            $vTagsMapResult = function_exists('load_food_restriction_tags_map') ? load_food_restriction_tags_map($pdo, $vFoodIds) : null;
+            $vTagsMap = $vTagsMapResult ?? [];
             foreach ($vItems as $idx => $item) {
                 $vItems[$idx]['ingredients_data'] = get_food_ingredients($item, $pdo);
                 $vItems[$idx]['ingredients_text'] = format_ingredients_for_textarea($item['ingredients'] ?? null, $item['name']);
@@ -1985,6 +2043,69 @@ function food_library_page(): void
             </div>
         </form>
 
+        <?php
+            $hasPendingPlatformOnPage = !empty(array_filter(
+                $vItems,
+                static fn($f) => $f['gym_id'] === null && ($f['verification_status'] ?? '') === 'unverified'
+            ));
+        ?>
+        <?php if ($hasPendingPlatformOnPage): ?>
+            <section id="bulk-food-approval" class="bulk-approval-card">
+                <div class="bulk-approval-header">
+                    <div class="bulk-approval-heading">
+                        <span class="bulk-approval-icon" aria-hidden="true">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>
+                        </span>
+                        <div>
+                            <h3 class="bulk-approval-title">Bulk Platform Food Approval</h3>
+                            <p class="bulk-approval-desc">Select only recipes and revisions actually reviewed. Only active, pending platform foods without dietary claims are eligible for bulk approval; claim-tagged foods must be approved individually with applicable evidence.</p>
+                        </div>
+                    </div>
+                    <div class="bulk-approval-toolbar">
+                        <button type="button" id="bulk-food-select-all" class="btn-verif-edit bulk-toolbar-btn">
+                            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" aria-hidden="true"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+                            <span>Select All Eligible Foods</span>
+                        </button>
+                        <button type="button" id="bulk-food-clear" class="btn-verif-edit bulk-toolbar-btn">Clear Selection</button>
+                        <strong id="bulk-food-count" class="bulk-count-badge" aria-live="polite">0 selected</strong>
+                    </div>
+                </div>
+
+                <form id="bulk-food-form" class="bulk-approval-form">
+                    <div class="bulk-approval-fields">
+                        <div class="bulk-approval-field">
+                            <label for="bulk-food-creds" class="bulk-field-label">Shared Reviewer Credentials <span style="color:#ef4444;">*</span></label>
+                            <input id="bulk-food-creds" type="text" required maxlength="500" class="bulk-field-input" placeholder="Reviewer name and actual qualifications (e.g., Name — BSIT Major in Food Technology, Quality Assurance Professional)">
+                        </div>
+                        <div class="bulk-approval-field">
+                            <label for="bulk-food-notes" class="bulk-field-label">Shared Documented Review Notes <span style="color:#ef4444;">*</span></label>
+                            <textarea id="bulk-food-notes" required maxlength="4000" rows="3" class="bulk-field-input bulk-field-textarea" placeholder="Document the actual review performed and nutritional references consulted for the selected recipe revisions."></textarea>
+                        </div>
+                    </div>
+
+                    <div class="bulk-approval-footer-row">
+                        <label class="bulk-confirm-label">
+                            <input id="bulk-food-confirm" type="checkbox" required class="bulk-confirm-checkbox">
+                            <span>I confirm every selected recipe revision was genuinely reviewed and these notes accurately describe that review.</span>
+                        </label>
+                        <div class="bulk-submit-actions">
+                            <button id="bulk-food-submit" type="submit" class="btn-verif-approve bulk-submit-btn" disabled>
+                                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                                <span>Approve Selected Foods</span>
+                            </button>
+                            <button type="button" class="btn-verif-edit bulk-refresh-btn" id="bulk-food-refresh" hidden>
+                                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+                                <span>Refresh Food List</span>
+                            </button>
+                        </div>
+                    </div>
+                </form>
+
+                <p id="bulk-food-progress" class="bulk-approval-progress" role="status" aria-live="polite"></p>
+                <ul id="bulk-food-results" class="bulk-approval-results"></ul>
+            </section>
+        <?php endif; ?>
+
         <!-- Submissions Table -->
         <?php if (empty($vItems)): ?>
             <div style="text-align: center; padding: 60px 20px; background: var(--surface); border: 1px dashed var(--line); border-radius: 12px;">
@@ -2009,9 +2130,29 @@ function food_library_page(): void
                         <?php foreach ($vItems as $item): 
                             $photoUrl = get_meal_photo_url($item['image_url'], $item['name'], $item['meal_type']);
                             $itemVStatus = $item['verification_status'] ?? 'unverified';
+                            $bulkTags = parse_member_dietary_restrictions(array_merge(
+                                $vTagsMap[(int)$item['food_id']] ?? [],
+                                [(string)($item['dietary_restriction'] ?? 'none')]
+                            ));
+                            $bulkEligible = ($vTagsMapResult ?? null) !== null
+                                && $item['gym_id'] === null
+                                && $itemVStatus === 'unverified'
+                                && !empty($bulkTags['valid'])
+                                && empty($bulkTags['restrictions'])
+                                && (int)($item['recipe_version'] ?? 0) > 0;
                         ?>
                             <tr class="verif-row">
                                 <td class="verif-cell verif-cell-food" data-label="Custom Food Item">
+                                    <?php if ($bulkEligible): ?>
+                                        <label class="bulk-food-row-select">
+                                            <input type="checkbox" class="bulk-food-choice" value="<?= (int)$item['food_id'] ?>" data-version="<?= (int)($item['recipe_version'] ?? 0) ?>" data-name="<?= h($item['name']) ?>">
+                                            <span>Select reviewed revision v<?= (int)($item['recipe_version'] ?? 0) ?></span>
+                                        </label>
+                                    <?php elseif ($item['gym_id'] === null && $itemVStatus === 'unverified'): ?>
+                                        <div class="bulk-food-indiv-badge" title="Foods with dietary claims require individual review and claim-specific evidence">
+                                            Individual review required
+                                        </div>
+                                    <?php endif; ?>
                                     <div class="verif-food-cell">
                                         <img src="<?= h($photoUrl) ?>" alt="<?= h($item['name']) ?>" class="verif-food-thumb" onerror="this.onerror=null; this.src='https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=600&q=80';">
                                         <div class="verif-food-info">

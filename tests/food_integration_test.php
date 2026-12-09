@@ -897,5 +897,52 @@ $tagRevisionApproval = approve_food_item_with_audit($pdo, $fPlainPending, 1, ['e
 $tagRevisionRow = $pdo->query("SELECT recipe_version, approved_recipe_version FROM food_items WHERE food_id = {$fPlainPending}")->fetch();
 it_assert($tagRevisionApproval['success'] && (int) $tagRevisionRow['recipe_version'] === 2 && (int) $tagRevisionRow['approved_recipe_version'] === 2, 'Follow-up: approval changing restriction tags advances recipe revision');
 
+// Bulk approval regression tests: real audited helper, isolated SQLite only.
+$bulkDb = build_isolated_sqlite_db();
+$bulkAdmin = ['role' => 'platform_admin', 'user_id' => 1];
+$pending = [
+    'verification_status' => 'unverified', 'verified_at' => null,
+    'verified_by_user_id' => null, 'approved_recipe_version' => null,
+    'reviewer_credentials' => null, 'calories' => 494, 'protein_g' => 52.0,
+    'carbs_g' => 51.2, 'fat_g' => 7.3,
+];
+$bulkGood = seed_food($bulkDb, array_merge($pending, ['name' => 'Bulk reviewed recipe']));
+$bulkGym = seed_food($bulkDb, array_merge($pending, ['gym_id' => 1]));
+$bulkInactive = seed_food($bulkDb, array_merge($pending, ['is_active' => 0]));
+$bulkStale = seed_food($bulkDb, array_merge($pending, ['recipe_version' => 2]));
+$bulkClaim = seed_food($bulkDb, array_merge($pending, ['tags' => ['halal']]));
+$bulkBlocked = seed_food($bulkDb, array_merge($pending, ['nutrition_source' => null, 'calories' => 9999]));
+$bulkRejected = seed_food($bulkDb, array_merge($pending, ['verification_status' => 'rejected']));
+$bulkPayload = [
+    'food_id' => (string)$bulkGood, 'expected_recipe_version' => '1',
+    'reviewer_credentials' => 'Test reviewer credentials', 'review_notes' => 'Test only: reviewed recipe and source data.',
+    'review_confirmed' => '1',
+];
+$bulkTry = static function (int $id, array $extra = []) use ($bulkDb, $bulkAdmin, $bulkPayload): array {
+    return bulk_approve_platform_food($bulkDb, $bulkAdmin, array_merge($bulkPayload, ['food_id' => (string)$id], $extra));
+};
+it_assert(!bulk_approve_platform_food($bulkDb, ['role' => 'gym_owner', 'user_id' => 2], $bulkPayload)['success'], 'Bulk-01: Non-admin denied');
+it_assert(!$bulkTry($bulkGood, ['review_confirmed' => '0'])['success'], 'Bulk-02: Actual review confirmation required');
+it_assert(!$bulkTry($bulkGood, ['reviewer_credentials' => ''])['success'], 'Bulk-03: Credentials required');
+it_assert(!$bulkTry($bulkGood, ['review_notes' => ''])['success'], 'Bulk-04: Review notes required');
+it_assert(!$bulkTry($bulkGym)['success'], 'Bulk-05: Gym foods excluded');
+it_assert(!$bulkTry($bulkInactive)['success'], 'Bulk-06: Inactive foods excluded');
+it_assert(!$bulkTry($bulkStale)['success'], 'Bulk-07: Stale reviewed revision rejected');
+it_assert(!$bulkTry($bulkClaim, ['restrictions_list' => ['none']])['success'], 'Bulk-08: Claim cannot be bypassed through client tag changes');
+it_assert(!$bulkTry($bulkBlocked)['success'], 'Bulk-09: Existing nutrition audit blockers enforced');
+it_assert(!$bulkTry($bulkRejected)['success'], 'Bulk-10: Rejected foods excluded');
+$bulkOk = $bulkTry($bulkGood, ['verified_by_user_id' => 999, 'restrictions_list' => ['halal']]);
+$bulkRow = $bulkDb->query("SELECT * FROM food_items WHERE food_id = {$bulkGood}")->fetch();
+it_assert($bulkOk['success'] && $bulkRow['verification_status'] === 'verified' && (int)$bulkRow['verified_by_user_id'] === 1
+    && (int)$bulkRow['approved_recipe_version'] === 1 && $bulkRow['reviewer_credentials'] === $bulkPayload['reviewer_credentials']
+    && $bulkRow['review_notes'] === $bulkPayload['review_notes'] && !empty($bulkRow['verified_at'])
+    && $bulkRow['dietary_restriction'] === 'none', 'Bulk-11: Audited approval records genuine metadata and ignores spoofed tags/reviewer ID');
+it_assert(!$bulkTry($bulkGood)['success'], 'Bulk-12: Repeat approval cannot overwrite metadata');
+$bulkUnapproved = (int)$bulkDb->query("SELECT COUNT(*) FROM food_items WHERE verification_status = 'verified'")->fetchColumn();
+it_assert($bulkUnapproved === 1 && !$bulkDb->inTransaction(), 'Bulk-13: Failed records untouched; successful row committed independently');
+$bulkImportOk = import_platform_food_to_gym($bulkDb, $bulkGood, 1, 2);
+$bulkImportBlocked = import_platform_food_to_gym($bulkDb, $bulkBlocked, 1, 2);
+it_assert(!empty($bulkImportOk['success']) && empty($bulkImportBlocked['success']), 'Bulk-14: Bulk-approved platform food becomes eligible for gym owner import while blocked food remains non-importable');
+
 echo "\nIntegration Summary: {$passed} passed, {$failed} failed.\n";
 exit($failed > 0 ? 1 : 0);
