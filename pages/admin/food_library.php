@@ -2044,66 +2044,112 @@ function food_library_page(): void
         </form>
 
         <?php
-            $hasPendingPlatformOnPage = !empty(array_filter(
-                $vItems,
-                static fn($f) => $f['gym_id'] === null && ($f['verification_status'] ?? '') === 'unverified'
-            ));
+            $eligibleBulkCount = 0;
+            foreach ($vItems as $vCheckItem) {
+                if (($vCheckItem['gym_id'] ?? null) === null && ($vCheckItem['verification_status'] ?? 'unverified') === 'unverified') {
+                    $chkTags = parse_member_dietary_restrictions(array_merge(
+                        $vTagsMap[(int)$vCheckItem['food_id']] ?? [],
+                        [(string)($vCheckItem['dietary_restriction'] ?? 'none')]
+                    ));
+                    if (($vTagsMapResult ?? null) !== null && !empty($chkTags['valid']) && empty($chkTags['restrictions']) && (int)($vCheckItem['recipe_version'] ?? 0) > 0) {
+                        $eligibleBulkCount++;
+                    }
+                }
+            }
         ?>
-        <?php if ($hasPendingPlatformOnPage): ?>
-            <section id="bulk-food-approval" class="bulk-approval-card">
-                <div class="bulk-approval-header">
-                    <div class="bulk-approval-heading">
-                        <span class="bulk-approval-icon" aria-hidden="true">
-                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>
+        <?php if (!empty($vItems)): ?>
+            <!-- Compact Bulk Approval Toolbar (Opens Gear Modal) -->
+            <div class="bulk-approval-bar">
+                <div class="bulk-approval-bar-left">
+                    <span class="bulk-approval-icon" aria-hidden="true">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>
+                    </span>
+                    <div class="bulk-approval-bar-copy">
+                        <span class="bulk-approval-bar-title">Bulk Platform Approval</span>
+                        <span class="bulk-approval-bar-hint">
+                            <?php if ($eligibleBulkCount > 0): ?>
+                                Select eligible pending platform foods below, then click the gear button to review &amp; approve.
+                            <?php else: ?>
+                                No eligible pending platform foods on this page (only pending platform foods without dietary claims qualify).
+                            <?php endif; ?>
                         </span>
-                        <div>
-                            <h3 class="bulk-approval-title">Bulk Platform Food Approval</h3>
-                            <p class="bulk-approval-desc">Select only recipes and revisions actually reviewed. Only active, pending platform foods without dietary claims are eligible for bulk approval; claim-tagged foods must be approved individually with applicable evidence.</p>
-                        </div>
                     </div>
-                    <div class="bulk-approval-toolbar">
-                        <button type="button" id="bulk-food-select-all" class="btn-verif-edit bulk-toolbar-btn">
-                            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" aria-hidden="true"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
-                            <span>Select All Eligible Foods</span>
-                        </button>
-                        <button type="button" id="bulk-food-clear" class="btn-verif-edit bulk-toolbar-btn">Clear Selection</button>
-                        <strong id="bulk-food-count" class="bulk-count-badge" aria-live="polite">0 selected</strong>
-                    </div>
+                    <strong id="bulk-food-count" class="bulk-count-badge" aria-live="polite">0 selected</strong>
                 </div>
+                <div class="bulk-approval-bar-actions">
+                    <button type="button" id="bulk-food-select-all" class="btn-verif-edit bulk-toolbar-btn" <?= $eligibleBulkCount === 0 ? 'disabled' : '' ?>>
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" aria-hidden="true"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+                        <span>Select All Eligible</span>
+                    </button>
+                    <button type="button" id="bulk-food-clear" class="btn-verif-edit bulk-toolbar-btn" <?= $eligibleBulkCount === 0 ? 'disabled' : '' ?>>Clear</button>
+                    <button type="button" id="bulk-food-open-modal" class="btn-verif-approve bulk-gear-btn" onclick="openBulkApprovalModal()" title="Open Bulk Platform Food Approval settings &amp; submission modal">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                        <span>Bulk Approve</span>
+                    </button>
+                </div>
+            </div>
 
-                <form id="bulk-food-form" class="bulk-approval-form">
-                    <div class="bulk-approval-fields">
-                        <div class="bulk-approval-field">
-                            <label for="bulk-food-creds" class="bulk-field-label">Shared Reviewer Credentials <span style="color:#ef4444;">*</span></label>
-                            <input id="bulk-food-creds" type="text" required maxlength="500" class="bulk-field-input" placeholder="Reviewer name and actual qualifications (e.g., Name — BSIT Major in Food Technology, Quality Assurance Professional)">
+            <!-- Bulk Platform Food Approval Modal -->
+            <div class="ft-modal-overlay" id="modal-bulk-food-approval" style="display: none;" onclick="if(event.target===this) closeBulkApprovalModal()">
+                <section id="bulk-food-approval" class="ft-modal-box bulk-approval-modal-box" role="dialog" aria-modal="true" aria-labelledby="bulk-modal-title">
+                    <div class="ft-modal-header">
+                        <div class="bulk-modal-header-left">
+                            <span class="bulk-approval-icon" aria-hidden="true">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                            </span>
+                            <div style="min-width: 0;">
+                                <h3 class="ft-modal-title bulk-approval-title" id="bulk-modal-title">Bulk Platform Food Approval</h3>
+                                <p class="ft-modal-subtitle">Audited per recipe revision &bull; Claim-tagged foods require individual review</p>
+                            </div>
                         </div>
-                        <div class="bulk-approval-field">
-                            <label for="bulk-food-notes" class="bulk-field-label">Shared Documented Review Notes <span style="color:#ef4444;">*</span></label>
-                            <textarea id="bulk-food-notes" required maxlength="4000" rows="3" class="bulk-field-input bulk-field-textarea" placeholder="Document the actual review performed and nutritional references consulted for the selected recipe revisions."></textarea>
-                        </div>
+                        <button type="button" class="ft-modal-close" onclick="closeBulkApprovalModal()" title="Close" aria-label="Close">&times;</button>
                     </div>
 
-                    <div class="bulk-approval-footer-row">
-                        <label class="bulk-confirm-label">
-                            <input id="bulk-food-confirm" type="checkbox" required class="bulk-confirm-checkbox">
-                            <span>I confirm every selected recipe revision was genuinely reviewed and these notes accurately describe that review.</span>
-                        </label>
+                    <div class="ft-modal-body bulk-modal-body">
+                        <div class="bulk-modal-selection-summary" id="bulk-modal-selection-summary">
+                            <div class="bulk-modal-summary-head">
+                                <span class="bulk-modal-summary-title">Selected Recipes</span>
+                                <span class="bulk-count-badge" id="bulk-modal-count-mirror">0 selected</span>
+                            </div>
+                            <div class="bulk-modal-selected-chips" id="bulk-modal-selected-chips"></div>
+                        </div>
+
+                        <p class="bulk-approval-desc">Select only recipes and revisions actually reviewed. Only active, pending platform foods without dietary claims are eligible for bulk approval; each recipe commits in its own audited transaction.</p>
+
+                        <form id="bulk-food-form" class="bulk-approval-form">
+                            <div class="bulk-approval-field">
+                                <label for="bulk-food-creds" class="bulk-field-label">Shared Reviewer Credentials <span style="color:#ef4444;">*</span></label>
+                                <input id="bulk-food-creds" type="text" required maxlength="500" class="bulk-field-input" placeholder="Reviewer name and actual qualifications">
+                            </div>
+                            <div class="bulk-approval-field">
+                                <label for="bulk-food-notes" class="bulk-field-label">Shared Documented Review Notes <span style="color:#ef4444;">*</span></label>
+                                <textarea id="bulk-food-notes" required maxlength="4000" rows="4" class="bulk-field-input bulk-field-textarea" placeholder="Document the actual review performed and nutritional references consulted for the selected recipe revisions."></textarea>
+                            </div>
+                            <label class="bulk-confirm-label bulk-confirm-box">
+                                <input id="bulk-food-confirm" type="checkbox" required class="bulk-confirm-checkbox">
+                                <span>I confirm every selected recipe revision was genuinely reviewed and these notes accurately describe that review.</span>
+                            </label>
+                        </form>
+
+                        <p id="bulk-food-progress" class="bulk-approval-progress" role="status" aria-live="polite"></p>
+                        <ul id="bulk-food-results" class="bulk-approval-results"></ul>
+                    </div>
+
+                    <div class="ft-modal-footer bulk-modal-footer">
+                        <button type="button" class="btn-modal-cancel" onclick="closeBulkApprovalModal()">Close</button>
                         <div class="bulk-submit-actions">
-                            <button id="bulk-food-submit" type="submit" class="btn-verif-approve bulk-submit-btn" disabled>
-                                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
-                                <span>Approve Selected Foods</span>
-                            </button>
                             <button type="button" class="btn-verif-edit bulk-refresh-btn" id="bulk-food-refresh" hidden>
                                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
                                 <span>Refresh Food List</span>
                             </button>
+                            <button id="bulk-food-submit" type="submit" form="bulk-food-form" class="btn-verif-approve bulk-submit-btn" disabled>
+                                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                                <span>Approve Selected Foods</span>
+                            </button>
                         </div>
                     </div>
-                </form>
-
-                <p id="bulk-food-progress" class="bulk-approval-progress" role="status" aria-live="polite"></p>
-                <ul id="bulk-food-results" class="bulk-approval-results"></ul>
-            </section>
+                </section>
+            </div>
         <?php endif; ?>
 
         <!-- Submissions Table -->

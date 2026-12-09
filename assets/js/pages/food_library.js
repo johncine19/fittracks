@@ -1209,6 +1209,11 @@ function approveFromReviewAuditModal() {
 
 document.addEventListener('keydown', function (e) {
     if (e.key !== 'Escape') return;
+    const bulkModal = document.getElementById('modal-bulk-food-approval');
+    if (bulkModal && bulkModal.style.display === 'flex') {
+        closeBulkApprovalModal();
+        return;
+    }
     const auditModal = document.getElementById('modal-review-audit');
     if (auditModal && auditModal.style.display === 'flex') {
         closeReviewAuditModal();
@@ -1220,11 +1225,53 @@ document.addEventListener('keydown', function (e) {
     }
 });
 
+function syncBulkApprovalModalSummary() {
+    const mirror = document.getElementById('bulk-modal-count-mirror');
+    const chipsWrap = document.getElementById('bulk-modal-selected-chips');
+    const selectedChoices = Array.from(document.querySelectorAll('.bulk-food-choice'))
+        .filter(c => c.checked && !c.disabled);
+    if (mirror) {
+        mirror.textContent = selectedChoices.length + ' selected';
+    }
+    if (chipsWrap) {
+        if (selectedChoices.length === 0) {
+            chipsWrap.innerHTML = '<span class="bulk-selected-empty">No eligible foods selected yet. Close this modal or use Select All Eligible on the table first.</span>';
+        } else {
+            chipsWrap.innerHTML = selectedChoices.map(c =>
+                `<span class="bulk-selected-chip">${escapeHtml(c.dataset.name || ('Food #' + c.value))} <span class="bulk-selected-chip-ver">v${escapeHtml(c.dataset.version || '1')}</span></span>`
+            ).join('');
+        }
+    }
+}
+
+function openBulkApprovalModal() {
+    const modal = document.getElementById('modal-bulk-food-approval');
+    if (!modal) return;
+    syncBulkApprovalModalSummary();
+    if (modal.parentElement !== document.body) {
+        document.body.appendChild(modal);
+    }
+    modal.style.display = 'flex';
+    modal.classList.add('active');
+    document.body.style.overflow = 'hidden';
+}
+
+function closeBulkApprovalModal() {
+    const modal = document.getElementById('modal-bulk-food-approval');
+    if (modal) {
+        modal.style.display = 'none';
+        modal.classList.remove('active');
+    }
+    document.body.style.overflow = '';
+}
+
 window.openReviewAuditModal = openReviewAuditModal;
 window.closeReviewAuditModal = closeReviewAuditModal;
 window.editFromReviewAuditModal = editFromReviewAuditModal;
 window.inspectRecipeFromReviewAuditModal = inspectRecipeFromReviewAuditModal;
 window.approveFromReviewAuditModal = approveFromReviewAuditModal;
+window.openBulkApprovalModal = openBulkApprovalModal;
+window.closeBulkApprovalModal = closeBulkApprovalModal;
 
 /**
  * Mobile Top Navigation Tab Dropdown
@@ -1551,6 +1598,9 @@ window.confirmDeleteFood = confirmDeleteFood;
     function update() {
         document.getElementById('bulk-food-count').textContent = selected().length + ' selected';
         submit.disabled = running || !selected().length || !confirm.checked;
+        if (typeof syncBulkApprovalModalSummary === 'function') {
+            syncBulkApprovalModalSummary();
+        }
     }
     function selectionChanged() { confirm.checked = false; update(); }
     choices.forEach(c => c.addEventListener('change', selectionChanged));
