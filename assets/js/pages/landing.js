@@ -610,6 +610,9 @@ const landingPlansData = FT_LANDING_CONFIG.plansData || {};
                 } finally {
                     submitBtn.disabled = false;
                     submitBtn.innerText = 'Submit Demo Request';
+                    if (typeof window.turnstile !== 'undefined') {
+                        try { window.turnstile.reset(); } catch (e) {}
+                    }
                 }
             }
             window.submitDemoForm = submitDemoForm;

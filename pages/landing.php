@@ -74,6 +74,9 @@ if (!function_exists('landing_hero_qr_path')) {
 
 function landing_page(): void
 {
+    $turnstileSiteKey   = trim((string)($_ENV['TURNSTILE_SITE_KEY'] ?? getenv('TURNSTILE_SITE_KEY') ?: ''));
+    $turnstileSecretKey = trim((string)($_ENV['TURNSTILE_SECRET_KEY'] ?? getenv('TURNSTILE_SECRET_KEY') ?: ''));
+    $turnstileEnabled   = ($turnstileSiteKey !== '' && $turnstileSecretKey !== '');
 
     // ── Handle Demo Request POST ─────────────────────────────────────
     if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['demo_request']) || post('action') === 'demo_request')) {
@@ -95,6 +98,46 @@ function landing_page(): void
                 exit;
             }
             RateLimiter::hit('demo_request_ip', 600);
+
+            // 2.5 Cloudflare Turnstile verification (active whenever TURNSTILE_SITE_KEY & TURNSTILE_SECRET_KEY are set)
+            if ($turnstileEnabled) {
+                $tsToken = trim((string)($_POST['cf-turnstile-response'] ?? ''));
+                if ($tsToken === '') {
+                    header('Content-Type: application/json');
+                    http_response_code(400);
+                    echo json_encode(['success' => false, 'errors' => ['Please complete the security check before submitting.']]);
+                    exit;
+                }
+
+                $remoteIp = (string)($_SERVER['HTTP_CF_CONNECTING_IP'] ?? $_SERVER['REMOTE_ADDR'] ?? '');
+                $tsVerified = false;
+                try {
+                    $ch = curl_init('https://challenges.cloudflare.com/turnstile/v0/siteverify');
+                    curl_setopt_array($ch, [
+                        CURLOPT_POST           => true,
+                        CURLOPT_RETURNTRANSFER => true,
+                        CURLOPT_TIMEOUT        => 8,
+                        CURLOPT_POSTFIELDS     => http_build_query([
+                            'secret'   => $turnstileSecretKey,
+                            'response' => $tsToken,
+                            'remoteip' => $remoteIp,
+                        ]),
+                    ]);
+                    $tsRaw = curl_exec($ch);
+                    curl_close($ch);
+                    $tsData = is_string($tsRaw) ? json_decode($tsRaw, true) : null;
+                    $tsVerified = !empty($tsData['success']);
+                } catch (\Throwable $tsErr) {
+                    error_log('[Turnstile] Verification error: ' . $tsErr->getMessage());
+                }
+
+                if (!$tsVerified) {
+                    header('Content-Type: application/json');
+                    http_response_code(400);
+                    echo json_encode(['success' => false, 'errors' => ['Security verification failed. Please retry the check and submit again.']]);
+                    exit;
+                }
+            }
             $full_name = trim((string) ($_POST['full_name'] ?? ''));
             $email = trim((string) ($_POST['work_email'] ?? ''));
             $phone = trim((string) ($_POST['phone'] ?? ''));
@@ -2813,10 +2856,19 @@ function landing_page(): void
                                 placeholder="Tell us about your gym setup..." required></textarea>
                         </div>
 
+                        <?php if ($turnstileEnabled): ?>
+                            <div class="form-group" style="display:flex; justify-content:center; margin-bottom: 1rem;">
+                                <div class="cf-turnstile" id="demoTurnstileWidget" data-sitekey="<?= h($turnstileSiteKey) ?>" data-theme="dark"></div>
+                            </div>
+                        <?php endif; ?>
+
                         <button type="submit" class="btn btn-lime" id="submitDemoBtn" style="width: 100%;">
                             Submit Demo Request
                         </button>
                     </form>
+                    <?php if ($turnstileEnabled): ?>
+                        <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+                    <?php endif; ?>
                 </div>
             </div>
         </div>

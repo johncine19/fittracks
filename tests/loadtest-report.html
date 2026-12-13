@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>FitTracks Load Test Report</title>
+<style>
+  body { font-family: system-ui, -apple-system, sans-serif; background: #0b0f14; color: #f1f5f9; margin: 0; padding: 32px; }
+  .wrap { max-width: 820px; margin: 0 auto; background: #111827; border: 1px solid #1f2937; border-radius: 16px; padding: 28px; }
+  h1 { margin: 0 0 6px; font-size: 24px; }
+  .sub { color: #94a3b8; font-size: 13px; margin: 0 0 24px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 14px; margin-bottom: 24px; }
+  .card { background: #0f172a; border: 1px solid #1e293b; border-radius: 12px; padding: 16px; }
+  .label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: #94a3b8; font-weight: 700; }
+  .val { font-size: 26px; font-weight: 800; margin-top: 6px; color: #84cc16; }
+  .val.warn { color: #f59e0b; }
+  .val.bad { color: #ef4444; }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid #1e293b; }
+  th { color: #94a3b8; font-weight: 600; }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>FitTracks Load Test Summary</h1>
+    <p class="sub">Target: https://fittracks-p3ue.onrender.com &bull; Run at 2026-12-13T08:39:39.480Z</p>
+    <div class="grid">
+      <div class="card"><div class="label">Peak Concurrent Users</div><div class="val">75 VUs</div></div>
+      <div class="card"><div class="label">Total Requests</div><div class="val">1184</div></div>
+      <div class="card"><div class="label">Throughput</div><div class="val">5.39 req/s</div></div>
+      <div class="card"><div class="label">Error Rate</div><div class="val ">0.17%</div></div>
+    </div>
+    <table>
+      <thead><tr><th>Metric</th><th>Value</th></tr></thead>
+      <tbody>
+        <tr><td>Average Response Time</td><td>4478 ms</td></tr>
+        <tr><td>Median (p50) Response Time</td><td>3496 ms</td></tr>
+        <tr><td>95th Percentile (p95)</td><td>12177 ms</td></tr>
+        <tr><td>99th Percentile (p99)</td><td>0 ms</td></tr>
+      </tbody>
+    </table>
+  </div>
+</body>
+</html>
