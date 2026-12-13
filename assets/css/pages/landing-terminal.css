@@ -366,22 +366,25 @@
 .term-reticle-bl { bottom: 18px; left: 18px; border-width: 0 0 3px 3px; }
 .term-reticle-br { bottom: 18px; right: 18px; border-width: 0 3px 3px 0; }
 
-/* Animated Sweeping Laser Beam */
+/* Animated Sweeping Laser Beam (GPU-composited) */
 .term-laser-beam {
     position: absolute;
+    top: 18%;
     left: 10%;
     right: 10%;
     height: 2px;
     background: linear-gradient(90deg, transparent, var(--lime-bright, #a3e635), transparent);
-    box-shadow: 0 0 16px var(--lime, #84cc16), 0 0 6px var(--lime, #84cc16);
+    box-shadow: 0 0 14px var(--lime, #84cc16), 0 0 5px var(--lime, #84cc16);
     z-index: 4;
+    will-change: transform, opacity;
+    transform: translate3d(0, 0, 0);
     animation: termLaserSweep 2.8s ease-in-out infinite alternate;
 }
 
 @keyframes termLaserSweep {
-    0% { top: 18%; opacity: 0.3; }
+    0% { transform: translate3d(0, 0, 0); opacity: 0.3; }
     50% { opacity: 1; }
-    100% { top: 82%; opacity: 0.3; }
+    100% { transform: translate3d(0, 178px, 0); opacity: 0.3; }
 }
 
 /* Glowing QR Code Target */

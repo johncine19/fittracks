@@ -3810,6 +3810,16 @@ video {
     transform: translateY(0);
 }
 
+#demoModalBackdrop .modal-card {
+    max-height: min(98vh, 840px);
+    transform: translateY(20px) scale(0.9);
+    transform-origin: center center;
+}
+
+#demoModalBackdrop.open .modal-card {
+    transform: translateY(0) scale(0.9);
+}
+
 .modal-header {
     padding: 1.25rem 1.75rem;
     border-bottom: 1px solid var(--border-subtle);

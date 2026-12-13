@@ -408,16 +408,20 @@ const landingPlansData = FT_LANDING_CONFIG.plansData || {};
                 if (!deepDiveTrack) return;
                 const cards = deepDiveTrack.querySelectorAll('.feature-row');
                 if (cards[index]) {
-                    deepDiveTrack.scrollTo({ left: cards[index].offsetLeft, behavior: smooth ? 'smooth' : 'auto' });
+                    const targetLeft = cards[index].offsetLeft - deepDiveTrack.offsetLeft;
+                    deepDiveTrack.scrollTo({ left: Math.max(0, targetLeft), behavior: smooth ? 'smooth' : 'auto' });
                 }
                 updateDeepDiveActiveState(index);
             }
 
             function updateDeepDiveActiveState(index) {
+                const mobileNav = document.getElementById('deepdiveMobileNav');
                 deepDivePills.forEach((pill, idx) => {
                     pill.classList.toggle('active', idx === index);
-                    if (idx === index) {
-                        pill.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+                    if (idx === index && mobileNav) {
+                        const pillLeft = pill.offsetLeft - mobileNav.offsetLeft;
+                        const targetLeft = pillLeft - (mobileNav.clientWidth / 2) + (pill.offsetWidth / 2);
+                        mobileNav.scrollTo({ left: Math.max(0, targetLeft), behavior: 'smooth' });
                     }
                 });
                 deepDiveDots.forEach((dot, idx) => {
