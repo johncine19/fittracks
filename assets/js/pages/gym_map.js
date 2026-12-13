@@ -158,6 +158,7 @@
                     <div class="modal-quickstats">
                         <span style="color:#fbbf24;"><strong style="color:#fbbf24;">★ ${ratingScore.toFixed(1)}</strong> (${reviewCount})</span>
                         ${minPrice !== null ? `<span>From <strong>₱${minPrice.toFixed(0)}</strong></span>` : ''}
+                        ${buildDirectionsUrl(gym) ? `<a href="${buildDirectionsUrl(gym)}" target="_blank" rel="noopener" class="modal-directions-link" title="Open Google Maps Directions">Directions ↗</a>` : ''}
                         <a href="index.php?page=view_gym&gym_id=${gym.gym_id}&from=gym_map#gym-ratings-section" class="modal-reviews-link" style="color:var(--lime);font-size:12px;text-decoration:none;font-weight:600;margin-left:auto;">View Full Page & Reviews →</a>
                     </div>
                     ${gym.is_affiliated ? `
@@ -591,11 +592,24 @@
     // ---------------------------------------------------------------
     // Leaflet Interactive Map
     // ---------------------------------------------------------------
+    function buildDirectionsUrl(gym) {
+        if (!gym || !gym.latitude || !gym.longitude) return '';
+        const lat = parseFloat(gym.latitude);
+        const lng = parseFloat(gym.longitude);
+        if (isNaN(lat) || isNaN(lng)) return '';
+        let url = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(lat + ',' + lng)}`;
+        if (userCoords && !isNaN(userCoords.lat) && !isNaN(userCoords.lng)) {
+            url += `&origin=${encodeURIComponent(userCoords.lat + ',' + userCoords.lng)}`;
+        }
+        return url;
+    }
+
     function buildPopupContent(gym, index) {
         const brandColor = gym.brand_color || '#c7ff22';
         const ratingScore = gym.rating_stats ? parseFloat(gym.rating_stats.avg_rating).toFixed(1) : '0.0';
         const reviewCount = gym.rating_stats ? parseInt(gym.rating_stats.total_reviews, 10) : 0;
         const distText = gym._distanceKm ? formatDistance(gym._distanceKm) : '';
+        const directionsUrl = buildDirectionsUrl(gym);
 
         let logoHtml = gym.logo_url
             ? `<img src="${getImageUrl(gym.logo_url)}" alt="Logo" loading="lazy" onerror="this.outerHTML='<span>${escapeHtml(gym.name.charAt(0))}</span>';">`
@@ -632,6 +646,7 @@
                         </form>
                     `}
                     <button type="button" class="map-popup-btn secondary" data-gym-index="${index}" onclick="window.openGymModal && window.openGymModal(${index}); return false;">Details</button>
+                    ${directionsUrl ? `<a href="${directionsUrl}" target="_blank" rel="noopener" class="map-popup-btn directions" onclick="event.stopPropagation();" title="Open Google Maps Directions">Directions ↗</a>` : ''}
                 </div>
             </div>
         `;
@@ -833,7 +848,24 @@
             maxZoom: 19
         }).addTo(map);
 
-        markersGroup = L.featureGroup().addTo(map);
+        if (typeof L.markerClusterGroup === 'function') {
+            markersGroup = L.markerClusterGroup({
+                maxClusterRadius: 48,
+                spiderfyOnMaxZoom: true,
+                showCoverageOnHover: false,
+                zoomToBoundsOnClick: true,
+                iconCreateFunction: function (cluster) {
+                    const count = cluster.getChildCount();
+                    return L.divIcon({
+                        html: `<div class="gym-cluster-pin" title="${count} gyms in this area — click to zoom in"><span>${count}</span></div>`,
+                        className: 'gym-cluster-wrap',
+                        iconSize: L.point(42, 42)
+                    });
+                }
+            }).addTo(map);
+        } else {
+            markersGroup = L.featureGroup().addTo(map);
+        }
 
         // Add custom Map Action Controls (My Location & Fit All) inside the map just like zoom controls
         const MapActionsControl = L.Control.extend({

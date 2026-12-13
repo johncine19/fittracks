@@ -452,7 +452,7 @@ function my_workout_page(): void
                     <strong style="color: var(--ink); font-weight: 600;"><?= $trainerName ?></strong>
                 </span>
 
-                <?php if ($plan): ?>
+                <?php if ($plan && $isSelfGuided): ?>
                     <button type="button" onclick="openPlanBasisModal()" class="workout-goal-pill" style="cursor:pointer; border-color: rgba(56, 189, 248, 0.35); background: rgba(56, 189, 248, 0.08);" title="View why these exercises, sets, reps, and RPE were recommended">
                         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2.2" style="flex-shrink:0;"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
                         <strong style="color:#38bdf8; font-weight:700;">Why this plan?</strong>

@@ -125,9 +125,6 @@ function platform_admin_dashboard(PDO $pdo, array $user): void
                     elseif ($dr['status'] === 'contacted') $badgeStyle = "background: rgba(245, 158, 11, 0.15); color: #f59e0b;";
                 ?>
                     <div class="checkin-row" style="display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid rgba(255,255,255,0.04); min-width: 0;">
-                        <div style="width: 38px; height: 38px; background: rgba(56, 189, 248, 0.12); border-radius: 50%; display: flex; align-items: center; justify-content: center; color: #38bdf8; flex-shrink: 0;">
-                            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></svg>
-                        </div>
                         <div style="flex: 1; min-width: 0;">
                             <div style="display: flex; align-items: center; gap: 6px; min-width: 0;">
                                 <strong style="font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex-shrink: 1;" title="<?= h($dr['gym_name']) ?>"><?= h($dr['gym_name']) ?></strong>
@@ -151,9 +148,6 @@ function platform_admin_dashboard(PDO $pdo, array $user): void
             <div class="list-stack">
                 <?php foreach ($recentGyms as $gym): ?>
                     <div class="checkin-row" style="display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid rgba(255,255,255,0.04); min-width: 0;">
-                        <div style="width: 38px; height: 38px; background: rgba(199,255,34,0.1); border-radius: 50%; display: flex; align-items: center; justify-content: center; color: var(--lime); flex-shrink: 0;">
-                            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21h18M5 21V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16M9 21v-4a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v4"></path></svg>
-                        </div>
                         <div style="flex: 1; min-width: 0;">
                             <strong style="display: block; font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" title="<?= h($gym['name']) ?>"><?= h($gym['name']) ?></strong>
                             <small style="display: block; font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"><?= h(ucfirst($gym['status'])) ?></small>
@@ -173,7 +167,6 @@ function platform_admin_dashboard(PDO $pdo, array $user): void
             <div class="list-stack">
                 <?php foreach ($recentPayments as $payment): ?>
                     <div class="checkin-row" style="display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid rgba(255,255,255,0.04); min-width: 0;">
-                        <div style="width: 38px; height: 38px; background: rgba(34, 197, 94, 0.15); border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 17px; font-weight: bold; color: #22c55e; flex-shrink: 0;">₱</div>
                         <div style="flex: 1; min-width: 0;">
                             <strong style="display: block; font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" title="<?= h($payment['gym_name']) ?>"><?= h($payment['gym_name']) ?></strong>
                             <small style="display: block; font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" title="<?= h($payment['first_name'] . ' ' . $payment['last_name']) ?> • <?= h($payment['plan_name']) ?> Plan (<?= strtoupper(h($payment['payment_method'])) ?>)">

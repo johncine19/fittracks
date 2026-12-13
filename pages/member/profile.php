@@ -207,6 +207,10 @@ function profile_page(): void
                     </svg>
                     Platform Settings
                 </button>
+                <button type="button" class="settings-tab" data-tab="theme_accent">
+                    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3C10 6 5 11 5 15a7 7 0 0 0 14 0c0-4-5-9-7-12Z"/></svg>
+                    Theme Accent
+                </button>
                 <button class="settings-tab" data-tab="platform_feedback">
                     <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                         <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
@@ -1405,6 +1409,63 @@ function profile_page(): void
         <?php endif; ?>
 
         <?php if ($user['role'] === 'platform_admin'): ?>
+            <div class="settings-panel" data-panel="theme_accent">
+                <section class="settings-section">
+                    <div class="settings-section-header">
+                        <div>
+                            <h2 class="settings-section-title">Theme Accent</h2>
+                            <p class="settings-section-desc">Choose the accent color for all platform admins in light and dark mode.</p>
+                        </div>
+                    </div>
+                    <?php
+                    $savedAccent = $sysSettings['platform_admin_accent']['setting_value'] ?? '';
+                    $hasAccent = preg_match('/^#[0-9a-f]{6}$/iD', $savedAccent) === 1;
+                    $pickerColor = $hasAccent ? strtolower($savedAccent) : '#65a30d';
+                    $accentPalette = ['Citrus' => '#a3e635', 'Ember' => '#f3924c', 'Rose' => '#fb7185', 'Iris' => '#a78bfa', 'Azure' => '#60a5fa', 'Mint' => '#34d399'];
+                    ?>
+                    <form method="post" class="accent-editor" id="portalAccentEditor" <?= $hasAccent ? 'style="--preview-accent: ' . h($pickerColor) . '"' : '' ?>>
+                        <?= csrf_field() ?>
+                        <div class="accent-controls">
+                            <h3>Accent palette</h3>
+                            <div class="accent-palette" role="group" aria-label="Accent presets">
+                                <?php foreach ($accentPalette as $name => $hex): ?>
+                                    <button type="button" data-color="<?= h($hex) ?>" aria-pressed="<?= $pickerColor === $hex ? 'true' : 'false' ?>" style="--swatch: <?= h($hex) ?>">
+                                        <span class="accent-chip" aria-hidden="true"></span><?= h($name) ?>
+                                    </button>
+                                <?php endforeach; ?>
+                            </div>
+                            <label class="accent-custom">
+                                <span>Custom color</span>
+                                <output for="portalAccentColor"><?= h(strtoupper($pickerColor)) ?></output>
+                                <input id="portalAccentColor" type="color" name="platform_admin_accent" value="<?= h($pickerColor) ?>">
+                            </label>
+                        </div>
+                        <div class="accent-preview">
+                            <h3>Portal preview</h3>
+                            <div class="accent-samples">
+                                <?php foreach (['Light', 'Dark'] as $mode): ?>
+                                    <figure class="accent-sample sample-<?= strtolower($mode) ?>">
+                                        <figcaption><?= $mode ?> mode</figcaption>
+                                        <div class="sample-dashboard" aria-hidden="true">
+                                            <strong>FitTracks</strong>
+                                            <span>Activity</span>
+                                            <div class="sample-bars">
+                                                <?php foreach ([34, 55, 46, 72, 60, 84, 100] as $height): ?>
+                                                    <i style="height: <?= $height ?>%"></i>
+                                                <?php endforeach; ?>
+                                            </div>
+                                        </div>
+                                    </figure>
+                                <?php endforeach; ?>
+                            </div>
+                        </div>
+                        <div class="accent-actions">
+                            <button type="submit" class="btn-primary" name="update_platform_accent" value="save">Save accent</button>
+                            <button type="submit" class="accent-reset" name="update_platform_accent" value="reset">Restore default</button>
+                        </div>
+                    </form>
+                </section>
+            </div>
             <!-- Tab: Platform Feedback -->
             <div class="settings-panel" data-panel="platform_feedback">
                 <div class="settings-section">

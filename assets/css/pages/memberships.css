@@ -4,7 +4,16 @@
        ============================================================ */
 .panel.member-membership-panel {
     margin-top: 8px;
-    padding: 14px 22px 18px;
+    padding: 24px 28px 36px;
+    min-height: calc(100vh - 118px);
+    box-sizing: border-box;
+}
+
+@media (max-width: 768px) {
+    .panel.member-membership-panel {
+        padding: 16px 14px 28px;
+        min-height: calc(100vh - 96px);
+    }
 }
 
 .member-membership-nav {

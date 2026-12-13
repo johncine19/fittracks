@@ -216,8 +216,18 @@ function render_header(string $title, ?array $user = null): void
         <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700;800&family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&family=Outfit:wght@500;600;700;800;900&family=Plus+Jakarta+Sans:ital,wght@0,400;0,500;0,600;0,700;0,800;1,500&display=swap" rel="stylesheet">
         <link rel="stylesheet" href="assets/app.css?v=<?= filemtime(__DIR__ . '/../assets/app.css') ?>">
         <link rel="stylesheet" href="assets/dropdown.css?v=<?= file_exists(__DIR__ . '/../assets/dropdown.css') ? filemtime(__DIR__ . '/../assets/dropdown.css') : 1 ?>">
-        <?php if ($gym && !empty($gym['brand_color']) && gym_has_feature('custom_branding', $gym)): 
-            $brandHex = ltrim((string)$gym['brand_color'], '#');
+        <?php
+        $accentColor = null;
+        if ($role === 'platform_admin') {
+            $savedAccent = get_setting('platform_admin_accent');
+            if (preg_match('/^#[0-9a-f]{6}$/iD', $savedAccent)) {
+                $accentColor = $savedAccent;
+            }
+        } elseif ($gym && !empty($gym['brand_color']) && gym_has_feature('custom_branding', $gym)) {
+            $accentColor = $gym['brand_color'];
+        }
+        if ($accentColor !== null):
+            $brandHex = ltrim((string)$accentColor, '#');
             if (strlen($brandHex) === 3) {
                 $brandHex = $brandHex[0].$brandHex[0].$brandHex[1].$brandHex[1].$brandHex[2].$brandHex[2];
             }
@@ -229,8 +239,12 @@ function render_header(string $title, ?array $user = null): void
         ?>
             <style>
                 :root, [data-theme="light"], [data-theme="dark"] {
-                    --lime: <?= h($gym['brand_color']) ?> !important;
-                    --lime-dark: color-mix(in srgb, <?= h($gym['brand_color']) ?> 80%, black) !important;
+                    --lime: <?= h($accentColor) ?> !important;
+                    --lime-dark: color-mix(in srgb, var(--lime) 80%, black) !important;
+                    <?php if ($role === 'platform_admin'): ?>
+                    --accent: var(--lime);
+                    --accent-hover: var(--lime-dark);
+                    <?php endif; ?>
                     --lime-contrast: <?= $contrastColor ?> !important;
                 }
             </style>

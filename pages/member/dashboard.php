@@ -361,6 +361,182 @@ function member_dashboard(PDO $pdo, array $user): void
     $today = date('Y-m-d');
     $actInitialData = get_dashboard_attendance_activity_data($user, ['start_date' => $today, 'end_date' => $today, 'range' => 'day']);
 
+    // Activity & Calorie Overview Widget Data (This Week / This Month + Today's Kcal)
+    $todayDow = (int) date('w'); // 0 = Sun .. 6 = Sat
+    $weekStartTs = strtotime("-{$todayDow} days", strtotime($today));
+    $thisWeekStart = date('Y-m-d', $weekStartTs);
+    $thisWeekEnd   = date('Y-m-d', strtotime('+6 days', $weekStartTs));
+    $prevWeekStart = date('Y-m-d', strtotime('-7 days', $weekStartTs));
+    $prevWeekEnd   = date('Y-m-d', strtotime('-1 day', $weekStartTs));
+
+    $thisMonthStart = date('Y-m-01', strtotime($today));
+    $thisMonthEnd   = date('Y-m-t', strtotime($today));
+    $prevMonthStart = date('Y-m-01', strtotime('-1 month', strtotime($thisMonthStart)));
+    $prevMonthEnd   = date('Y-m-t', strtotime('-1 month', strtotime($thisMonthStart)));
+
+    $dayLabels = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    $weekBuckets = array_fill(0, 7, 0);
+    $monthBuckets = array_fill(0, 7, 0);
+    $prevWeekTotal = 0;
+    $prevMonthTotal = 0;
+
+    try {
+        $earliestRange = min($prevWeekStart, $prevMonthStart);
+        $latestRange   = max($thisWeekEnd, $thisMonthEnd);
+        $dailyActivity = [];
+
+        $exStmt = db()->prepare("
+            SELECT completed_date AS act_date, COUNT(*) AS cnt
+            FROM exercise_completions
+            WHERE user_id = ? AND completed_date BETWEEN ? AND ?
+            GROUP BY completed_date
+        ");
+        $exStmt->execute([$uid, $earliestRange, $latestRange]);
+        foreach ($exStmt->fetchAll(PDO::FETCH_ASSOC) as $r) {
+            $d = (string)$r['act_date'];
+            $dailyActivity[$d] = ($dailyActivity[$d] ?? 0) + (int)$r['cnt'];
+        }
+
+        $attStmt = db()->prepare("
+            SELECT DATE(check_in_time) AS act_date, COUNT(*) AS cnt
+            FROM attendance
+            WHERE user_id = ? AND DATE(check_in_time) BETWEEN ? AND ?
+            GROUP BY DATE(check_in_time)
+        ");
+        $attStmt->execute([$uid, $earliestRange, $latestRange]);
+        foreach ($attStmt->fetchAll(PDO::FETCH_ASSOC) as $r) {
+            $d = (string)$r['act_date'];
+            $dailyActivity[$d] = ($dailyActivity[$d] ?? 0) + (int)$r['cnt'];
+        }
+
+        foreach ($dailyActivity as $d => $cnt) {
+            $dow = (int) date('w', strtotime($d));
+            if ($d >= $thisWeekStart && $d <= $thisWeekEnd) {
+                $weekBuckets[$dow] += $cnt;
+            } elseif ($d >= $prevWeekStart && $d <= $prevWeekEnd) {
+                $prevWeekTotal += $cnt;
+            }
+            if ($d >= $thisMonthStart && $d <= $thisMonthEnd) {
+                $monthBuckets[$dow] += $cnt;
+            } elseif ($d >= $prevMonthStart && $d <= $prevMonthEnd) {
+                $prevMonthTotal += $cnt;
+            }
+        }
+    } catch (Throwable $e) {
+        error_log('[MemberDashboard] activity widget query skipped: ' . $e->getMessage());
+    }
+
+    $buildActivityPeriod = function (array $buckets, int $prevTotal, string $periodWord) use ($dayLabels, $todayDow): array {
+        $total = array_sum($buckets);
+        if ($prevTotal > 0) {
+            $deltaPct = (int) round((($total - $prevTotal) / $prevTotal) * 100);
+        } elseif ($total > 0) {
+            $deltaPct = 100;
+        } else {
+            $deltaPct = 0;
+        }
+
+        if ($total === 0 && $prevTotal === 0) {
+            $deltaLabel = '0%';
+            $subtitle = "Log a workout or check in to track this {$periodWord}'s activity";
+        } elseif ($deltaPct > 0) {
+            $deltaLabel = '+' . $deltaPct . '%';
+            $subtitle = "This {$periodWord} tracking is higher than last {$periodWord}'s";
+        } elseif ($deltaPct < 0) {
+            $deltaLabel = $deltaPct . '%';
+            $subtitle = "This {$periodWord} tracking is lower than last {$periodWord}'s";
+        } else {
+            $deltaLabel = '0%';
+            $subtitle = "This {$periodWord} tracking matches last {$periodWord}'s pace";
+        }
+
+        $peakIdx = $todayDow;
+        $peakVal = -1;
+        foreach ($buckets as $i => $v) {
+            if ($v > $peakVal) {
+                $peakVal = $v;
+                $peakIdx = $i;
+            }
+        }
+
+        $shares = [];
+        foreach ($buckets as $v) {
+            $shares[] = $total > 0 ? round(($v / $total) * 100, 1) : 0.0;
+        }
+
+        return [
+            'labels'     => $dayLabels,
+            'values'     => array_values($buckets),
+            'shares'     => $shares,
+            'total'      => $total,
+            'deltaPct'   => $deltaPct,
+            'deltaLabel' => $deltaLabel,
+            'subtitle'   => $subtitle,
+            'peakIndex'  => $peakIdx,
+            'todayIndex' => $todayDow,
+        ];
+    };
+
+    $memberActivityWidget = [
+        'week'  => $buildActivityPeriod($weekBuckets, $prevWeekTotal, 'week'),
+        'month' => $buildActivityPeriod($monthBuckets, $prevMonthTotal, 'month'),
+    ];
+
+    // Today's Calories Consumed & Remaining
+    $consumedKcal = 0;
+    $hasIntakeToday = false;
+    $targetKcal = 0;
+    $hasDietTarget = false;
+    $avg7dKcal = 0;
+    try {
+        $todayMeals = query_one("SELECT COUNT(*) AS entries, SUM(calories) AS kcal FROM member_meal_logs WHERE user_id = ? AND log_date = ?", [$uid, $today]);
+        $hasIntakeToday = (int)$todayMeals['entries'] > 0;
+        $todayMealKcal = (int)$todayMeals['kcal'];
+        if ($todayMealKcal > 0) {
+            $consumedKcal = $todayMealKcal;
+        } else {
+            $macroEntry = query_one("SELECT calories FROM daily_macros WHERE user_id = ? AND log_date = ? LIMIT 1", [$uid, $today]);
+            $hasIntakeToday = $hasIntakeToday || $macroEntry !== null;
+            $consumedKcal = (int)($macroEntry['calories'] ?? 0);
+        }
+
+        $avgRow = query_one("
+            SELECT ROUND(AVG(day_total)) AS avg_cals
+            FROM (
+                SELECT log_date, SUM(calories) AS day_total
+                FROM member_meal_logs
+                WHERE user_id = ? AND log_date >= DATE_SUB(?, INTERVAL 6 DAY)
+                GROUP BY log_date
+            ) t
+        ", [$uid, $today]);
+        $avg7dKcal = (int) ($avgRow['avg_cals'] ?? 0);
+
+        $activeDietPlanRow = query_one('
+            SELECT plan_id FROM dietary_plans
+            WHERE member_user_id = ? AND status = "active"
+            ORDER BY is_preferred DESC, plan_id DESC LIMIT 1
+        ', [$uid]);
+        if ($activeDietPlanRow && !empty($activeDietPlanRow['plan_id'])) {
+            $planCalsRow = query_one('
+                SELECT ROUND(AVG(day_cals)) AS cals
+                FROM (
+                    SELECT day_of_week, SUM(calories) AS day_cals
+                    FROM dietary_plan_meals
+                    WHERE plan_id = ?
+                    GROUP BY day_of_week
+                ) d
+            ', [(int)$activeDietPlanRow['plan_id']]);
+            if ($planCalsRow && (int)$planCalsRow['cals'] > 0) {
+                $targetKcal = (int) $planCalsRow['cals'];
+                $hasDietTarget = true;
+            }
+        }
+    } catch (Throwable $e) {
+        error_log('[MemberDashboard] nutrition widget query skipped: ' . $e->getMessage());
+    }
+    $remainingKcal = max(0, $targetKcal - $consumedKcal);
+    $overKcal = max(0, $consumedKcal - $targetKcal);
+
     // Check geofence status for member's affiliated gym
     $userGym = get_user_gym($user);
     $dashboardGymId = !empty($userGym['gym_id']) ? (int) $userGym['gym_id'] : 0;
@@ -735,11 +911,11 @@ function member_dashboard(PDO $pdo, array $user): void
 
     <!-- Top View Switcher with Vector SVG Icons & Responsive Labels -->
     <nav class="member-dashboard-nav skeleton-content sk-display-flex" aria-label="Dashboard Views">
-        <button type="button" class="member-dash-tab active" id="tab-btn-today" onclick="switchMemberDashboardTab('today')" title="Today & Workout">
+        <button type="button" class="member-dash-tab active" id="tab-btn-today" onclick="switchMemberDashboardTab('today')" title="Overview">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
             <span>
-                <span class="tab-label-full">Today & Workout</span>
-                <span class="tab-label-compact">Workout</span>
+                <span class="tab-label-full">Overview</span>
+                <span class="tab-label-compact">Overview</span>
             </span>
         </button>
         <button type="button" class="member-dash-tab" id="tab-btn-activity" onclick="switchMemberDashboardTab('activity')" title="Check-in Overview & Peak Hours">
@@ -825,11 +1001,219 @@ function member_dashboard(PDO $pdo, array $user): void
             </a>
         </div>
 
-        <!-- Current Scheduled Workout Section -->
-        <div class="skeleton-content sk-display-block animate-fade-in delay-2" style="margin-bottom: 24px;">
-            <?php
-            $profile = member_profile((int)$user['user_id']);
-            if ($profile && ((float)$profile['height_cm'] == 0 || (float)$profile['weight_kg'] == 0)): ?>
+        <!-- Activity Overview + Daily Calorie Cards -->
+        <div class="member-activity-nutrition-grid skeleton-content sk-display-grid animate-fade-in delay-1">
+            <!-- Activity Trend Card -->
+            <section class="m-activity-card" aria-label="Weekly and Monthly Activity">
+                <div class="m-activity-header">
+                    <div class="m-activity-title-group">
+                        <span class="m-activity-icon-tile" aria-hidden="true">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                                <line x1="18" y1="20" x2="18" y2="10"/>
+                                <line x1="12" y1="20" x2="12" y2="4"/>
+                                <line x1="6" y1="20" x2="6" y2="14"/>
+                            </svg>
+                        </span>
+                        <h3 class="m-activity-title">Activity</h3>
+                    </div>
+                    <div class="m-activity-period-wrap">
+                        <select id="memberActivityPeriodSelect" class="m-activity-period-select" aria-label="Select activity period">
+                            <option value="week" selected>This week</option>
+                            <option value="month">This month</option>
+                        </select>
+                        <svg class="m-activity-period-chevron" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <polyline points="6 9 12 15 18 9"/>
+                        </svg>
+                    </div>
+                </div>
+
+                <div class="m-widget-empty" id="memberActivityEmpty" role="status" <?= $memberActivityWidget['week']['total'] ? 'hidden' : '' ?>>
+                    <strong>No activity this <span id="memberActivityEmptyPeriod">week</span> yet</strong>
+                    <p>Log a workout or check in at your gym to see your activity here.</p>
+                </div>
+                <div class="m-activity-body" id="memberActivityBody" <?= $memberActivityWidget['week']['total'] ? '' : 'hidden' ?>>
+                    <div class="m-activity-summary">
+                        <div class="m-activity-delta" id="memberActivityDelta"><?= h($memberActivityWidget['week']['deltaLabel']) ?></div>
+                        <p class="m-activity-subtitle" id="memberActivitySubtitle"><?= h($memberActivityWidget['week']['subtitle']) ?></p>
+                    </div>
+
+                    <div class="m-activity-chart-stage" id="memberActivityChartStage">
+                        <svg class="m-activity-curve-svg" id="memberActivityCurveSvg" viewBox="0 0 420 132" preserveAspectRatio="none" aria-hidden="true">
+                            <defs>
+                                <linearGradient id="mActCurveGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                                    <stop offset="0%" stop-color="currentColor" stop-opacity="0.12"/>
+                                    <stop offset="45%" stop-color="currentColor" stop-opacity="0.65"/>
+                                    <stop offset="100%" stop-color="currentColor" stop-opacity="0.18"/>
+                                </linearGradient>
+                            </defs>
+                            <path id="memberActivityCurvePath" d="" fill="none" stroke="url(#mActCurveGrad)" stroke-width="2.4" stroke-linecap="round"/>
+                        </svg>
+                        <div class="m-activity-bars" id="memberActivityBars"></div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Consumed & Remaining Calorie Cards -->
+            <div class="m-calorie-cards-pair">
+                <a href="index.php?page=my_diet" class="m-calorie-card m-calorie-consumed" title="Open your Diet Plan & Meal Diary">
+                    <div class="m-calorie-top">
+                        <span class="m-calorie-icon" aria-hidden="true">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>
+                            </svg>
+                        </span>
+                        <span class="m-calorie-label">Consumed</span>
+                    </div>
+                    <div class="m-calorie-bottom">
+                        <?php if ($hasIntakeToday): ?>
+                        <div class="m-calorie-value"><?= number_format($consumedKcal) ?> <span>Kcal</span></div>
+                        <div class="m-calorie-sub">
+                            <?= $avg7dKcal > 0 ? 'Avg ' . number_format($avg7dKcal) . ' Kcal / day' : "Today's intake" ?>
+                        </div>
+                        <?php else: ?>
+                            <strong>No intake logged today</strong>
+                            <div class="m-calorie-sub">Open your meal diary to log a meal.</div>
+                        <?php endif; ?>
+                    </div>
+                    <svg class="m-calorie-wave" viewBox="0 0 240 96" preserveAspectRatio="none" aria-hidden="true">
+                        <path d="M0,56 C55,22 105,78 165,44 C198,25 222,22 240,30 L240,96 L0,96 Z"/>
+                    </svg>
+                </a>
+
+                <a href="index.php?page=my_diet" class="m-calorie-card m-calorie-remaining" title="View daily calorie target">
+                    <div class="m-calorie-top">
+                        <span class="m-calorie-icon" aria-hidden="true">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                                <circle cx="12" cy="12" r="10"/>
+                                <circle cx="12" cy="12" r="6"/>
+                                <circle cx="12" cy="12" r="2"/>
+                            </svg>
+                        </span>
+                        <span class="m-calorie-label"><?= $hasDietTarget && $overKcal > 0 ? 'Over Target' : 'Remaining' ?></span>
+                    </div>
+                    <div class="m-calorie-bottom">
+                        <?php if ($hasDietTarget): ?>
+                        <div class="m-calorie-value"><?= $overKcal > 0 ? '+' . number_format($overKcal) : number_format($remainingKcal) ?> <span>Kcal</span></div>
+                        <div class="m-calorie-sub">
+                            of <?= number_format($targetKcal) ?> Kcal target
+                        </div>
+                        <?php else: ?>
+                            <strong>No calorie target yet</strong>
+                            <div class="m-calorie-sub">View your diet plan.</div>
+                        <?php endif; ?>
+                    </div>
+                    <svg class="m-calorie-wave" viewBox="0 0 240 96" preserveAspectRatio="none" aria-hidden="true">
+                        <path d="M0,62 C50,36 108,74 168,38 C202,18 224,20 240,28 L240,96 L0,96 Z"/>
+                    </svg>
+                </a>
+            </div>
+        </div>
+
+        <script>
+        (function() {
+            const DATA = <?= json_encode($memberActivityWidget, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
+            const periodSel = document.getElementById('memberActivityPeriodSelect');
+            const deltaEl = document.getElementById('memberActivityDelta');
+            const subEl = document.getElementById('memberActivitySubtitle');
+            const barsEl = document.getElementById('memberActivityBars');
+            const curvePath = document.getElementById('memberActivityCurvePath');
+            if (!barsEl || !DATA) return;
+
+            let activePeriod = 'week';
+            let selectedIdx = null;
+
+            function buildSmoothCurve(points) {
+                if (points.length < 2) return '';
+                let d = `M ${points[0].x.toFixed(1)} ${points[0].y.toFixed(1)}`;
+                for (let i = 0; i < points.length - 1; i++) {
+                    const p0 = points[Math.max(0, i - 1)];
+                    const p1 = points[i];
+                    const p2 = points[i + 1];
+                    const p3 = points[Math.min(points.length - 1, i + 2)];
+                    const cp1x = p1.x + (p2.x - p0.x) / 6;
+                    const cp1y = p1.y + (p2.y - p0.y) / 6;
+                    const cp2x = p2.x - (p3.x - p1.x) / 6;
+                    const cp2y = p2.y - (p3.y - p1.y) / 6;
+                    d += ` C ${cp1x.toFixed(1)} ${cp1y.toFixed(1)}, ${cp2x.toFixed(1)} ${cp2y.toFixed(1)}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
+                }
+                return d;
+            }
+
+            function render(period) {
+                activePeriod = DATA[period] ? period : 'week';
+                const p = DATA[activePeriod];
+                document.getElementById('memberActivityBody').hidden = p.total === 0;
+                document.getElementById('memberActivityEmpty').hidden = p.total > 0;
+                document.getElementById('memberActivityEmptyPeriod').textContent = activePeriod;
+                if (p.total === 0) return;
+                if (deltaEl) deltaEl.textContent = p.deltaLabel;
+                if (subEl) subEl.textContent = p.subtitle;
+
+                const values = p.values || [0, 0, 0, 0, 0, 0, 0];
+                const shares = p.shares || [0, 0, 0, 0, 0, 0, 0];
+                const labels = p.labels || ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+                const maxVal = Math.max(...values, 1);
+                const focusIdx = (selectedIdx !== null && selectedIdx >= 0 && selectedIdx < values.length)
+                    ? selectedIdx
+                    : p.peakIndex;
+
+                const heights = values.map(v => {
+                    if (v <= 0) return 18;
+                    return Math.round(28 + (v / maxVal) * 68);
+                });
+
+                barsEl.innerHTML = '';
+                values.forEach((v, idx) => {
+                    const isPeak = idx === focusIdx;
+                    const isToday = idx === p.todayIndex && !isPeak;
+                    const col = document.createElement('button');
+                    col.type = 'button';
+                    col.className = 'm-act-col' + (isPeak ? ' is-accent' : '') + (isToday ? ' is-today' : '');
+                    const shareText = p.total > 0 ? `${shares[idx]}%` : `${v} logs`;
+                    col.setAttribute('aria-label', `${labels[idx]}: ${v} ${v === 1 ? 'activity' : 'activities'} (${shares[idx]}%)`);
+                    col.innerHTML = `
+                        <span class="m-act-guide" aria-hidden="true"></span>
+                        <div class="m-act-bar-wrap">
+                            ${isPeak ? `<span class="m-act-pill">${shareText}</span>` : ''}
+                            <span class="m-act-bar" style="height: ${heights[idx]}%;"></span>
+                        </div>
+                        <span class="m-act-day">${labels[idx]}</span>
+                    `;
+                    col.addEventListener('click', () => {
+                        selectedIdx = idx;
+                        render(activePeriod);
+                    });
+                    barsEl.appendChild(col);
+                });
+
+                if (curvePath) {
+                    const svgW = 420;
+                    const svgH = 132;
+                    const step = svgW / values.length;
+                    const pts = heights.map((hPct, i) => {
+                        const x = step * i + step / 2;
+                        const y = Math.max(12, Math.min(svgH - 18, svgH - (hPct / 100) * (svgH - 22) - 10));
+                        return { x, y };
+                    });
+                    curvePath.setAttribute('d', buildSmoothCurve(pts));
+                }
+            }
+
+            if (periodSel) {
+                periodSel.addEventListener('change', () => {
+                    selectedIdx = null;
+                    render(periodSel.value);
+                });
+            }
+
+            render('week');
+        })();
+        </script>
+
+        <?php
+        $profile = member_profile((int)$user['user_id']);
+        if ($profile && ((float)$profile['height_cm'] == 0 || (float)$profile['weight_kg'] == 0)): ?>
+            <div class="skeleton-content sk-display-block animate-fade-in delay-2" style="margin-bottom: 24px;">
                 <div class="tidb-banner animate-fade-in" id="member-profile-info-banner" role="alert" style="margin-bottom: 24px;">
                     <div class="tidb-banner-inner">
                         <span>To build and calibrate your personalized workout plan, we need your accurate height and weight. <a href="index.php?page=profile&open=physical" class="tidb-banner-link">Complete Profile &rarr;</a></span>
@@ -842,11 +1226,8 @@ function member_dashboard(PDO $pdo, array $user): void
                         if (pInf) pInf.style.display = 'none';
                     }
                 </script>
-            <?php else: ?>
-                <?php render_current_workout($user['user_id'], true); ?>
-            <?php endif;
-            ?>
-        </div>
+            </div>
+        <?php endif; ?>
     </div>
 
     <!-- ========================================== -->

@@ -2216,6 +2216,8 @@ function render_goal_hero_card(array $goalProgress, bool $canEdit = true, bool $
     $metrics = $goalProgress['metrics'] ?? [];
     $habits = $goalProgress['habits'] ?? [];
     $milestones = $goalProgress['milestones'] ?? [];
+    $unlockedMilestonesCount = (int)count(array_filter($milestones, fn($m) => !empty($m['unlocked'])));
+    $totalMilestonesCount = count($milestones);
     $weeklyPct = (int)($habits['weekly_pct'] ?? 0);
     $workoutsDone = (int)($habits['workouts_done'] ?? 0);
     $workoutsTarget = (int)($habits['workouts_target'] ?? 3);
@@ -2256,6 +2258,28 @@ function render_goal_hero_card(array $goalProgress, bool $canEdit = true, bool $
                             <line x1="12" y1="16" x2="12" y2="12"/>
                             <line x1="12" y1="8" x2="12.01" y2="8"/>
                         </svg>
+                    </button>
+                <?php endif; ?>
+                <?php if (!empty($milestones)): ?>
+                    <button
+                        type="button"
+                        class="goal-milestones-trigger-btn"
+                        id="goalMilestonesBtn"
+                        onclick="openGoalMilestonesModal()"
+                        aria-haspopup="dialog"
+                        aria-controls="goalMilestonesModal"
+                        aria-label="View Goal Milestones and Achievements (<?= $unlockedMilestonesCount ?> of <?= $totalMilestonesCount ?> unlocked)"
+                        title="Goal Milestones & Achievements (<?= $unlockedMilestonesCount ?> / <?= $totalMilestonesCount ?> Unlocked)"
+                    >
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/>
+                            <path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/>
+                            <path d="M4 22h16"/>
+                            <path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/>
+                            <path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/>
+                            <path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/>
+                        </svg>
+                        <span class="gm-trigger-count"><?= $unlockedMilestonesCount ?>/<?= $totalMilestonesCount ?></span>
                     </button>
                 <?php endif; ?>
                 <?php if ($canEdit): ?>
@@ -2383,37 +2407,6 @@ function render_goal_hero_card(array $goalProgress, bool $canEdit = true, bool $
             </div>
         <?php endif; ?>
 
-        <!-- Milestone Badges Shelf -->
-        <?php if (!empty($milestones)): ?>
-            <div class="goal-milestones-shelf">
-                <div class="milestones-shelf-header">
-                    <div class="m-shelf-title">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" style="color: var(--lime);"><circle cx="12" cy="8" r="6"/><path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11"/></svg>
-                        <span>Goal Milestones & Achievements</span>
-                    </div>
-                    <span class="m-shelf-count"><?= (int)count(array_filter($milestones, fn($m) => $m['unlocked'])) ?> / <?= count($milestones) ?> Unlocked</span>
-                </div>
-                <div class="milestones-pills-scroll">
-                    <?php foreach ($milestones as $ms):
-                        $msPct = max(0, min(100, (int)($ms['progress_pct'] ?? 0)));
-                    ?>
-                        <div class="milestone-pill <?= $ms['unlocked'] ? 'unlocked' : 'locked' ?>" title="<?= h($ms['desc']) . ($ms['unlocked'] ? ' • Unlocked ' . h($ms['unlocked_at']) : ' • ' . h($ms['progress_label'])) ?>">
-                            <span class="m-pill-icon"><?= $ms['icon'] ?></span>
-                            <div class="m-pill-info">
-                                <span class="m-pill-name"><?= h($ms['name']) ?></span>
-                                <span class="m-pill-meta"><?= $ms['unlocked'] ? 'Unlocked' : h($ms['progress_label']) ?></span>
-                                <?php if (!$ms['unlocked']): ?>
-                                    <span class="m-pill-mini-track" aria-hidden="true">
-                                        <span class="m-pill-mini-fill" style="width: <?= $msPct ?>%;"></span>
-                                    </span>
-                                <?php endif; ?>
-                            </div>
-                        </div>
-                    <?php endforeach; ?>
-                </div>
-            </div>
-        <?php endif; ?>
-
         <!-- Milestone & Habit Footer -->
         <div class="goal-hero-footer">
             <div class="goal-milestone-tip">
@@ -2428,5 +2421,69 @@ function render_goal_hero_card(array $goalProgress, bool $canEdit = true, bool $
             </div>
         </div>
     </div>
+
+    <?php if (!empty($milestones)): ?>
+        <!-- Goal Milestones & Achievements Modal -->
+        <div class="goal-milestones-modal-backdrop" id="goalMilestonesModal" role="dialog" aria-modal="true" aria-labelledby="goalMilestonesModalTitle" hidden>
+            <div class="goal-milestones-modal-dialog" role="document">
+                <div class="gm-modal-header">
+                    <div class="gm-modal-title-wrap">
+                        <span class="gm-modal-trophy-tile" aria-hidden="true">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/>
+                                <path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/>
+                                <path d="M4 22h16"/>
+                                <path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/>
+                                <path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/>
+                                <path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/>
+                            </svg>
+                        </span>
+                        <div>
+                            <h3 class="gm-modal-title" id="goalMilestonesModalTitle">Goal Milestones &amp; Achievements</h3>
+                            <p class="gm-modal-subtitle">Track unlocked badges and progress toward your <?= h($goalProgress['goal_title']) ?> milestones</p>
+                        </div>
+                    </div>
+                    <div class="gm-modal-header-right">
+                        <span class="gm-modal-count-pill"><?= $unlockedMilestonesCount ?> / <?= $totalMilestonesCount ?> Unlocked</span>
+                        <button type="button" class="gm-modal-close-btn" onclick="closeGoalMilestonesModal()" aria-label="Close milestones modal">&times;</button>
+                    </div>
+                </div>
+                <div class="gm-modal-body">
+                    <div class="gm-modal-grid">
+                        <?php foreach ($milestones as $ms):
+                            $isUnlocked = !empty($ms['unlocked']);
+                            $msPct = $isUnlocked ? 100 : max(0, min(100, (int)($ms['progress_pct'] ?? 0)));
+                            $unlockedAt = !empty($ms['unlocked_at']) ? (string)$ms['unlocked_at'] : '';
+                        ?>
+                            <div class="gm-card <?= $isUnlocked ? 'is-unlocked' : 'is-locked' ?>">
+                                <div class="gm-card-top">
+                                    <span class="gm-card-icon" aria-hidden="true"><?= $ms['icon'] ?></span>
+                                    <div class="gm-card-head">
+                                        <div class="gm-card-name-row">
+                                            <strong class="gm-card-name"><?= h($ms['name']) ?></strong>
+                                            <span class="gm-card-status <?= $isUnlocked ? 'is-unlocked' : '' ?>">
+                                                <?= $isUnlocked ? 'Unlocked' : h($ms['progress_label']) ?>
+                                            </span>
+                                        </div>
+                                        <?php if (!empty($ms['desc'])): ?>
+                                            <p class="gm-card-desc"><?= h($ms['desc']) ?></p>
+                                        <?php endif; ?>
+                                    </div>
+                                </div>
+                                <div class="gm-card-footer">
+                                    <div class="gm-card-track" aria-hidden="true">
+                                        <div class="gm-card-fill" style="width: <?= $msPct ?>%;"></div>
+                                    </div>
+                                    <span class="gm-card-foot-meta">
+                                        <?= $isUnlocked ? ($unlockedAt !== '' ? 'Earned ' . h($unlockedAt) : 'Completed') : ($msPct . '%') ?>
+                                    </span>
+                                </div>
+                            </div>
+                        <?php endforeach; ?>
+                    </div>
+                </div>
+            </div>
+        </div>
+    <?php endif; ?>
     <?php
 }

@@ -219,8 +219,13 @@ function gym_selection_page(): void
                                 </span>
                             </div>
                             <div class="view-hint">
-                                View details
-                                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M5 12h14"></path><path d="M12 5l7 7-7 7"></path></svg>
+                                <span class="view-hint-details">
+                                    View details
+                                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M5 12h14"></path><path d="M12 5l7 7-7 7"></path></svg>
+                                </span>
+                                <?php if ($gym['latitude'] !== null && $gym['longitude'] !== null && $gym['latitude'] !== '' && $gym['longitude'] !== ''): ?>
+                                    <a href="https://www.google.com/maps/dir/?api=1&amp;destination=<?= urlencode((float)$gym['latitude'] . ',' . (float)$gym['longitude']) ?>" target="_blank" rel="noopener" class="gym-card-directions-link" data-lat="<?= (float)$gym['latitude'] ?>" data-lng="<?= (float)$gym['longitude'] ?>" onclick="event.stopPropagation();" onkeydown="event.stopPropagation();" title="Open Google Maps Directions">Directions ↗</a>
+                                <?php endif; ?>
                             </div>
                         </div>
                     <?php endforeach; ?>

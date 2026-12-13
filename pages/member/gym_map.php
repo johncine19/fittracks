@@ -67,6 +67,8 @@ function gym_map_page(): void
     ?>
     <link rel="stylesheet" href="<?= h(asset_url('css/pages/gym_selection.css')) ?>">
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" />
+    <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css" />
     <script>
         document.documentElement.setAttribute('data-theme', 'dark');
     </script>
@@ -132,6 +134,7 @@ function gym_map_page(): void
 
     <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script>
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
     <!-- Gym Map Configuration & Script -->
     <script>
     window.GYM_SELECTION_CONFIG = {

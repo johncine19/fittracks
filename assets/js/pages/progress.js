@@ -95,12 +95,52 @@ const rawChartData = FT_CONFIG.rawChartData || [];
         }
     };
 
+    const MEASUREMENT_KEYS = ['waist', 'arm', 'chest'];
+
+    function isMeasurementAvailable(key) {
+        if (FT_CONFIG.hasMeasurements && FT_CONFIG.hasMeasurements[key] !== undefined) {
+            return !!FT_CONFIG.hasMeasurements[key];
+        }
+        return rawChartData.some(d => d[key] !== null && d[key] !== undefined && Number(d[key]) > 0);
+    }
+
+    function getDefaultMeasurement(preferred) {
+        if (preferred && MEASUREMENT_KEYS.includes(preferred) && isMeasurementAvailable(preferred)) {
+            return preferred;
+        }
+        for (const k of MEASUREMENT_KEYS) {
+            if (isMeasurementAvailable(k)) return k;
+        }
+        return 'waist';
+    }
+
     let currentMetric = FT_CONFIG.defaultMetric || 'weight';
-    if (currentMetric === 'waist' || currentMetric === 'arm' || currentMetric === 'chest') {
+    let currentMeasurement = getDefaultMeasurement(MEASUREMENT_KEYS.includes(currentMetric) ? currentMetric : null);
+    if (MEASUREMENT_KEYS.includes(currentMetric)) {
         currentMetric = 'measurements';
     }
     let currentTimeframe = 'all';
     let lastFilteredChartData = rawChartData;
+
+    function getActiveMetricTitle() {
+        const key = currentMetric === 'measurements' ? currentMeasurement : currentMetric;
+        const cfg = METRIC_CONFIG[key] || METRIC_CONFIG.weight;
+        return cfg.chartTitle || 'Progress over time';
+    }
+
+    function syncMeasurementPillsUI() {
+        MEASUREMENT_KEYS.forEach((key, idx) => {
+            const badge = document.getElementById('ind-btn-' + idx);
+            if (!badge) return;
+            const isDisabled = badge.disabled || badge.classList.contains('is-disabled');
+            const isActive = !isDisabled && key === currentMeasurement;
+            badge.classList.toggle('is-active', isActive);
+            badge.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+            badge.style.opacity = '';
+            badge.style.filter = '';
+            badge.style.textDecoration = '';
+        });
+    }
 
     function escHtml(str) {
         return String(str || '')
@@ -198,181 +238,123 @@ const rawChartData = FT_CONFIG.rawChartData || [];
         let badge = 'Trend';
         let text = '';
 
-        if (currentMetric === 'measurements') {
-            const ci = window.hubChartInstance;
-            const specs = [
-                { idx: 0, key: 'waist', name: 'Waist', target: parseFloat(targets.targetWaist || '') || 0 },
-                { idx: 1, key: 'arm', name: 'Arms', target: parseFloat(targets.targetArm || '') || 0 },
-                { idx: 2, key: 'chest', name: 'Chest', target: parseFloat(targets.targetChest || '') || 0 }
-            ];
+        const activeKey = (currentMetric === 'measurements') ? currentMeasurement : currentMetric;
+        const cfg = METRIC_CONFIG[activeKey] || METRIC_CONFIG.weight;
+        const unit = cfg.unit ? cfg.unit : '';
+        const pts = data.filter(d => d[activeKey] !== null && d[activeKey] !== undefined && Number(d[activeKey]) > 0);
 
-            const parts = [];
-            let goodCount = 0;
-            let badCount = 0;
-            let flatCount = 0;
+        if (pts.length < 2) {
+            tone = 'neutral';
+            badge = 'Needs More Data';
+            const singleNote = pts.length === 1 ? `Latest logged value is ${Number(pts[0][activeKey]).toFixed(1)}${unit ? ' ' + unit : ''}. ` : '';
+            text = `${singleNote}${rangeLabel} has fewer than 2 ${cfg.label} entries — ${isMgr ? 'at least 2 logs are needed' : 'log one more entry'} to evaluate whether ${whoIsLower} progressing.`;
+        } else {
+            const first = Number(pts[0][activeKey]);
+            const last = Number(pts[pts.length - 1][activeKey]);
+            const delta = Number((last - first).toFixed(1));
+            const spanDays = Math.max(0, Math.round((new Date(pts[pts.length - 1].date) - new Date(pts[0].date)) / 86400000));
+            const weeklyRate = spanDays >= 7 ? Number((delta / (spanDays / 7)).toFixed(2)) : null;
 
-            specs.forEach(sp => {
-                if (ci && ci.data && ci.data.datasets && ci.data.datasets[sp.idx] && !ci.isDatasetVisible(sp.idx)) {
-                    return;
-                }
-                const pts = data.filter(d => d[sp.key] !== null && d[sp.key] !== undefined && Number(d[sp.key]) > 0);
-                if (pts.length < 2) return;
+            if (activeKey === 'bmi') {
+                let bmiCat = 'Normal range';
+                if (last < 18.5) bmiCat = 'Underweight';
+                else if (last <= 24.9) bmiCat = 'Normal range';
+                else if (last <= 29.9) bmiCat = 'Overweight';
+                else bmiCat = 'Obese';
 
-                const first = Number(pts[0][sp.key]);
-                const last = Number(pts[pts.length - 1][sp.key]);
-                const delta = Number((last - first).toFixed(1));
-                const dir = dirs[sp.key] || 'neutral';
-                parts.push(`${sp.name} ${fmtSigned(delta, 'cm')} (${first.toFixed(1)} → ${last.toFixed(1)} cm)`);
+                const inNormal = last >= 18.5 && last <= 24.9;
+                const movingTowardNormal = (first > 24.9 && delta <= -0.2) || (first < 18.5 && delta >= 0.2);
+                const movingAwayFromNormal = (last > 24.9 && delta >= 0.2) || (last < 18.5 && delta <= -0.2);
 
-                if (dir === 'down') {
-                    if (delta <= -0.3) goodCount++;
-                    else if (delta >= 0.4) badCount++;
-                    else flatCount++;
-                } else if (dir === 'up') {
-                    if (delta >= 0.3) goodCount++;
-                    else if (delta <= -0.4) badCount++;
-                    else flatCount++;
-                } else {
-                    if (Math.abs(delta) < 0.3) flatCount++;
-                }
-            });
-
-            if (parts.length === 0) {
-                tone = 'neutral';
-                badge = 'Needs More Data';
-                text = `Not enough measurement logs in ${rangeLabel}. ${isMgr ? `Have ${memberName} log` : 'Log'} at least 2 entries to see circumference progress.`;
-            } else {
-                if (badCount > 0 && goodCount === 0) {
-                    tone = 'bad';
-                    badge = 'Off Track';
-                    text = `${rangeLabel}: ${parts.join(', ')} — moving away from ${poss} ${goalTitle} target.`;
-                } else if (goodCount > 0) {
+                if (inNormal && Math.abs(delta) < 0.2) {
+                    tone = 'good';
+                    badge = 'Healthy Range';
+                } else if (inNormal || movingTowardNormal) {
                     tone = 'good';
                     badge = 'Progressing';
-                    text = `${rangeLabel}: ${parts.join(', ')} — moving in the right direction for ${goalTitle}.`;
-                } else if (flatCount > 0) {
+                } else if (movingAwayFromNormal) {
+                    tone = 'bad';
+                    badge = 'Off Track';
+                } else {
                     tone = 'warn';
-                    badge = 'Maintaining / Plateau';
-                    text = `${rangeLabel}: ${parts.join(', ')} — measurements are holding steady.`;
+                    badge = 'Plateau';
+                }
+                text = `${rangeLabel}: BMI shifted from ${first.toFixed(1)} to ${last.toFixed(1)} (${fmtSigned(delta)}), currently in the ${bmiCat} bracket.`;
+            } else {
+                const dir = dirs[activeKey] || 'neutral';
+                const noise = activeKey === 'body_fat' ? 0.4 : 0.3;
+                const targetMap = {
+                    weight: targets.targetWeight,
+                    body_fat: targets.targetBodyFat,
+                    waist: targets.targetWaist,
+                    arm: targets.targetArm,
+                    chest: targets.targetChest
+                };
+                const targetVal = parseFloat(targetMap[activeKey] || '') || 0;
+
+                const targetHit = targetVal > 0 && ((dir === 'down' && last <= targetVal) || (dir === 'up' && last >= targetVal));
+                let paceText = '';
+                if (weeklyRate !== null) {
+                    paceText = ` (~${fmtSigned(weeklyRate, unit + '/wk')})`;
+                }
+
+                let etaText = '';
+                if (!targetHit && targetVal > 0 && weeklyRate !== null && Math.abs(weeklyRate) >= 0.05) {
+                    const rem = targetVal - last;
+                    if ((rem > 0 && weeklyRate > 0) || (rem < 0 && weeklyRate < 0)) {
+                        const etaWks = Math.ceil(Math.abs(rem) / Math.abs(weeklyRate));
+                        if (etaWks >= 1 && etaWks <= 104) {
+                            etaText = ` At this pace, ~${etaWks} wks from ${poss} ${targetVal} ${unit} target.`;
+                        }
+                    }
+                }
+
+                if (targetHit) {
+                    tone = 'good';
+                    badge = 'Goal Reached';
+                    text = `${rangeLabel}: ${cfg.label} moved from ${first.toFixed(1)} to ${last.toFixed(1)} ${unit} (${fmtSigned(delta, unit)}), meeting the ${targetVal} ${unit} target.`;
+                } else if (dir === 'down') {
+                    if (delta <= -noise) {
+                        tone = 'good';
+                        badge = 'Progressing';
+                        text = `${rangeLabel}: ${cfg.label} dropped from ${first.toFixed(1)} to ${last.toFixed(1)} ${unit} (${fmtSigned(delta, unit)})${paceText} — moving toward ${poss} ${goalTitle} goal.${etaText}`;
+                    } else if (delta >= noise) {
+                        tone = 'bad';
+                        badge = 'Off Track';
+                        text = `${rangeLabel}: ${cfg.label} rose from ${first.toFixed(1)} to ${last.toFixed(1)} ${unit} (${fmtSigned(delta, unit)})${paceText} — moving opposite to ${poss} ${goalTitle} goal.`;
+                    } else {
+                        tone = 'warn';
+                        badge = 'Maintaining / Plateau';
+                        text = `${rangeLabel}: ${cfg.label} stayed flat (${first.toFixed(1)} → ${last.toFixed(1)} ${unit}, ${fmtSigned(delta, unit)}).`;
+                    }
+                } else if (dir === 'up') {
+                    if (delta >= noise) {
+                        tone = 'good';
+                        badge = 'Progressing';
+                        text = `${rangeLabel}: ${cfg.label} increased from ${first.toFixed(1)} to ${last.toFixed(1)} ${unit} (${fmtSigned(delta, unit)})${paceText} — aligned with ${poss} ${goalTitle} goal.${etaText}`;
+                    } else if (delta <= -noise) {
+                        tone = 'bad';
+                        badge = 'Off Track';
+                        text = `${rangeLabel}: ${cfg.label} dropped from ${first.toFixed(1)} to ${last.toFixed(1)} ${unit} (${fmtSigned(delta, unit)})${paceText} — moving opposite to ${poss} ${goalTitle} goal.`;
+                    } else {
+                        tone = 'warn';
+                        badge = 'Maintaining / Plateau';
+                        text = `${rangeLabel}: ${cfg.label} stayed flat (${first.toFixed(1)} → ${last.toFixed(1)} ${unit}, ${fmtSigned(delta, unit)}).`;
+                    }
+                } else if (dir === 'stable') {
+                    if (Math.abs(delta) <= 1.0) {
+                        tone = 'good';
+                        badge = 'Steady Scale';
+                        text = `${rangeLabel}: ${cfg.label} held steady (${first.toFixed(1)} → ${last.toFixed(1)} ${unit}, ${fmtSigned(delta, unit)}) — ideal while recomposing waist/body fat.`;
+                    } else {
+                        tone = 'warn';
+                        badge = 'Shifting';
+                        text = `${rangeLabel}: ${cfg.label} shifted from ${first.toFixed(1)} to ${last.toFixed(1)} ${unit} (${fmtSigned(delta, unit)}). Check Waist/Body Fat to confirm composition direction.`;
+                    }
                 } else {
                     tone = 'neutral';
                     badge = 'Trend Summary';
-                    text = `${rangeLabel}: ${parts.join(', ')}.`;
-                }
-            }
-        } else {
-            const cfg = METRIC_CONFIG[currentMetric] || METRIC_CONFIG.weight;
-            const unit = cfg.unit ? cfg.unit : '';
-            const pts = data.filter(d => d[currentMetric] !== null && d[currentMetric] !== undefined && Number(d[currentMetric]) > 0);
-
-            if (pts.length < 2) {
-                tone = 'neutral';
-                badge = 'Needs More Data';
-                const singleNote = pts.length === 1 ? `Latest logged value is ${Number(pts[0][currentMetric]).toFixed(1)}${unit ? ' ' + unit : ''}. ` : '';
-                text = `${singleNote}${rangeLabel} has fewer than 2 ${cfg.label} entries — ${isMgr ? 'at least 2 logs are needed' : 'log one more entry'} to evaluate whether ${whoIsLower} progressing.`;
-            } else {
-                const first = Number(pts[0][currentMetric]);
-                const last = Number(pts[pts.length - 1][currentMetric]);
-                const delta = Number((last - first).toFixed(1));
-                const spanDays = Math.max(0, Math.round((new Date(pts[pts.length - 1].date) - new Date(pts[0].date)) / 86400000));
-                const weeklyRate = spanDays >= 7 ? Number((delta / (spanDays / 7)).toFixed(2)) : null;
-
-                if (currentMetric === 'bmi') {
-                    let bmiCat = 'Normal range';
-                    if (last < 18.5) bmiCat = 'Underweight';
-                    else if (last <= 24.9) bmiCat = 'Normal range';
-                    else if (last <= 29.9) bmiCat = 'Overweight';
-                    else bmiCat = 'Obese';
-
-                    const inNormal = last >= 18.5 && last <= 24.9;
-                    const movingTowardNormal = (first > 24.9 && delta <= -0.2) || (first < 18.5 && delta >= 0.2);
-                    const movingAwayFromNormal = (last > 24.9 && delta >= 0.2) || (last < 18.5 && delta <= -0.2);
-
-                    if (inNormal && Math.abs(delta) < 0.2) {
-                        tone = 'good';
-                        badge = 'Healthy Range';
-                    } else if (inNormal || movingTowardNormal) {
-                        tone = 'good';
-                        badge = 'Progressing';
-                    } else if (movingAwayFromNormal) {
-                        tone = 'bad';
-                        badge = 'Off Track';
-                    } else {
-                        tone = 'warn';
-                        badge = 'Plateau';
-                    }
-                    text = `${rangeLabel}: BMI shifted from ${first.toFixed(1)} to ${last.toFixed(1)} (${fmtSigned(delta)}), currently in the ${bmiCat} bracket.`;
-                } else {
-                    const dir = dirs[currentMetric] || 'neutral';
-                    const noise = currentMetric === 'weight' ? 0.3 : 0.4;
-                    const targetVal = currentMetric === 'weight'
-                        ? (parseFloat(targets.targetWeight || '') || 0)
-                        : (parseFloat(targets.targetBodyFat || '') || 0);
-
-                    const targetHit = targetVal > 0 && ((dir === 'down' && last <= targetVal) || (dir === 'up' && last >= targetVal));
-                    let paceText = '';
-                    if (weeklyRate !== null) {
-                        paceText = ` (~${fmtSigned(weeklyRate, unit + '/wk')})`;
-                    }
-
-                    let etaText = '';
-                    if (!targetHit && targetVal > 0 && weeklyRate !== null && Math.abs(weeklyRate) >= 0.05) {
-                        const rem = targetVal - last;
-                        if ((rem > 0 && weeklyRate > 0) || (rem < 0 && weeklyRate < 0)) {
-                            const etaWks = Math.ceil(Math.abs(rem) / Math.abs(weeklyRate));
-                            if (etaWks >= 1 && etaWks <= 104) {
-                                etaText = ` At this pace, ~${etaWks} wks from ${poss} ${targetVal} ${unit} target.`;
-                            }
-                        }
-                    }
-
-                    if (targetHit) {
-                        tone = 'good';
-                        badge = 'Goal Reached';
-                        text = `${rangeLabel}: ${cfg.label} moved from ${first.toFixed(1)} to ${last.toFixed(1)} ${unit} (${fmtSigned(delta, unit)}), meeting the ${targetVal} ${unit} target.`;
-                    } else if (dir === 'down') {
-                        if (delta <= -noise) {
-                            tone = 'good';
-                            badge = 'Progressing';
-                            text = `${rangeLabel}: ${cfg.label} dropped from ${first.toFixed(1)} to ${last.toFixed(1)} ${unit} (${fmtSigned(delta, unit)})${paceText} — moving toward ${poss} ${goalTitle} goal.${etaText}`;
-                        } else if (delta >= noise) {
-                            tone = 'bad';
-                            badge = 'Off Track';
-                            text = `${rangeLabel}: ${cfg.label} rose from ${first.toFixed(1)} to ${last.toFixed(1)} ${unit} (${fmtSigned(delta, unit)})${paceText} — moving opposite to ${poss} ${goalTitle} goal.`;
-                        } else {
-                            tone = 'warn';
-                            badge = 'Maintaining / Plateau';
-                            text = `${rangeLabel}: ${cfg.label} stayed flat (${first.toFixed(1)} → ${last.toFixed(1)} ${unit}, ${fmtSigned(delta, unit)}).`;
-                        }
-                    } else if (dir === 'up') {
-                        if (delta >= noise) {
-                            tone = 'good';
-                            badge = 'Progressing';
-                            text = `${rangeLabel}: ${cfg.label} increased from ${first.toFixed(1)} to ${last.toFixed(1)} ${unit} (${fmtSigned(delta, unit)})${paceText} — aligned with ${poss} ${goalTitle} goal.${etaText}`;
-                        } else if (delta <= -noise) {
-                            tone = 'bad';
-                            badge = 'Off Track';
-                            text = `${rangeLabel}: ${cfg.label} dropped from ${first.toFixed(1)} to ${last.toFixed(1)} ${unit} (${fmtSigned(delta, unit)})${paceText} — moving opposite to ${poss} ${goalTitle} goal.`;
-                        } else {
-                            tone = 'warn';
-                            badge = 'Maintaining / Plateau';
-                            text = `${rangeLabel}: ${cfg.label} stayed flat (${first.toFixed(1)} → ${last.toFixed(1)} ${unit}, ${fmtSigned(delta, unit)}).`;
-                        }
-                    } else if (dir === 'stable') {
-                        if (Math.abs(delta) <= 1.0) {
-                            tone = 'good';
-                            badge = 'Steady Scale';
-                            text = `${rangeLabel}: ${cfg.label} held steady (${first.toFixed(1)} → ${last.toFixed(1)} ${unit}, ${fmtSigned(delta, unit)}) — ideal while recomposing waist/body fat.`;
-                        } else {
-                            tone = 'warn';
-                            badge = 'Shifting';
-                            text = `${rangeLabel}: ${cfg.label} shifted from ${first.toFixed(1)} to ${last.toFixed(1)} ${unit} (${fmtSigned(delta, unit)}). Check Waist/Body Fat to confirm composition direction.`;
-                        }
-                    } else {
-                        tone = 'neutral';
-                        badge = 'Trend Summary';
-                        text = `${rangeLabel}: ${cfg.label} went from ${first.toFixed(1)} to ${last.toFixed(1)} ${unit} (${fmtSigned(delta, unit)})${paceText}.`;
-                    }
+                    text = `${rangeLabel}: ${cfg.label} went from ${first.toFixed(1)} to ${last.toFixed(1)} ${unit} (${fmtSigned(delta, unit)})${paceText}.`;
                 }
             }
         }
@@ -382,8 +364,11 @@ const rawChartData = FT_CONFIG.rawChartData || [];
     }
 
     function setChartMetric(metric) {
-        if (metric === 'waist' || metric === 'arm' || metric === 'chest') {
+        if (MEASUREMENT_KEYS.includes(metric)) {
+            currentMeasurement = getDefaultMeasurement(metric);
             metric = 'measurements';
+        } else if (metric === 'measurements') {
+            currentMeasurement = getDefaultMeasurement(currentMeasurement);
         }
         currentMetric = metric;
         ['weight', 'body_fat', 'measurements', 'bmi'].forEach(m => {
@@ -395,10 +380,10 @@ const rawChartData = FT_CONFIG.rawChartData || [];
         if (indEl) {
             indEl.style.display = (metric === 'measurements') ? 'inline-flex' : 'none';
         }
+        syncMeasurementPillsUI();
 
-        const cfg = METRIC_CONFIG[metric] || METRIC_CONFIG.weight;
         const labelEl = document.getElementById('chartActiveMetricLabel');
-        if (labelEl) labelEl.textContent = cfg.chartTitle || 'Progress over time';
+        if (labelEl) labelEl.textContent = getActiveMetricTitle();
 
         renderFilteredChart();
     }
@@ -571,29 +556,50 @@ const rawChartData = FT_CONFIG.rawChartData || [];
     window.onCustomFromDateChange = onCustomFromDateChange;
     window.onCustomToDateChange = onCustomToDateChange;
 
-    // Toggle visibility of individual measurement lines (Waist, Arms, Chest)
-    window.toggleMeasurementDataset = function(index) {
-        if (!window.hubChartInstance || currentMetric !== 'measurements') return;
-        const badge = document.getElementById('ind-btn-' + index);
+    // Select a single measurement pill (Waist, Arms, or Chest) to display on the chart
+    window.selectMeasurementMetric = function(key) {
+        if (!MEASUREMENT_KEYS.includes(key)) return;
+        const idx = MEASUREMENT_KEYS.indexOf(key);
+        const badge = document.getElementById('ind-btn-' + idx);
         if (badge && (badge.disabled || badge.classList.contains('is-disabled'))) return;
 
-        const ci = window.hubChartInstance;
-        const meta = ci.getDatasetMeta(index);
-        meta.hidden = meta.hidden === null ? !ci.data.datasets[index].hidden : null;
-        ci.update();
-
-        if (badge) {
-            badge.style.opacity = meta.hidden ? '0.45' : '1';
-            badge.style.filter = meta.hidden ? 'grayscale(0.7)' : 'none';
-            badge.style.textDecoration = meta.hidden ? 'line-through' : 'none';
+        currentMeasurement = key;
+        if (currentMetric !== 'measurements') {
+            setChartMetric('measurements');
+            return;
         }
-        updateChartInsight(lastFilteredChartData);
+        syncMeasurementPillsUI();
+
+        const labelEl = document.getElementById('chartActiveMetricLabel');
+        if (labelEl) labelEl.textContent = getActiveMetricTitle();
+
+        renderFilteredChart();
     };
 
-    function hexToRgba(hex, alpha = 1) {
-        let c = hex.replace('#', '');
+    // Backwards-compatible alias if called with an index (0, 1, 2)
+    window.toggleMeasurementDataset = function(index) {
+        const key = MEASUREMENT_KEYS[index];
+        if (key) window.selectMeasurementMetric(key);
+    };
+
+    function getGymThemeAccent() {
+        const isDark = document.documentElement.getAttribute('data-theme') !== 'light';
+        const raw = getComputedStyle(document.documentElement).getPropertyValue('--lime').trim();
+        return raw || (isDark ? '#c7ff22' : '#65a30d');
+    }
+
+    function hexToRgba(color, alpha = 1) {
+        const str = String(color || '').trim();
+        const rgbMatch = str.match(/^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+        if (rgbMatch) {
+            return `rgba(${rgbMatch[1]}, ${rgbMatch[2]}, ${rgbMatch[3]}, ${alpha})`;
+        }
+        let c = str.replace('#', '');
         if (c.length === 3) {
             c = c.split('').map(x => x + x).join('');
+        }
+        if (c.length !== 6 || !/^[0-9a-fA-F]{6}$/.test(c)) {
+            return `rgba(101, 163, 13, ${alpha})`;
         }
         const num = parseInt(c, 16);
         const r = (num >> 16) & 255;
@@ -612,94 +618,50 @@ const rawChartData = FT_CONFIG.rawChartData || [];
     }
 
     function getDatasetsForMetric(metric, filteredData, isDark) {
-        if (metric === 'measurements' || metric === 'waist' || metric === 'arm' || metric === 'chest') {
-            const hasWaist = (FT_CONFIG.hasMeasurements && FT_CONFIG.hasMeasurements.waist !== undefined)
-                ? FT_CONFIG.hasMeasurements.waist
-                : filteredData.some(d => d.waist !== null && d.waist !== undefined && d.waist > 0);
-            const hasArm = (FT_CONFIG.hasMeasurements && FT_CONFIG.hasMeasurements.arm !== undefined)
-                ? FT_CONFIG.hasMeasurements.arm
-                : filteredData.some(d => d.arm !== null && d.arm !== undefined && d.arm > 0);
-            const hasChest = (FT_CONFIG.hasMeasurements && FT_CONFIG.hasMeasurements.chest !== undefined)
-                ? FT_CONFIG.hasMeasurements.chest
-                : filteredData.some(d => d.chest !== null && d.chest !== undefined && d.chest > 0);
+        const accent = getGymThemeAccent();
+        const glowAlpha = isDark ? 0.65 : 0.24;
+        const fillTopAlpha = isDark ? 0.28 : 0.22;
 
-            const waistColor = isDark ? '#38bdf8' : '#0284c7';
-            const armColor = isDark ? '#c084fc' : '#9333ea';
-            const chestColor = isDark ? '#fbbf24' : '#d97706';
-
-            return [
-                {
-                    label: 'Waist',
-                    data: filteredData.map(d => d.waist),
-                    hidden: !hasWaist,
-                    borderColor: waistColor,
-                    glowColor: isDark ? 'rgba(56, 189, 248, 0.75)' : 'rgba(2, 132, 199, 0.28)',
-                    backgroundColor: 'transparent',
-                    borderWidth: 3,
-                    pointRadius: 5,
-                    pointHoverRadius: 8.5,
-                    pointBackgroundColor: '#ffffff',
-                    pointBorderColor: waistColor,
-                    pointBorderWidth: 2.8,
-                    tension: 0.38,
-                    cubicInterpolationMode: 'monotone',
-                    fill: false,
-                    spanGaps: true
+        if (metric === 'measurements' || MEASUREMENT_KEYS.includes(metric)) {
+            const subKey = MEASUREMENT_KEYS.includes(metric) ? metric : currentMeasurement;
+            const labels = { waist: 'Waist', arm: 'Arms', chest: 'Chest' };
+            return [{
+                label: labels[subKey] || 'Waist',
+                data: filteredData.map(d => d[subKey]),
+                borderColor: accent,
+                glowColor: hexToRgba(accent, glowAlpha),
+                backgroundColor: function(context) {
+                    const chart = context.chart;
+                    return chart ? getGradient(chart.ctx, chart.chartArea, accent, fillTopAlpha, 0.0) : hexToRgba(accent, 0.12);
                 },
-                {
-                    label: 'Arms',
-                    data: filteredData.map(d => d.arm),
-                    hidden: !hasArm,
-                    borderColor: armColor,
-                    glowColor: isDark ? 'rgba(192, 132, 252, 0.75)' : 'rgba(147, 51, 234, 0.28)',
-                    backgroundColor: 'transparent',
-                    borderWidth: 3,
-                    pointRadius: 5,
-                    pointHoverRadius: 8.5,
-                    pointBackgroundColor: '#ffffff',
-                    pointBorderColor: armColor,
-                    pointBorderWidth: 2.8,
-                    tension: 0.38,
-                    cubicInterpolationMode: 'monotone',
-                    fill: false,
-                    spanGaps: true
-                },
-                {
-                    label: 'Chest',
-                    data: filteredData.map(d => d.chest),
-                    hidden: !hasChest,
-                    borderColor: chestColor,
-                    glowColor: isDark ? 'rgba(251, 191, 36, 0.75)' : 'rgba(217, 119, 6, 0.28)',
-                    backgroundColor: 'transparent',
-                    borderWidth: 3,
-                    pointRadius: 5,
-                    pointHoverRadius: 8.5,
-                    pointBackgroundColor: '#ffffff',
-                    pointBorderColor: chestColor,
-                    pointBorderWidth: 2.8,
-                    tension: 0.38,
-                    cubicInterpolationMode: 'monotone',
-                    fill: false,
-                    spanGaps: true
-                }
-            ];
+                borderWidth: 3.2,
+                pointRadius: 5,
+                pointHoverRadius: 8.5,
+                pointBackgroundColor: '#ffffff',
+                pointBorderColor: accent,
+                pointBorderWidth: 2.8,
+                tension: 0.38,
+                cubicInterpolationMode: 'monotone',
+                fill: true,
+                spanGaps: true
+            }];
         }
 
         const cfg = METRIC_CONFIG[metric] || METRIC_CONFIG.weight;
         return [{
             label: cfg.label,
             data: filteredData.map(d => d[metric]),
-            borderColor: cfg.color,
-            glowColor: hexToRgba(cfg.color, 0.8),
+            borderColor: accent,
+            glowColor: hexToRgba(accent, glowAlpha),
             backgroundColor: function(context) {
                 const chart = context.chart;
-                return chart ? getGradient(chart.ctx, chart.chartArea, cfg.color, 0.30, 0.0) : cfg.bgColor;
+                return chart ? getGradient(chart.ctx, chart.chartArea, accent, fillTopAlpha, 0.0) : hexToRgba(accent, 0.12);
             },
             borderWidth: 3.2,
             pointRadius: 5,
             pointHoverRadius: 8.5,
             pointBackgroundColor: '#ffffff',
-            pointBorderColor: cfg.color,
+            pointBorderColor: accent,
             pointBorderWidth: 2.8,
             tension: 0.38,
             cubicInterpolationMode: 'monotone',
@@ -770,33 +732,33 @@ const rawChartData = FT_CONFIG.rawChartData || [];
 
     function getActiveChartTarget(metric, isDark) {
         const targets = FT_CONFIG.targets || {};
+        const accent = getGymThemeAccent();
         if (metric === 'weight' && targets.targetWeight) {
             const v = parseFloat(targets.targetWeight);
             if (!isNaN(v) && v > 0) {
-                return { value: v, label: 'Goal: ' + v + ' kg', color: '#22c55e' };
+                return { value: v, label: 'Goal: ' + v + ' kg', color: accent };
             }
         } else if (metric === 'body_fat' && targets.targetBodyFat) {
             const v = parseFloat(targets.targetBodyFat);
             if (!isNaN(v) && v > 0) {
-                return { value: v, label: 'Goal: ' + v + '%', color: '#22c55e' };
+                return { value: v, label: 'Goal: ' + v + '%', color: accent };
             }
-        } else if (metric === 'measurements') {
-            if (targets.targetWaist) {
+        } else if (metric === 'measurements' || MEASUREMENT_KEYS.includes(metric)) {
+            const subKey = MEASUREMENT_KEYS.includes(metric) ? metric : currentMeasurement;
+            if (subKey === 'waist' && targets.targetWaist) {
                 const v = parseFloat(targets.targetWaist);
                 if (!isNaN(v) && v > 0) {
-                    return { value: v, label: 'Goal Waist: ' + v + ' cm', color: isDark ? '#38bdf8' : '#0284c7' };
+                    return { value: v, label: 'Goal Waist: ' + v + ' cm', color: accent };
                 }
-            }
-            if (targets.targetChest) {
-                const v = parseFloat(targets.targetChest);
-                if (!isNaN(v) && v > 0) {
-                    return { value: v, label: 'Goal Chest: ' + v + ' cm', color: isDark ? '#a78bfa' : '#7c3aed' };
-                }
-            }
-            if (targets.targetArm) {
+            } else if (subKey === 'arm' && targets.targetArm) {
                 const v = parseFloat(targets.targetArm);
                 if (!isNaN(v) && v > 0) {
-                    return { value: v, label: 'Goal Arms: ' + v + ' cm', color: '#22c55e' };
+                    return { value: v, label: 'Goal Arms: ' + v + ' cm', color: accent };
+                }
+            } else if (subKey === 'chest' && targets.targetChest) {
+                const v = parseFloat(targets.targetChest);
+                if (!isNaN(v) && v > 0) {
+                    return { value: v, label: 'Goal Chest: ' + v + ' cm', color: accent };
                 }
             }
         }
@@ -846,8 +808,9 @@ const rawChartData = FT_CONFIG.rawChartData || [];
         if (indEl) {
             indEl.style.display = (currentMetric === 'measurements') ? 'inline-flex' : 'none';
         }
+        syncMeasurementPillsUI();
         const labelEl = document.getElementById('chartActiveMetricLabel');
-        if (labelEl) labelEl.textContent = cfg.chartTitle || 'Progress over time';
+        if (labelEl) labelEl.textContent = getActiveMetricTitle();
 
         const customPlugins = [
             // 1. Neon Line Glow Plugin
@@ -1588,10 +1551,30 @@ const rawChartData = FT_CONFIG.rawChartData || [];
         });
     }
 
-    // Toggle Mobile Floating Action Button (FAB) Speed Dial
+    // Mount FAB directly on document.body so no transformed ancestor can trap position: fixed
+    function mountHubFabToBody() {
+        const backdrop = document.getElementById('hubFabBackdrop');
+        const container = document.getElementById('hubFabContainer');
+        if (backdrop && backdrop.parentElement !== document.body) {
+            document.body.appendChild(backdrop);
+        }
+        if (container && container.parentElement !== document.body) {
+            document.body.appendChild(container);
+        }
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', mountHubFabToBody);
+    } else {
+        mountHubFabToBody();
+    }
+
+    // Toggle Floating Action Button (FAB) Speed Dial (Desktop & Mobile)
     function toggleHubFab(forceState) {
         const container = document.getElementById('hubFabContainer');
         const backdrop = document.getElementById('hubFabBackdrop');
+        const trigger = document.getElementById('hubFabTrigger');
+        const menu = document.getElementById('hubFabMenu');
         if (!container || !backdrop) return;
 
         const isActive = (typeof forceState === 'boolean') ? forceState : !container.classList.contains('active');
@@ -1604,6 +1587,8 @@ const rawChartData = FT_CONFIG.rawChartData || [];
             backdrop.classList.remove('active');
             document.body.style.overflow = '';
         }
+        if (trigger) trigger.setAttribute('aria-expanded', isActive ? 'true' : 'false');
+        if (menu) menu.setAttribute('aria-hidden', isActive ? 'false' : 'true');
     }
 
     // Goal Progress Verdict ("i" info button) Popover
@@ -1691,8 +1676,41 @@ const rawChartData = FT_CONFIG.rawChartData || [];
         initGoalVerdictPopover();
     }
 
+    // Goal Milestones & Achievements Modal
+    function openGoalMilestonesModal() {
+        const modal = document.getElementById('goalMilestonesModal');
+        if (!modal) return;
+        if (modal.parentElement !== document.body) {
+            document.body.appendChild(modal);
+        }
+        modal.hidden = false;
+        requestAnimationFrame(() => modal.classList.add('is-open'));
+        document.body.style.overflow = 'hidden';
+
+        if (!modal.dataset.boundBackdrop) {
+            modal.dataset.boundBackdrop = '1';
+            modal.addEventListener('click', function(e) {
+                if (e.target === modal) {
+                    closeGoalMilestonesModal();
+                }
+            });
+        }
+    }
+
+    function closeGoalMilestonesModal() {
+        const modal = document.getElementById('goalMilestonesModal');
+        if (!modal || modal.hidden) return;
+        modal.classList.remove('is-open');
+        modal.hidden = true;
+        document.body.style.overflow = '';
+    }
+
+    window.openGoalMilestonesModal = openGoalMilestonesModal;
+    window.closeGoalMilestonesModal = closeGoalMilestonesModal;
+
     document.addEventListener('keydown', function(e) {
         if (e.key === 'Escape') {
             toggleHubFab(false);
+            closeGoalMilestonesModal();
         }
     });

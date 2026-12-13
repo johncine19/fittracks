@@ -223,6 +223,24 @@
     }
 
     document.addEventListener('DOMContentLoaded', function() {
+        const editor = document.getElementById('portalAccentEditor');
+        if (editor) {
+            const picker = editor.querySelector('input[type="color"]');
+            const readout = editor.querySelector('output');
+            const presets = editor.querySelectorAll('[data-color]');
+            function previewAccent() {
+                editor.style.setProperty('--preview-accent', picker.value);
+                readout.value = picker.value.toUpperCase();
+                presets.forEach(button => {
+                    button.setAttribute('aria-pressed', String(button.dataset.color === picker.value));
+                });
+            }
+            picker.addEventListener('input', previewAccent);
+            presets.forEach(button => button.addEventListener('click', () => {
+                picker.value = button.dataset.color;
+                previewAccent();
+            }));
+        }
         // ── Tab Navigation ──
         const tabs = document.querySelectorAll('.settings-tab');
         const panels = document.querySelectorAll('.settings-panel');

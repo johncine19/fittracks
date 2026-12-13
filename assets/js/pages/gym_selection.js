@@ -204,6 +204,7 @@ const FT_CSRF_TOKEN = FT_CONFIG.csrfToken || (document.querySelector('meta[name=
                     <div class="modal-quickstats">
                         <span style="color:#fbbf24;"><strong style="color:#fbbf24;">★ ${ratingScore.toFixed(1)}</strong> (${reviewCount})</span>
                         ${minPrice !== null ? `<span>From <strong>₱${minPrice.toFixed(0)}</strong></span>` : ''}
+                        ${buildDirectionsUrl(gym) ? `<a href="${buildDirectionsUrl(gym)}" target="_blank" rel="noopener" class="modal-directions-link" title="Open Google Maps Directions">Directions ↗</a>` : ''}
                         <a href="index.php?page=view_gym&gym_id=${gym.gym_id}&from=gym_selection#gym-ratings-section" class="modal-reviews-link" style="color:var(--lime);font-size:12px;text-decoration:none;font-weight:600;margin-left:auto;">View Full Page & Reviews →</a>
                     </div>
                     ${gym.is_affiliated ? '' : `
@@ -682,9 +683,32 @@ const FT_CSRF_TOKEN = FT_CONFIG.csrfToken || (document.querySelector('meta[name=
             }
         }
 
+        let userCoords = null;
+
+        function buildDirectionsUrl(gym) {
+            if (!gym || !gym.latitude || !gym.longitude) return '';
+            const lat = parseFloat(gym.latitude);
+            const lng = parseFloat(gym.longitude);
+            if (isNaN(lat) || isNaN(lng)) return '';
+            let url = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(lat + ',' + lng)}`;
+            if (userCoords && !isNaN(userCoords.lat) && !isNaN(userCoords.lng)) {
+                url += `&origin=${encodeURIComponent(userCoords.lat + ',' + userCoords.lng)}`;
+            }
+            return url;
+        }
+
         function applyUserLocation(pos) {
             const lat = pos.coords.latitude;
             const lng = pos.coords.longitude;
+            userCoords = { lat, lng };
+
+            document.querySelectorAll('.gym-card-directions-link[data-lat][data-lng]').forEach(link => {
+                const dLat = parseFloat(link.getAttribute('data-lat'));
+                const dLng = parseFloat(link.getAttribute('data-lng'));
+                if (!isNaN(dLat) && !isNaN(dLng)) {
+                    link.href = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(dLat + ',' + dLng)}&origin=${encodeURIComponent(lat + ',' + lng)}`;
+                }
+            });
 
             if (btnNearMe) {
                 btnNearMe.classList.remove('is-locating');

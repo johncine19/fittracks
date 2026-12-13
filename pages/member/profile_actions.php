@@ -325,6 +325,22 @@ function handle_profile_post_actions(array $user, ?array $profile, bool $is_memb
                 flash('Physical profile updated.', 'success');
             }
             redirect('profile&tab=physical');
+        } elseif (isset($_POST['update_platform_accent']) && $user['role'] === 'platform_admin') {
+            $color = post('platform_admin_accent');
+            if (post('update_platform_accent') === 'reset') {
+                db()->prepare('DELETE FROM system_settings WHERE setting_key = ?')->execute(['platform_admin_accent']);
+                $message = 'Default portal accent restored.';
+            } elseif (is_string($color) && preg_match('/^#[0-9a-f]{6}$/iD', $color)) {
+                db()->prepare('REPLACE INTO system_settings (setting_key, setting_value) VALUES (?, ?)')
+                    ->execute(['platform_admin_accent', strtolower($color)]);
+                $message = 'Platform admin accent updated.';
+            } else {
+                flash('Choose a valid accent color.', 'error');
+                redirect('profile&tab=theme_accent');
+            }
+            audit_log((int)$user['user_id'], 'edit', 'platform_settings', null, $message);
+            flash($message, 'success');
+            redirect('profile&tab=theme_accent');
         } elseif (isset($_POST['update_platform_settings']) && $user['role'] === 'platform_admin') {
             $keys = [
                 'platform_name', 

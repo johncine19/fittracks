@@ -6542,3 +6542,413 @@
 
 }
 
+
+/* ============================================================
+   Member Dashboard: Activity Trend + Consumed/Remaining Cards
+   ============================================================ */
+.member-activity-nutrition-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+    gap: 18px;
+    margin-bottom: 24px;
+    align-items: stretch;
+}
+
+.m-activity-card {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 20px;
+    padding: 20px 22px 18px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 16px;
+    min-width: 0;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
+}
+[data-theme="light"] .m-activity-card {
+    background: #ffffff;
+    border-color: #e2e8f0;
+    box-shadow: 0 6px 20px rgba(15, 23, 42, 0.05);
+}
+
+.m-activity-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+.m-activity-title-group {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+}
+.m-activity-icon-tile {
+    width: 36px;
+    height: 36px;
+    border-radius: 11px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--panel-soft);
+    border: 1px solid var(--line);
+    color: var(--lime);
+    flex-shrink: 0;
+}
+[data-theme="light"] .m-activity-icon-tile {
+    background: #f8fafc;
+    border-color: #e2e8f0;
+}
+.m-activity-title {
+    margin: 0;
+    font-size: 1.15rem;
+    font-weight: 800;
+    color: var(--ink);
+    letter-spacing: -0.02em;
+}
+
+.m-activity-period-wrap {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+}
+.m-activity-period-select {
+    appearance: none;
+    -webkit-appearance: none;
+    background: var(--panel-soft);
+    color: var(--ink);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 6px 28px 6px 12px;
+    font-size: 12.5px;
+    font-weight: 600;
+    font-family: inherit;
+    cursor: pointer;
+    outline: none;
+    transition: border-color 0.16s ease, background 0.16s ease;
+}
+.m-activity-period-select:hover,
+.m-activity-period-select:focus {
+    border-color: color-mix(in srgb, var(--lime) 60%, transparent);
+}
+[data-theme="light"] .m-activity-period-select {
+    background: #f8fafc;
+    border-color: #e2e8f0;
+    color: #0f172a;
+}
+.m-activity-period-chevron {
+    position: absolute;
+    right: 9px;
+    pointer-events: none;
+    color: var(--muted);
+}
+
+.m-activity-body {
+    display: grid;
+    grid-template-columns: minmax(120px, 165px) minmax(0, 1fr);
+    gap: 18px;
+    align-items: end;
+}
+.m-activity-summary {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding-bottom: 18px;
+}
+.m-activity-delta {
+    font-size: 2rem;
+    font-weight: 800;
+    color: var(--ink);
+    line-height: 1.05;
+    letter-spacing: -0.03em;
+    font-variant-numeric: tabular-nums;
+}
+.m-activity-subtitle {
+    margin: 0;
+    font-size: 12px;
+    color: var(--muted);
+    line-height: 1.4;
+}
+
+.m-activity-chart-stage {
+    position: relative;
+    height: 174px;
+    display: flex;
+    align-items: flex-end;
+    padding-top: 26px;
+    box-sizing: border-box;
+    min-width: 0;
+}
+.m-activity-curve-svg {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 12px;
+    width: 100%;
+    height: 132px;
+    color: var(--muted);
+    pointer-events: none;
+    z-index: 2;
+}
+.m-activity-bars {
+    position: relative;
+    z-index: 3;
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 10px;
+    width: 100%;
+    height: 100%;
+    align-items: end;
+}
+
+.m-act-col {
+    position: relative;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    padding: 0;
+    cursor: pointer;
+    outline: none;
+    font-family: inherit;
+    -webkit-tap-highlight-color: transparent;
+}
+.m-act-col:hover,
+.m-act-col:focus,
+.m-act-col:active {
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    transform: none !important;
+    filter: none !important;
+}
+.m-act-guide {
+    position: absolute;
+    top: 0;
+    bottom: 24px;
+    left: 50%;
+    width: 0;
+    border-left: 1px dashed color-mix(in srgb, var(--line) 80%, transparent);
+    pointer-events: none;
+    z-index: 0;
+}
+.m-act-bar-wrap {
+    position: relative;
+    z-index: 1;
+    width: 100%;
+    max-width: 38px;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-end;
+}
+.m-act-pill {
+    position: absolute;
+    top: -22px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: var(--panel);
+    color: var(--ink);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    padding: 2px 8px;
+    font-size: 10.5px;
+    font-weight: 800;
+    white-space: nowrap;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.22);
+    z-index: 4;
+}
+[data-theme="light"] .m-act-pill {
+    background: #ffffff;
+    border-color: #e2e8f0;
+    color: #0f172a;
+    box-shadow: 0 4px 12px rgba(15, 23, 42, 0.1);
+}
+
+.m-act-bar {
+    width: 100%;
+    min-height: 18px;
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--panel-soft) 90%, var(--ink) 6%);
+    transition: height 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+[data-theme="light"] .m-act-bar {
+    background: #e9edf3;
+}
+.m-act-col.is-accent .m-act-bar {
+    background: var(--lime);
+    box-shadow: 0 6px 18px color-mix(in srgb, var(--lime) 32%, transparent);
+}
+.m-act-col.is-today .m-act-bar {
+    background: linear-gradient(180deg, rgba(248, 250, 252, 0.92) 0%, rgba(148, 163, 184, 0.42) 100%);
+}
+[data-theme="light"] .m-act-col.is-today .m-act-bar {
+    background: linear-gradient(180deg, #1e293b 0%, #64748b 100%);
+}
+.m-act-day {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--muted);
+    line-height: 1;
+}
+.m-act-col.is-accent .m-act-day,
+.m-act-col.is-today .m-act-day {
+    color: var(--ink);
+    font-weight: 700;
+}
+
+/* Consumed & Remaining Calorie Wave Cards */
+.m-calorie-cards-pair {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+    min-width: 0;
+}
+.m-calorie-card {
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: 20px 18px 18px;
+    border-radius: 20px;
+    text-decoration: none;
+    min-height: 196px;
+    background: color-mix(in srgb, var(--lime) 11%, var(--panel));
+    border: 1px solid color-mix(in srgb, var(--lime) 26%, var(--line));
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
+    transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+.m-calorie-card:hover {
+    transform: translateY(-2px);
+    border-color: color-mix(in srgb, var(--lime) 55%, transparent);
+    box-shadow: 0 12px 28px color-mix(in srgb, var(--lime) 16%, rgba(0, 0, 0, 0.18));
+}
+[data-theme="light"] .m-calorie-card {
+    background: color-mix(in srgb, var(--lime) 12%, #ffffff);
+    border-color: color-mix(in srgb, var(--lime) 28%, #e2e8f0);
+    box-shadow: 0 6px 20px rgba(15, 23, 42, 0.05);
+}
+
+.m-calorie-top {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.m-calorie-icon {
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: color-mix(in srgb, var(--lime) 18%, transparent);
+    color: var(--lime);
+    flex-shrink: 0;
+}
+.m-calorie-label {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--ink);
+}
+
+.m-calorie-bottom {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-top: 28px;
+}
+.m-calorie-value {
+    font-size: 1.7rem;
+    font-weight: 800;
+    color: var(--ink);
+    line-height: 1.1;
+    letter-spacing: -0.025em;
+    font-variant-numeric: tabular-nums;
+}
+.m-calorie-value span {
+    font-size: 1.05rem;
+    font-weight: 700;
+    opacity: 0.85;
+}
+.m-calorie-sub {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--muted);
+}
+
+.m-calorie-wave {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: 100%;
+    height: 58%;
+    pointer-events: none;
+    z-index: 1;
+}
+.m-calorie-wave path {
+    fill: color-mix(in srgb, var(--lime) 16%, transparent);
+}
+[data-theme="light"] .m-calorie-wave path {
+    fill: color-mix(in srgb, var(--lime) 18%, transparent);
+}
+
+@media (max-width: 1080px) {
+    .member-activity-nutrition-grid {
+        grid-template-columns: 1fr;
+    }
+    .m-calorie-card {
+        min-height: 156px;
+    }
+}
+
+@media (max-width: 640px) {
+    .m-activity-card {
+        padding: 16px 14px 14px;
+    }
+    .m-activity-body {
+        grid-template-columns: 1fr;
+        gap: 10px;
+    }
+    .m-activity-summary {
+        flex-direction: row;
+        align-items: baseline;
+        gap: 10px;
+        padding-bottom: 0;
+    }
+    .m-activity-delta {
+        font-size: 1.6rem;
+    }
+    .m-activity-bars {
+        gap: 6px;
+    }
+    .m-calorie-cards-pair {
+        gap: 10px;
+    }
+    .m-calorie-card {
+        padding: 16px 14px 14px;
+        min-height: 142px;
+    }
+    .m-calorie-value {
+        font-size: 1.35rem;
+    }
+}
+
+.m-activity-card [hidden] { display: none !important; }
+.m-widget-empty {
+    margin: auto 0;
+    padding: 22px 0;
+    color: var(--ink);
+}
+.m-widget-empty p { margin: 5px 0 0; color: var(--muted); }

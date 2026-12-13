@@ -1793,3 +1793,106 @@
 
 
 
+
+/* ============================================================
+   Gym Map Marker Clusters & Directions Buttons
+   ============================================================ */
+.gym-cluster-wrap {
+    background: transparent !important;
+    border: none !important;
+}
+.gym-cluster-pin {
+    width: 42px;
+    height: 42px;
+    border-radius: 50%;
+    background: #10151c;
+    border: 2.5px solid var(--lime, #c7ff22);
+    color: var(--lime, #c7ff22);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 800;
+    font-size: 14px;
+    box-shadow: 0 0 0 5px rgba(199, 255, 34, 0.22), 0 6px 16px rgba(0, 0, 0, 0.45);
+    transition: transform 0.18s ease, box-shadow 0.18s ease;
+    cursor: pointer;
+}
+.gym-cluster-pin:hover {
+    transform: scale(1.1);
+    box-shadow: 0 0 0 7px rgba(199, 255, 34, 0.3), 0 8px 20px rgba(0, 0, 0, 0.55);
+}
+
+.map-popup-actions {
+    flex-wrap: wrap;
+}
+.map-popup-btn.directions {
+    flex: 1 0 100%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    padding: 8px 12px;
+    border-radius: 8px;
+    font-size: 12.5px;
+    font-weight: 700;
+    text-decoration: none;
+    white-space: nowrap;
+    background: #f1f5f9 !important;
+    color: #0f172a !important;
+    border: 1px solid #cbd5e1 !important;
+    transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+.map-popup-btn.directions:hover {
+    background: #0f172a !important;
+    border-color: #0f172a !important;
+    color: #ffffff !important;
+}
+
+.modal-directions-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 700;
+    text-decoration: none;
+    color: #e2e8f0;
+    background: rgba(255, 255, 255, 0.07);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+.modal-directions-link:hover {
+    background: rgba(199, 255, 34, 0.14);
+    border-color: rgba(199, 255, 34, 0.45);
+    color: var(--lime, #c7ff22);
+}
+
+.gym-card .view-hint {
+    justify-content: space-between;
+    width: 100%;
+}
+.gym-card .view-hint-details {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+.gym-card-directions-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 700;
+    text-decoration: none;
+    color: #e2e8f0;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.15);
+    transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+.gym-card-directions-link:hover {
+    background: color-mix(in srgb, var(--lime, #c7ff22) 15%, transparent);
+    border-color: color-mix(in srgb, var(--lime, #c7ff22) 50%, transparent);
+    color: var(--lime, #c7ff22);
+}

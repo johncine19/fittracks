@@ -891,99 +891,8 @@ function progress_page(): void
                     </div>
                 </div>
             </div>
-
-            <!-- Profile Actions -->
-            <div class="profile-actions-group">
-                <?php if ($user['role'] === 'trainer'): ?>
-                    <button type="button" class="btn-hub-secondary" onclick="openNoteModal()">
-                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
-                        <span>Message Client</span>
-                    </button>
-                    <a href="index.php?page=workout_builder&member_user_id=<?= (int)$memberId ?>" class="btn-hub-primary">
-                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-                        <span><?= $activePlan ? 'Edit Workout Plan' : 'Assign Workout' ?></span>
-                    </a>
-                <?php elseif (in_array($user['role'], ['gym_owner', 'platform_admin'], true)): ?>
-                    <a href="index.php?page=users&tab=member" class="btn-hub-secondary">
-                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg>
-                        <span>Back to Members</span>
-                    </a>
-                    <a href="index.php?page=diet_builder&member_user_id=<?= (int)$memberId ?>&ref=users" class="btn-hub-secondary">
-                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
-                        <span>Diet Plan</span>
-                    </a>
-                    <button type="button" class="btn-hub-primary" onclick="logProgress()">
-                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-                        <span>Log Progress</span>
-                    </button>
-                <?php else: ?>
-                    <?php if ($hasCoach): ?>
-                        <button type="button" class="btn-hub-secondary" onclick="openNoteModal()">
-                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
-                            <span>Message Coach</span>
-                        </button>
-                    <?php endif; ?>
-                    <a href="index.php?page=profile" class="btn-hub-secondary">
-                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
-                        <span>Edit Profile</span>
-                    </a>
-                    <button type="button" class="btn-hub-primary" onclick="logProgress()">
-                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-                        <span>Log Progress</span>
-                    </button>
-                <?php endif; ?>
-            </div>
         </div>
     </section>
-
-    <!-- MOBILE FLOATING ACTION BUTTON (SPEED DIAL) -->
-    <div class="hub-fab-backdrop" id="hubFabBackdrop" onclick="toggleHubFab(false)"></div>
-    <div class="hub-fab-container" id="hubFabContainer">
-        <div class="hub-fab-menu" id="hubFabMenu" aria-hidden="true">
-            <?php if ($user['role'] === 'trainer'): ?>
-                <a href="index.php?page=workout_builder&member_user_id=<?= (int)$memberId ?>" class="hub-fab-item">
-                    <span class="hub-fab-label"><?= $activePlan ? 'Edit Workout Plan' : 'Assign Workout' ?></span>
-                    <div class="hub-fab-icon icon-workout">
-                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-                    </div>
-                </a>
-                <button type="button" class="hub-fab-item" onclick="toggleHubFab(false); openNoteModal();">
-                    <span class="hub-fab-label">Message Client</span>
-                    <div class="hub-fab-icon icon-message">
-                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
-                    </div>
-                </button>
-            <?php else: ?>
-                <button type="button" class="hub-fab-item" onclick="toggleHubFab(false); logProgress();">
-                    <span class="hub-fab-label">Log Progress</span>
-                    <div class="hub-fab-icon icon-log">
-                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-                    </div>
-                </button>
-                <a href="index.php?page=profile" class="hub-fab-item">
-                    <span class="hub-fab-label">Edit Profile</span>
-                    <div class="hub-fab-icon icon-profile">
-                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
-                    </div>
-                </a>
-                <?php if ($hasCoach): ?>
-                    <button type="button" class="hub-fab-item" onclick="toggleHubFab(false); openNoteModal();">
-                        <span class="hub-fab-label">Message Coach</span>
-                        <div class="hub-fab-icon icon-message">
-                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
-                        </div>
-                    </button>
-                <?php endif; ?>
-            <?php endif; ?>
-        </div>
-
-        <button type="button" class="hub-fab-trigger" id="hubFabTrigger" onclick="toggleHubFab()" aria-label="Quick Actions">
-            <svg class="hub-fab-plus" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                <line x1="12" y1="5" x2="12" y2="19"/>
-                <line x1="5" y1="12" x2="19" y2="12"/>
-            </svg>
-        </button>
-    </div>
 
     <!-- 2. NAVIGATION TABS -->
     <nav class="member-hub-tabs-nav" aria-label="Member Hub Tabs">
@@ -1623,25 +1532,33 @@ function progress_page(): void
                         </div>
                     </div>
 
-                    <!-- Timeframe Toggle & Multi-Line Indicator Legend -->
+                    <!-- Timeframe Toggle & Single-Select Measurement Pills -->
+                    <?php
+                    $defaultMeasurement = $hasWaist ? 'waist' : ($hasArm ? 'arm' : ($hasChest ? 'chest' : 'waist'));
+                    $defaultMeasurementTitles = [
+                        'waist' => 'Waist (cm) over time',
+                        'arm'   => 'Arms (cm) over time',
+                        'chest' => 'Chest (cm) over time',
+                    ];
+                    ?>
                     <div class="chart-controls-row">
                         <div class="chart-controls-left">
-                            <span style="font-size: 12px; color: var(--muted); font-weight: 600;" id="chartActiveMetricLabel"><?= $defaultMetric === 'measurements' ? 'Waist, Arms & Chest (cm) over time' : 'Progress over time' ?></span>
-                            <!-- Live Indicators for Waist, Arms, Chest -->
-                            <div class="chart-indicators-legend" id="chartMeasurementsIndicators" style="display: <?= $defaultMetric === 'measurements' ? 'inline-flex' : 'none' ?>;">
-                                <button type="button" id="ind-btn-0" <?= $hasWaist ? 'onclick="toggleMeasurementDataset(0)"' : 'disabled' ?> class="chart-ind-badge ind-badge-waist<?= !$hasWaist ? ' is-disabled' : '' ?>" title="<?= $hasWaist ? 'Click to toggle Waist line' : 'No Waist measurement recorded yet' ?>">
+                            <span style="font-size: 12px; color: var(--muted); font-weight: 600;" id="chartActiveMetricLabel"><?= $defaultMetric === 'measurements' ? $defaultMeasurementTitles[$defaultMeasurement] : 'Progress over time' ?></span>
+                            <!-- Clickable Single-Select Pills for Waist, Arms, Chest -->
+                            <div class="chart-indicators-legend" id="chartMeasurementsIndicators" role="group" aria-label="Select measurement" style="display: <?= $defaultMetric === 'measurements' ? 'inline-flex' : 'none' ?>;">
+                                <button type="button" id="ind-btn-0" data-measurement="waist" aria-pressed="<?= ($hasWaist && $defaultMeasurement === 'waist') ? 'true' : 'false' ?>" <?= $hasWaist ? 'onclick="selectMeasurementMetric(\'waist\')"' : 'disabled' ?> class="chart-ind-badge ind-badge-waist<?= !$hasWaist ? ' is-disabled' : ($defaultMeasurement === 'waist' ? ' is-active' : '') ?>" title="<?= $hasWaist ? 'View Waist trend' : 'No Waist measurement recorded yet' ?>">
                                     <span class="ind-name">Waist</span>
                                     <?php if ($hasWaist): ?>
                                         <strong class="ind-val"><span class="ind-num"><?= h($recentWaist) ?></span><span class="ind-unit">cm</span></strong>
                                     <?php endif; ?>
                                 </button>
-                                <button type="button" id="ind-btn-1" <?= $hasArm ? 'onclick="toggleMeasurementDataset(1)"' : 'disabled' ?> class="chart-ind-badge ind-badge-arm<?= !$hasArm ? ' is-disabled' : '' ?>" title="<?= $hasArm ? 'Click to toggle Arms line' : 'No Arms measurement recorded yet' ?>">
+                                <button type="button" id="ind-btn-1" data-measurement="arm" aria-pressed="<?= ($hasArm && $defaultMeasurement === 'arm') ? 'true' : 'false' ?>" <?= $hasArm ? 'onclick="selectMeasurementMetric(\'arm\')"' : 'disabled' ?> class="chart-ind-badge ind-badge-arm<?= !$hasArm ? ' is-disabled' : ($defaultMeasurement === 'arm' ? ' is-active' : '') ?>" title="<?= $hasArm ? 'View Arms trend' : 'No Arms measurement recorded yet' ?>">
                                     <span class="ind-name">Arms</span>
                                     <?php if ($hasArm): ?>
                                         <strong class="ind-val"><span class="ind-num"><?= h($recentArm) ?></span><span class="ind-unit">cm</span></strong>
                                     <?php endif; ?>
                                 </button>
-                                <button type="button" id="ind-btn-2" <?= $hasChest ? 'onclick="toggleMeasurementDataset(2)"' : 'disabled' ?> class="chart-ind-badge ind-badge-chest<?= !$hasChest ? ' is-disabled' : '' ?>" title="<?= $hasChest ? 'Click to toggle Chest line' : 'No Chest measurement recorded yet' ?>">
+                                <button type="button" id="ind-btn-2" data-measurement="chest" aria-pressed="<?= ($hasChest && $defaultMeasurement === 'chest') ? 'true' : 'false' ?>" <?= $hasChest ? 'onclick="selectMeasurementMetric(\'chest\')"' : 'disabled' ?> class="chart-ind-badge ind-badge-chest<?= !$hasChest ? ' is-disabled' : ($defaultMeasurement === 'chest' ? ' is-active' : '') ?>" title="<?= $hasChest ? 'View Chest trend' : 'No Chest measurement recorded yet' ?>">
                                     <span class="ind-name">Chest</span>
                                     <?php if ($hasChest): ?>
                                         <strong class="ind-val"><span class="ind-num"><?= h($recentChest) ?></span><span class="ind-unit">cm</span></strong>
@@ -2249,6 +2166,74 @@ function progress_page(): void
             </div>
         </div>
     </div>
+    </div>
+
+    <!-- FLOATING ACTION BUTTON (SPEED DIAL - DESKTOP & MOBILE) -->
+    <div class="hub-fab-backdrop" id="hubFabBackdrop" onclick="toggleHubFab(false)"></div>
+    <div class="hub-fab-container" id="hubFabContainer">
+        <div class="hub-fab-menu" id="hubFabMenu" aria-hidden="true">
+            <?php if ($user['role'] === 'trainer'): ?>
+                <a href="index.php?page=workout_builder&member_user_id=<?= (int)$memberId ?>" class="hub-fab-item">
+                    <span class="hub-fab-label"><?= $activePlan ? 'Edit Workout Plan' : 'Assign Workout' ?></span>
+                    <div class="hub-fab-icon icon-workout">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                    </div>
+                </a>
+                <button type="button" class="hub-fab-item" onclick="toggleHubFab(false); openNoteModal();">
+                    <span class="hub-fab-label">Message Client</span>
+                    <div class="hub-fab-icon icon-message">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                    </div>
+                </button>
+            <?php elseif (in_array($user['role'], ['gym_owner', 'platform_admin'], true)): ?>
+                <button type="button" class="hub-fab-item" onclick="toggleHubFab(false); logProgress();">
+                    <span class="hub-fab-label">Log Progress</span>
+                    <div class="hub-fab-icon icon-log">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                    </div>
+                </button>
+                <a href="index.php?page=diet_builder&member_user_id=<?= (int)$memberId ?>&ref=users" class="hub-fab-item">
+                    <span class="hub-fab-label">Diet Plan</span>
+                    <div class="hub-fab-icon icon-profile">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+                    </div>
+                </a>
+                <a href="index.php?page=users&tab=member" class="hub-fab-item">
+                    <span class="hub-fab-label">Back to Members</span>
+                    <div class="hub-fab-icon icon-message">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg>
+                    </div>
+                </a>
+            <?php else: ?>
+                <button type="button" class="hub-fab-item" onclick="toggleHubFab(false); logProgress();">
+                    <span class="hub-fab-label">Log Progress</span>
+                    <div class="hub-fab-icon icon-log">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                    </div>
+                </button>
+                <a href="index.php?page=profile" class="hub-fab-item">
+                    <span class="hub-fab-label">Edit Profile</span>
+                    <div class="hub-fab-icon icon-profile">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+                    </div>
+                </a>
+                <?php if ($hasCoach): ?>
+                    <button type="button" class="hub-fab-item" onclick="toggleHubFab(false); openNoteModal();">
+                        <span class="hub-fab-label">Message Coach</span>
+                        <div class="hub-fab-icon icon-message">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                        </div>
+                    </button>
+                <?php endif; ?>
+            <?php endif; ?>
+        </div>
+
+        <button type="button" class="hub-fab-trigger" id="hubFabTrigger" onclick="toggleHubFab()" aria-label="Quick Actions" aria-expanded="false" aria-controls="hubFabMenu" title="Quick Actions">
+            <svg class="hub-fab-plus" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="12" y1="5" x2="12" y2="19"/>
+                <line x1="5" y1="12" x2="19" y2="12"/>
+            </svg>
+        </button>
     </div>
 
     <!-- JAVASCRIPT: TAB SWITCHER, DYNAMIC CHART.JS, LOG PROGRESS & NAVY CALCULATOR -->
