@@ -1009,9 +1009,7 @@ function member_dashboard(PDO $pdo, array $user): void
                     <div class="m-activity-title-group">
                         <span class="m-activity-icon-tile" aria-hidden="true">
                             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                                <line x1="18" y1="20" x2="18" y2="10"/>
-                                <line x1="12" y1="20" x2="12" y2="4"/>
-                                <line x1="6" y1="20" x2="6" y2="14"/>
+                                <path d="M2 12h5l3-9 4 18 3-9h5"/>
                             </svg>
                         </span>
                         <h3 class="m-activity-title">Activity</h3>
@@ -1028,8 +1026,9 @@ function member_dashboard(PDO $pdo, array $user): void
                 </div>
 
                 <div class="m-widget-empty" id="memberActivityEmpty" role="status" <?= $memberActivityWidget['week']['total'] ? 'hidden' : '' ?>>
+                    <img src="<?= h(asset_url('images/activity-empty.svg')) ?>" width="164" height="110" alt="">
                     <strong>No activity this <span id="memberActivityEmptyPeriod">week</span> yet</strong>
-                    <p>Log a workout or check in at your gym to see your activity here.</p>
+                    <p>Log your workouts, check-ins, and other gym activities to see your <span id="memberActivityEmptyFrequency">weekly</span> activity here.</p>
                 </div>
                 <div class="m-activity-body" id="memberActivityBody" <?= $memberActivityWidget['week']['total'] ? '' : 'hidden' ?>>
                     <div class="m-activity-summary">
@@ -1055,7 +1054,7 @@ function member_dashboard(PDO $pdo, array $user): void
 
             <!-- Consumed & Remaining Calorie Cards -->
             <div class="m-calorie-cards-pair">
-                <a href="index.php?page=my_diet" class="m-calorie-card m-calorie-consumed" title="Open your Diet Plan & Meal Diary">
+                <a href="index.php?page=diet<?= $hasIntakeToday ? '' : '#bento-tile-logger' ?>" class="m-calorie-card m-calorie-consumed" title="Open your Diet Plan & Meal Diary">
                     <div class="m-calorie-top">
                         <span class="m-calorie-icon" aria-hidden="true">
                             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -1071,8 +1070,8 @@ function member_dashboard(PDO $pdo, array $user): void
                             <?= $avg7dKcal > 0 ? 'Avg ' . number_format($avg7dKcal) . ' Kcal / day' : "Today's intake" ?>
                         </div>
                         <?php else: ?>
-                            <strong>No intake logged today</strong>
-                            <div class="m-calorie-sub">Open your meal diary to log a meal.</div>
+                            <strong>No meals logged today</strong>
+                            <span class="m-calorie-sub"><u>Log a meal</u></span>
                         <?php endif; ?>
                     </div>
                     <svg class="m-calorie-wave" viewBox="0 0 240 96" preserveAspectRatio="none" aria-hidden="true">
@@ -1080,7 +1079,7 @@ function member_dashboard(PDO $pdo, array $user): void
                     </svg>
                 </a>
 
-                <a href="index.php?page=my_diet" class="m-calorie-card m-calorie-remaining" title="View daily calorie target">
+                <a href="index.php?page=diet" class="m-calorie-card m-calorie-remaining" title="View daily calorie target">
                     <div class="m-calorie-top">
                         <span class="m-calorie-icon" aria-hidden="true">
                             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -1093,9 +1092,9 @@ function member_dashboard(PDO $pdo, array $user): void
                     </div>
                     <div class="m-calorie-bottom">
                         <?php if ($hasDietTarget): ?>
-                        <div class="m-calorie-value"><?= $overKcal > 0 ? '+' . number_format($overKcal) : number_format($remainingKcal) ?> <span>Kcal</span></div>
+                        <div class="m-calorie-value"><?= $overKcal > 0 ? '+' . number_format($overKcal) : number_format($remainingKcal) ?> <span>kcal</span></div>
                         <div class="m-calorie-sub">
-                            of <?= number_format($targetKcal) ?> Kcal target
+                            Daily target: <?= number_format($targetKcal) ?> kcal
                         </div>
                         <?php else: ?>
                             <strong>No calorie target yet</strong>
@@ -1145,6 +1144,7 @@ function member_dashboard(PDO $pdo, array $user): void
                 document.getElementById('memberActivityBody').hidden = p.total === 0;
                 document.getElementById('memberActivityEmpty').hidden = p.total > 0;
                 document.getElementById('memberActivityEmptyPeriod').textContent = activePeriod;
+                document.getElementById('memberActivityEmptyFrequency').textContent = activePeriod === 'month' ? 'monthly' : 'weekly';
                 if (p.total === 0) return;
                 if (deltaEl) deltaEl.textContent = p.deltaLabel;
                 if (subEl) subEl.textContent = p.subtitle;

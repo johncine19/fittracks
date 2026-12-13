@@ -6952,3 +6952,13 @@
     color: var(--ink);
 }
 .m-widget-empty p { margin: 5px 0 0; color: var(--muted); }
+.m-activity-card .m-widget-empty {
+    text-align: center;
+    padding: 0 0 4px;
+}
+.m-activity-card .m-widget-empty img {
+    display: block;
+    margin: 0 auto 12px;
+}
+.m-activity-card .m-widget-empty strong { font-size: 18px; }
+.m-activity-card .m-widget-empty p { font-size: 13px; line-height: 1.5; }

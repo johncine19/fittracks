@@ -2937,6 +2937,9 @@ function capitalize(str) {
 }
 
 document.addEventListener('DOMContentLoaded', function() {
+    if (window.location.hash === '#bento-tile-logger' && document.getElementById('btn-mobile-toggle-logger')?.offsetWidth) {
+        toggleMobileMealLogger(true);
+    }
     const urlParams = new URLSearchParams(window.location.search);
     const tabParam  = urlParams.get('tab');
     let savedTab = null;
