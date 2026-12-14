@@ -3809,3 +3809,59 @@
         font-size: 12px;
     }
 }
+
+/* Stable digit width during smooth number transitions */
+.kpi-number,
+.goal-kpi-val,
+.stat-delta {
+    font-variant-numeric: tabular-nums;
+}
+
+/* GPU-accelerated progress bar fill-in transitions (scroll-triggered, zero layout reflow) */
+@keyframes ftBarReveal {
+    from { transform: scaleX(0); }
+    to   { transform: scaleX(1); }
+}
+
+.goal-kpi-bar-fill,
+.habit-bar-fill,
+.ft-target-bar-fill {
+    transform-origin: left center;
+    will-change: transform;
+}
+
+.goal-kpi-bar-fill.ft-bar-pending,
+.habit-bar-fill.ft-bar-pending,
+.ft-target-bar-fill.ft-bar-pending {
+    transform: scaleX(0);
+}
+
+.goal-kpi-bar-fill.ft-bar-revealed,
+.habit-bar-fill.ft-bar-revealed,
+.ft-target-bar-fill.ft-bar-revealed {
+    animation: ftBarReveal 1.15s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.goal-milestones-modal-backdrop.is-open .gm-card-fill {
+    transform-origin: left center;
+    will-change: transform;
+    animation: ftBarReveal 0.95s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ft-target-pct {
+    font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .goal-kpi-bar-fill.ft-bar-pending,
+    .habit-bar-fill.ft-bar-pending,
+    .ft-target-bar-fill.ft-bar-pending {
+        transform: none !important;
+    }
+    .goal-kpi-bar-fill.ft-bar-revealed,
+    .habit-bar-fill.ft-bar-revealed,
+    .ft-target-bar-fill.ft-bar-revealed,
+    .goal-milestones-modal-backdrop.is-open .gm-card-fill {
+        animation: none !important;
+    }
+}

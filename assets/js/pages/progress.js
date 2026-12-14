@@ -39,7 +39,7 @@ const rawChartData = FT_CONFIG.rawChartData || [];
         if (['overview', 'progress', 'nutrition', 'notes'].includes(hash)) {
             switchHubTab(hash);
         }
-        initHubChart();
+        setupScrollTriggeredProgressAnimations();
     });
 
     // Chart.js Data & Logic
@@ -178,6 +178,160 @@ const rawChartData = FT_CONFIG.rawChartData || [];
         return Number((Number(pts[pts.length - 1][key]) - Number(pts[0][key])).toFixed(1));
     }
 
+    const PREFERS_REDUCED_MOTION = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+
+    function animateNumericText(el, targetVal, opts = {}) {
+        if (!el) return;
+        const decimals = Number.isInteger(opts.decimals) ? opts.decimals : 1;
+        const suffix = opts.suffix || '';
+        const showPlus = !!opts.showPlus;
+        const useGrouping = !!opts.useGrouping;
+        const duration = opts.duration || 520;
+
+        if (targetVal === null || targetVal === undefined || isNaN(targetVal)) {
+            el.textContent = '—';
+            delete el.dataset.animVal;
+            return;
+        }
+
+        const formatVal = (v) => {
+            const fixed = Math.abs(v) < 0.0005 ? 0 : v;
+            const sign = (showPlus && fixed > 0) ? '+' : (fixed < 0 ? '-' : '');
+            const absStr = useGrouping
+                ? Math.abs(fixed).toLocaleString(undefined, { minimumFractionDigits: decimals, maximumFractionDigits: decimals })
+                : Math.abs(fixed).toFixed(decimals);
+            return `${sign}${absStr}${suffix}`;
+        };
+
+        if (PREFERS_REDUCED_MOTION) {
+            el.textContent = formatVal(targetVal);
+            el.dataset.animVal = String(targetVal);
+            return;
+        }
+
+        const prevParsed = parseFloat(el.dataset.animVal);
+        const startVal = (opts.from !== undefined) ? opts.from : (isNaN(prevParsed) ? 0 : prevParsed);
+
+        if (el._animRafId) {
+            cancelAnimationFrame(el._animRafId);
+            el._animRafId = null;
+        }
+
+        if (Math.abs(targetVal - startVal) < 0.0001) {
+            el.textContent = formatVal(targetVal);
+            el.dataset.animVal = String(targetVal);
+            return;
+        }
+
+        const startTime = performance.now();
+        const step = (now) => {
+            const t = Math.min(1, (now - startTime) / duration);
+            const eased = 1 - Math.pow(1 - t, 3); // easeOutCubic
+            const current = startVal + (targetVal - startVal) * eased;
+            el.textContent = formatVal(t >= 1 ? targetVal : current);
+            if (t < 1) {
+                el._animRafId = requestAnimationFrame(step);
+            } else {
+                el._animRafId = null;
+                el.dataset.animVal = String(targetVal);
+            }
+        };
+        el._animRafId = requestAnimationFrame(step);
+    }
+
+    function prepareNumberForReveal(el) {
+        const raw = (el.textContent || '').trim();
+        // Match clean standalone numbers like "56.0", "+0.5", "-1.2", "1,450", "4", or "75%"
+        const match = raw.match(/^([+-]?)(\d{1,3}(?:,\d{3})*|\d+)(\.\d+)?(%?)$/);
+        if (!match) return null;
+        const signStr = match[1] || '';
+        const suffix = match[4] || '';
+        const numVal = parseFloat(raw.replace(/[,%]/g, ''));
+        if (isNaN(numVal)) return null;
+        return {
+            numVal,
+            decimals: match[3] ? match[3].length - 1 : 0,
+            suffix,
+            showPlus: signStr === '+',
+            useGrouping: raw.includes(',')
+        };
+    }
+
+    function setupScrollTriggeredProgressAnimations() {
+        const numberNodes = Array.from(document.querySelectorAll('.kpi-number, .goal-kpi-val, .ft-target-pct'));
+        const barNodes = Array.from(document.querySelectorAll('.goal-kpi-bar-fill, .habit-bar-fill, .ft-target-bar-fill'));
+        const chartCanvas = document.getElementById('hubTrendChart');
+
+        if (PREFERS_REDUCED_MOTION || typeof IntersectionObserver === 'undefined') {
+            barNodes.forEach(b => b.classList.add('ft-bar-revealed'));
+            initHubChart();
+            return;
+        }
+
+        const numberMeta = new WeakMap();
+        numberNodes.forEach(el => {
+            const meta = prepareNumberForReveal(el);
+            if (meta) numberMeta.set(el, meta);
+        });
+
+        barNodes.forEach(bar => {
+            bar.classList.add('ft-bar-pending');
+        });
+
+        let chartInitialized = false;
+        const triggerChart = () => {
+            if (chartInitialized) return;
+            chartInitialized = true;
+            initHubChart();
+        };
+
+        const observer = new IntersectionObserver((entries) => {
+            entries.forEach(entry => {
+                if (!entry.isIntersecting) return;
+                const el = entry.target;
+                observer.unobserve(el);
+
+                if (el === chartCanvas) {
+                    triggerChart();
+                    return;
+                }
+
+                if (el.classList.contains('ft-bar-pending')) {
+                    requestAnimationFrame(() => {
+                        el.classList.remove('ft-bar-pending');
+                        el.classList.add('ft-bar-revealed');
+                    });
+                    return;
+                }
+
+                const meta = numberMeta.get(el);
+                if (meta) {
+                    animateNumericText(el, meta.numVal, {
+                        from: 0,
+                        decimals: meta.decimals,
+                        suffix: meta.suffix,
+                        showPlus: meta.showPlus,
+                        useGrouping: meta.useGrouping,
+                        duration: 2100
+                    });
+                }
+            });
+        }, {
+            threshold: 0.15,
+            rootMargin: '0px 0px -24px 0px'
+        });
+
+        numberNodes.forEach(el => {
+            if (numberMeta.has(el)) observer.observe(el);
+        });
+        barNodes.forEach(bar => observer.observe(bar));
+        if (chartCanvas) {
+            observer.observe(chartCanvas);
+        } else {
+            triggerChart();
+        }
+    }
+
     function updateSummaryStatBoxes(filteredData) {
         const rangeNote = document.getElementById('chartSummaryRangeNote');
         if (rangeNote) {
@@ -187,14 +341,14 @@ const rawChartData = FT_CONFIG.rawChartData || [];
         const wEl = document.getElementById('chartSummaryWeight');
         if (wEl) {
             const wDelta = computeSeriesDelta(filteredData, 'weight');
-            wEl.textContent = wDelta !== null ? `${wDelta > 0 ? '+' : ''}${wDelta} kg` : '—';
+            animateNumericText(wEl, wDelta, { decimals: 1, suffix: ' kg', showPlus: true, duration: 700 });
             wEl.style.color = getGoalDeltaColor('weight', wDelta);
         }
 
         const bfEl = document.getElementById('chartSummaryBf');
         if (bfEl) {
             const bfDelta = computeSeriesDelta(filteredData, 'body_fat');
-            bfEl.textContent = bfDelta !== null ? `${bfDelta > 0 ? '+' : ''}${bfDelta}%` : '—';
+            animateNumericText(bfEl, bfDelta, { decimals: 1, suffix: '%', showPlus: true, duration: 700 });
             bfEl.style.color = getGoalDeltaColor('body_fat', bfDelta);
         }
 
@@ -209,7 +363,7 @@ const rawChartData = FT_CONFIG.rawChartData || [];
             else if (labelTxt.includes('waist')) { key = 'waist'; unit = ' cm'; }
 
             const fDelta = computeSeriesDelta(filteredData, key);
-            focusEl.textContent = fDelta !== null ? `${fDelta > 0 ? '+' : ''}${fDelta}${unit}` : '—';
+            animateNumericText(focusEl, fDelta, { decimals: 1, suffix: unit, showPlus: true, duration: 700 });
             focusEl.style.color = getGoalDeltaColor(key, fDelta);
         }
     }
@@ -813,18 +967,21 @@ const rawChartData = FT_CONFIG.rawChartData || [];
         if (labelEl) labelEl.textContent = getActiveMetricTitle();
 
         const customPlugins = [
-            // 1. Neon Line Glow Plugin
+            // 1. Neon Line Glow Plugin (desktop-only & lightweight to prevent mobile canvas blur stutter)
             {
                 id: 'neonLineGlow',
                 beforeDatasetsDraw(chart) {
                     const c = chart.ctx;
                     c.save();
+                    if (PREFERS_REDUCED_MOTION || window.innerWidth <= 768) {
+                        return;
+                    }
                     chart.data.datasets.forEach((ds, i) => {
                         if (chart.isDatasetVisible(i) && ds.glowColor) {
                             c.shadowColor = ds.glowColor;
-                            c.shadowBlur = 14;
+                            c.shadowBlur = 8;
                             c.shadowOffsetX = 0;
-                            c.shadowOffsetY = 4;
+                            c.shadowOffsetY = 3;
                         }
                     });
                 },
@@ -928,6 +1085,11 @@ const rawChartData = FT_CONFIG.rawChartData || [];
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
+                devicePixelRatio: Math.min(window.devicePixelRatio || 1, 2),
+                animation: PREFERS_REDUCED_MOTION ? false : {
+                    duration: 900,
+                    easing: 'easeOutQuart'
+                },
                 interaction: {
                     mode: 'index',
                     intersect: false

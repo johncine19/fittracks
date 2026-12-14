@@ -1367,10 +1367,10 @@ function progress_page(): void
                             <div style="background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px;">
                                 <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 8px;">
                                     <strong style="font-size: 13px; color: var(--ink);"><?= h($tb['label']) ?></strong>
-                                    <span style="font-size: 12px; font-weight: 800; color: <?= h($pctColor) ?>;"><?= (int)$tb['pct'] ?>%</span>
+                                    <span class="ft-target-pct" style="font-size: 12px; font-weight: 800; color: <?= h($pctColor) ?>;"><?= (int)$tb['pct'] ?>%</span>
                                 </div>
                                 <div style="height: 7px; border-radius: 999px; background: var(--panel-soft); overflow: hidden;">
-                                    <div style="height: 100%; width: <?= (int)$tb['pct'] ?>%; border-radius: 999px; background: <?= h($barBg) ?>; transition: width 0.3s ease;"></div>
+                                    <div class="ft-target-bar-fill" style="height: 100%; width: <?= (int)$tb['pct'] ?>%; border-radius: 999px; background: <?= h($barBg) ?>; transition: width 0.3s ease;"></div>
                                 </div>
                                 <div style="display: flex; justify-content: space-between; font-size: 11px; color: var(--muted);">
                                     <span>Start: <?= $tb['start'] !== null ? h($tb['start'] . ' ' . $tb['unit']) : '—' ?></span>
