@@ -878,10 +878,17 @@ input[type="radio"] {
 
 .sidebar-bottom a:hover .nav-sub-pill,
 .sidebar-bottom a.active .nav-sub-pill {
+    background: #1e293b !important;
+    color: #f1f5f9 !important;
+    border-color: #64748b !important;
+    box-shadow: none !important;
+}
+
+[data-theme="light"] .sidebar-bottom a:hover .nav-sub-pill,
+[data-theme="light"] .sidebar-bottom a.active .nav-sub-pill {
     background: rgba(0, 0, 0, 0.3) !important;
     color: #080b0d !important;
     border-color: rgba(0, 0, 0, 0.45) !important;
-    box-shadow: none !important;
 }
 
 .app-frame.collapsed .nav-sub-pill {
