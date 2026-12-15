@@ -133,6 +133,20 @@ const FT_CSRF_TOKEN = FT_CONFIG.csrfToken || (document.querySelector('meta[name=
         return `assets/${folder}/${escapeHtml(filename)}`;
     }
 
+    let userCoords = null;
+
+    function buildDirectionsUrl(gym) {
+        if (!gym || !gym.latitude || !gym.longitude) return '';
+        const lat = parseFloat(gym.latitude);
+        const lng = parseFloat(gym.longitude);
+        if (isNaN(lat) || isNaN(lng)) return '';
+        let url = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(lat + ',' + lng)}`;
+        if (userCoords && !isNaN(userCoords.lat) && !isNaN(userCoords.lng)) {
+            url += `&origin=${encodeURIComponent(userCoords.lat + ',' + userCoords.lng)}`;
+        }
+        return url;
+    }
+
     function buildModalHtml(gym) {
         const classCount = gym.classes ? gym.classes.length : 0;
         const planCount = gym.plans ? gym.plans.length : 0;
@@ -681,20 +695,6 @@ const FT_CSRF_TOKEN = FT_CONFIG.csrfToken || (document.querySelector('meta[name=
             if (hasGSAP) {
                 gsap.fromTo(cardList, { opacity: 0.6, scale: 0.98 }, { opacity: 1, scale: 1, duration: 0.35, stagger: 0.05, ease: 'power2.out' });
             }
-        }
-
-        let userCoords = null;
-
-        function buildDirectionsUrl(gym) {
-            if (!gym || !gym.latitude || !gym.longitude) return '';
-            const lat = parseFloat(gym.latitude);
-            const lng = parseFloat(gym.longitude);
-            if (isNaN(lat) || isNaN(lng)) return '';
-            let url = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(lat + ',' + lng)}`;
-            if (userCoords && !isNaN(userCoords.lat) && !isNaN(userCoords.lng)) {
-                url += `&origin=${encodeURIComponent(userCoords.lat + ',' + userCoords.lng)}`;
-            }
-            return url;
         }
 
         function applyUserLocation(pos) {

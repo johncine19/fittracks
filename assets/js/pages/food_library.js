@@ -1442,6 +1442,36 @@ if (document.readyState === 'loading') {
 
 // ========================================================
 // Batch Selection & Multi-Food Import System
+let foodImportPending = false;
+
+document.addEventListener('submit', (event) => {
+    const action = event.target.elements.namedItem('action')?.value;
+    if (event.defaultPrevented || !['import_food', 'import_selected_foods', 'import_all_platform_foods'].includes(action)) return;
+    if (foodImportPending) {
+        event.preventDefault();
+        return;
+    }
+
+    if (!window.Swal) return;
+    foodImportPending = true;
+    Swal.fire({
+        title: action === 'import_food' ? 'Importing food…' : 'Importing foods…',
+        text: 'Adding to your gym’s food library.',
+        showConfirmButton: false,
+        allowOutsideClick: false,
+        allowEscapeKey: false,
+        didOpen: () => Swal.showLoading()
+    });
+});
+
+// A browser history restore can bring back the page with the spinner open.
+window.addEventListener('pageshow', () => {
+    if (foodImportPending) {
+        foodImportPending = false;
+        Swal.close();
+    }
+});
+
 // ========================================================
 function onFoodItemCheckboxChange(cb, foodId) {
     const card = document.getElementById('food-card-' + foodId);
