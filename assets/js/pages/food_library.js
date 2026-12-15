@@ -634,6 +634,10 @@ function openAddFoodModal() {
                         <textarea name="ingredients" rows="4" placeholder="Sitaw / Yard-long beans — 150 g&#10;Firm tofu — 100 g&#10;Quinoa — 1/2 cup&#10;Garlic — 2 cloves&#10;Soy sauce — 1 tbsp&#10;Vinegar — 1 tbsp&#10;Cooking oil — 1 tsp" class="swal-form-control" style="margin-top: 4px; min-height: 90px; font-family: monospace, sans-serif; font-size: 12px; resize: vertical;"></textarea>
                     </label>
 
+                    <label class="swal-field-label" style="margin-top: 4px;">Nutrition Source / Reference
+                        <input type="text" name="nutrition_source" maxlength="255" placeholder="e.g., USDA FoodData Central (FDC), FNRI" class="swal-form-control" style="margin-top: 4px;">
+                    </label>
+
                     <label class="swal-field-label" style="margin-top: 4px;">Nutritional Highlights & Member Guidance Note
                         <textarea name="recipe_desc" rows="2" placeholder="Nutritional highlights, health benefits, or member diet guidance..." class="swal-form-control" style="margin-top: 4px; min-height: 60px; resize: vertical;"></textarea>
                     </label>
@@ -761,9 +765,8 @@ function openEditFoodModal(food) {
                     <div class="swal-card-box">
                         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
                             <span style="font-size: 12px; font-weight: 700; color: var(--lime);">Meal Image</span>
-                            <button type="button" onclick="Swal.close(); openFoodPhotoModal(${food.food_id}, ${JSON.stringify(food.name)}, ${JSON.stringify(food.meal_type)}, ${JSON.stringify(food.image_url || '')}, ${JSON.stringify(food.image_url || '')});" style="background: rgba(132, 204, 22, 0.15); border: 1px solid rgba(132, 204, 22, 0.3); color: var(--lime); font-size: 11px; font-weight: 700; border-radius: 4px; padding: 4px 9px; cursor: pointer; display: inline-flex; align-items: center; gap: 5px;">
+                            <button type="button" aria-label="Open Photo Studio" id="editFoodPhotoStudio" style="background: rgba(132, 204, 22, 0.15); border: 1px solid rgba(132, 204, 22, 0.3); color: var(--lime); font-size: 11px; font-weight: 700; border-radius: 4px; padding: 4px 9px; cursor: pointer; display: inline-flex; align-items: center; gap: 5px;">
                                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
-                                <span>Open Photo Studio</span>
                             </button>
                         </div>
                         <label style="display: block; font-size: 11.5px; color: var(--muted); margin-bottom: 4px; font-weight: 600;">Upload New Photo (ImageKit):</label>
@@ -778,6 +781,10 @@ function openEditFoodModal(food) {
                             e.g. <span class="swal-hint-code">Sitaw — 150 g</span> or <span class="swal-hint-code">Garlic — 2 cloves (optional)</span>
                         </span>
                         <textarea name="ingredients" rows="4" placeholder="Sitaw / Yard-long beans — 150 g&#10;Firm tofu — 100 g&#10;Quinoa — 1/2 cup&#10;Garlic — 2 cloves" class="swal-form-control" style="margin-top: 4px; min-height: 90px; font-family: monospace, sans-serif; font-size: 12px; resize: vertical;">${escapeHtml(food.ingredients_text || '')}</textarea>
+                    </label>
+
+                    <label class="swal-field-label" style="margin-top: 4px;">Nutrition Source / Reference
+                        <input type="text" name="nutrition_source" maxlength="255" value="${escapeHtml(food.nutrition_source || '')}" placeholder="e.g., USDA FoodData Central (FDC), FNRI" class="swal-form-control" style="margin-top: 4px;">
                     </label>
 
                     <label class="swal-field-label" style="margin-top: 4px;">Nutritional Highlights & Member Guidance Note
@@ -795,6 +802,13 @@ function openEditFoodModal(food) {
         confirmButtonText: 'Update Food Item',
         confirmButtonColor: 'var(--lime-dark)',
         cancelButtonColor: 'var(--line)',
+        didOpen: (popup) => {
+            popup.querySelector('#editFoodPhotoStudio').addEventListener('click', () => {
+                Swal.close();
+                const imageUrl = food.image_url || '';
+                openFoodPhotoModal(food.food_id, food.name, food.meal_type, imageUrl, imageUrl);
+            });
+        },
         preConfirm: () => {
             const form = document.getElementById('editFoodForm');
             if (!form.name.value.trim()) {
@@ -831,6 +845,8 @@ function confirmApproveFood(foodId, foodName, returnTab = 'verifications', expec
     const csrfToken = (window.FOOD_LIBRARY_CONFIG && window.FOOD_LIBRARY_CONFIG.csrfToken)
         ? window.FOOD_LIBRARY_CONFIG.csrfToken
         : (document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '');
+    const mappedFood = (typeof FT_FOODS_MAP !== 'undefined' && (FT_FOODS_MAP[foodId] || FT_FOODS_MAP[String(foodId)])) || null;
+    const existingNutritionSource = mappedFood && mappedFood.nutrition_source ? String(mappedFood.nutrition_source) : '';
 
     if (typeof Swal !== 'undefined') {
         Swal.fire({
@@ -843,6 +859,8 @@ function confirmApproveFood(foodId, foodName, returnTab = 'verifications', expec
                         <span id="swal_creds_counter" style="font-size:11px; color:var(--muted);">0 / 160</span>
                     </div>
                     <input id="swal_reviewer_creds" type="text" maxlength="160" class="swal2-input" style="margin:0 0 10px 0; width:100%; box-sizing:border-box; font-size:13px;" placeholder="e.g., Julie Ann Albutra — BSIT Food Tech, QA">
+                    <label for="swal_nutrition_source" style="display:block; font-size:12px; color:var(--muted); margin-bottom:4px;">Nutrition Source <span style="opacity:0.85;">(required if not yet documented)</span></label>
+                    <input id="swal_nutrition_source" type="text" maxlength="255" class="swal2-input" value="${escapeHtml(existingNutritionSource)}" style="margin:0 0 10px 0; width:100%; box-sizing:border-box; font-size:13px;" placeholder="e.g., USDA FoodData Central (FDC) / FNRI">
                     <label for="swal_review_notes" style="display:block; font-size:12px; color:var(--muted); margin-bottom:4px;">Review Notes &amp; Nutrition Reference <span style="opacity:0.85;">(mandatory for Halal / Allergy claims)</span></label>
                     <textarea id="swal_review_notes" class="swal2-textarea" style="margin:0; width:100%; box-sizing:border-box; height:78px; font-size:13px;" placeholder="e.g., Nutrition reference: USDA FoodData Central (FDC). Verified ingredient portions, sourcing/label checks, and cross-contact review..."></textarea>
                 </div>
@@ -873,6 +891,7 @@ function confirmApproveFood(foodId, foodName, returnTab = 'verifications', expec
             },
             preConfirm: () => {
                 const credentials = (document.getElementById('swal_reviewer_creds')?.value || '').trim();
+                const nutritionSource = (document.getElementById('swal_nutrition_source')?.value || '').trim();
                 const notes = (document.getElementById('swal_review_notes')?.value || '').trim();
                 if (credentials.length < 3) {
                     Swal.showValidationMessage('Reviewer credentials/qualifications are required.');
@@ -880,6 +899,7 @@ function confirmApproveFood(foodId, foodName, returnTab = 'verifications', expec
                 }
                 return {
                     credentials: credentials,
+                    nutritionSource: nutritionSource,
                     notes: notes,
                     expectedRecipeVersion: expectedRecipeVersion
                 };
@@ -974,6 +994,9 @@ function submitFoodVerificationForm(action, foodId, returnTab, csrfToken, reject
     if (reviewMeta && typeof reviewMeta === 'object') {
         if (reviewMeta.credentials) {
             html += `<input type="hidden" name="reviewer_credentials" value="${escapeHtml(reviewMeta.credentials)}">`;
+        }
+        if (reviewMeta.nutritionSource) {
+            html += `<input type="hidden" name="nutrition_source" value="${escapeHtml(reviewMeta.nutritionSource)}">`;
         }
         if (reviewMeta.notes) {
             html += `<input type="hidden" name="review_notes" value="${escapeHtml(reviewMeta.notes)}">`;

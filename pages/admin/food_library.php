@@ -692,6 +692,12 @@ function approve_food_item_with_audit(PDO $pdo, int $foodId, int $reviewerUserId
         $reviewerCreds = array_key_exists('reviewer_credentials', $reviewData)
             ? trim((string) $reviewData['reviewer_credentials'])
             : trim((string) ($foodRow['reviewer_credentials'] ?? ''));
+        $incomingNutritionSource = array_key_exists('nutrition_source', $reviewData)
+            ? trim((string) $reviewData['nutrition_source'])
+            : '';
+        $finalNutritionSource = $incomingNutritionSource !== ''
+            ? $incomingNutritionSource
+            : trim((string) ($foodRow['nutrition_source'] ?? ''));
 
         // Guard against SQLSTATE[22001] truncation if the DB column is still VARCHAR(160)
         $credsMaxLen = 500;
@@ -721,6 +727,7 @@ function approve_food_item_with_audit(PDO $pdo, int $foodId, int $reviewerUserId
 
         $candidateFood = array_merge($foodRow, [
             'dietary_restriction'  => $canonicalPrimaryRestriction,
+            'nutrition_source'     => $finalNutritionSource !== '' ? $finalNutritionSource : null,
             'review_notes'         => $reviewNotes,
             'reviewer_credentials' => $reviewerCreds,
         ]);
@@ -751,9 +758,9 @@ function approve_food_item_with_audit(PDO $pdo, int $foodId, int $reviewerUserId
         sort($oldTags);
         $approvedVersion = $currentVersion + (($oldTags !== $finalTags || normalize_dietary_restriction_slug((string) ($foodRow['dietary_restriction'] ?? 'none')) !== $canonicalPrimaryRestriction) ? 1 : 0);
         $approvedAt = date('Y-m-d H:i:s');
-        $upd = $pdo->prepare("
-            UPDATE food_items
-            SET dietary_restriction = ?,
+        $hasNutritionSourceCol = function_exists('food_items_has_column') && food_items_has_column($pdo, 'nutrition_source');
+        $setSql = "
+                dietary_restriction = ?,
                 recipe_version = ?,
                 verification_status = 'verified',
                 verified_at = ?,
@@ -762,9 +769,8 @@ function approve_food_item_with_audit(PDO $pdo, int $foodId, int $reviewerUserId
                 review_notes = ?,
                 reviewer_credentials = ?,
                 rejection_reason = NULL
-            WHERE food_id = ? AND (recipe_version = ? OR (? = 1 AND recipe_version IS NULL))
-        ");
-        $upd->execute([
+        ";
+        $updParams = [
             $canonicalPrimaryRestriction,
             $approvedVersion,
             $approvedAt,
@@ -772,10 +778,21 @@ function approve_food_item_with_audit(PDO $pdo, int $foodId, int $reviewerUserId
             $approvedVersion,
             $reviewNotes !== '' ? $reviewNotes : null,
             $reviewerCreds,
-            $foodId,
-            $currentVersion,
-            $currentVersion,
-        ]);
+        ];
+        if ($hasNutritionSourceCol && $finalNutritionSource !== '') {
+            $setSql .= ",\n                nutrition_source = ?";
+            $updParams[] = $finalNutritionSource;
+        }
+        $updParams[] = $foodId;
+        $updParams[] = $currentVersion;
+        $updParams[] = $currentVersion;
+
+        $upd = $pdo->prepare("
+            UPDATE food_items
+            SET {$setSql}
+            WHERE food_id = ? AND (recipe_version = ? OR (? = 1 AND recipe_version IS NULL))
+        ");
+        $upd->execute($updParams);
         if ($upd->rowCount() === 0) {
             if ($ownsTx) $pdo->rollBack();
             return ['success' => false, 'conflict' => true, 'error' => 'Food was edited concurrently during approval; rolled back.'];
@@ -1028,12 +1045,16 @@ function food_library_page(): void
             $foodId = (int) post('food_id');
             $reviewNotes = trim((string) post('review_notes'));
             $reviewerCreds = trim((string) post('reviewer_credentials'));
+            $nutritionSource = trim((string) post('nutrition_source'));
             $expectedVer = (int) post('expected_recipe_version');
 
             $approvePayload = [
                 'review_notes'         => $reviewNotes,
                 'reviewer_credentials' => $reviewerCreds,
             ];
+            if ($nutritionSource !== '') {
+                $approvePayload['nutrition_source'] = $nutritionSource;
+            }
             if ($expectedVer > 0) {
                 $approvePayload['expected_recipe_version'] = $expectedVer;
             }
