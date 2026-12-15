@@ -287,10 +287,73 @@ function isDietaryCompatible(foodRestriction, targetRestriction) {
 
 let selectedLocalFoodObj = null;
 
+function syncServingPillsUI(servings) {
+    document.querySelectorAll('#serving_pills_row .serving-pill').forEach(btn => {
+        const val = parseFloat(btn.getAttribute('data-servings'));
+        btn.classList.toggle('is-active', !isNaN(val) && Math.abs(val - servings) < 0.01);
+    });
+}
+
+function setCatalogServings(val) {
+    const servingsInput = document.getElementById('meal_servings');
+    if (servingsInput) {
+        servingsInput.value = String(val);
+    }
+    syncServingPillsUI(val);
+    onCatalogServingsChange();
+}
+
+function updateCatalogPreviewCard(item, servings) {
+    const previewCard = document.getElementById('catalog_selected_preview');
+    if (!previewCard || !item) return;
+
+    const baseCals = parseFloat(item.calories) || 0;
+    const basePro  = parseFloat(item.protein_g) || 0;
+    const baseCarb = parseFloat(item.carbs_g) || 0;
+    const baseFat  = parseFloat(item.fat_g) || 0;
+
+    const scaledCals = Math.round(baseCals * servings);
+    const scaledPro  = Math.round(basePro * servings * 10) / 10;
+    const scaledCarb = Math.round(baseCarb * servings * 10) / 10;
+    const scaledFat  = Math.round(baseFat * servings * 10) / 10;
+
+    const baseServing = item.serving_size || '1 serving';
+    const portionText = Math.abs(servings - 1) < 0.01 ? baseServing : `${servings}× ${baseServing}`;
+
+    const imgEl = document.getElementById('preview_dish_img');
+    const nameEl = document.getElementById('preview_dish_name');
+    const portionEl = document.getElementById('preview_dish_portion');
+    const calsEl = document.getElementById('preview_dish_cals');
+    const pEl = document.getElementById('preview_dish_p');
+    const cEl = document.getElementById('preview_dish_c');
+    const fEl = document.getElementById('preview_dish_f');
+
+    const imgSrc = item.image || item.image_url || '';
+    if (imgEl) {
+        if (imgSrc) {
+            imgEl.src = imgSrc;
+            imgEl.style.display = 'block';
+        } else {
+            imgEl.style.display = 'none';
+        }
+    }
+    if (nameEl) nameEl.textContent = item.name || 'Selected Dish';
+    if (portionEl) portionEl.textContent = portionText;
+    if (calsEl) calsEl.textContent = scaledCals;
+    if (pEl) pEl.textContent = `${scaledPro}g`;
+    if (cEl) cEl.textContent = `${scaledCarb}g`;
+    if (fEl) fEl.textContent = `${scaledFat}g`;
+
+    syncServingPillsUI(servings);
+    previewCard.style.display = 'flex';
+}
+
 function toggleCustomProfessionalMode(isCustom) {
     const modeInput = document.getElementById('meal_entry_mode');
     const foodIdInput = document.getElementById('selected_food_id');
-    const servingsWrap = document.getElementById('catalog_servings_wrap');
+    const previewCard = document.getElementById('catalog_selected_preview');
+    const customFieldsWrap = document.getElementById('custom_entry_fields_wrap');
+    const foodItemsInput = document.getElementById('meal_food_items');
     const pInput = document.getElementById('calc_p');
     const cInput = document.getElementById('calc_c');
     const fInput = document.getElementById('calc_f');
@@ -303,7 +366,9 @@ function toggleCustomProfessionalMode(isCustom) {
         selectedLocalFoodObj = null;
         if (foodIdInput) foodIdInput.value = '';
         if (modeInput) modeInput.value = 'custom_professional';
-        if (servingsWrap) servingsWrap.style.display = 'none';
+        if (previewCard) previewCard.style.display = 'none';
+        if (customFieldsWrap) customFieldsWrap.style.display = 'flex';
+        if (foodItemsInput) foodItemsInput.setAttribute('required', 'required');
         if (clearBtn) clearBtn.style.display = 'none';
         if (triggerLabel) {
             const typeName = mealTypeSelect ? mealTypeSelect.value : 'dish';
@@ -319,6 +384,11 @@ function toggleCustomProfessionalMode(isCustom) {
         updateMacros();
     } else {
         if (modeInput) modeInput.value = 'catalog';
+        if (customFieldsWrap) customFieldsWrap.style.display = 'none';
+        if (foodItemsInput) foodItemsInput.removeAttribute('required');
+        if (previewCard && selectedLocalFoodObj) {
+            previewCard.style.display = 'flex';
+        }
     }
 }
 
@@ -349,6 +419,7 @@ function onCatalogServingsChange() {
         const prefix = Math.abs(servings - 1) < 0.01 ? baseServing : `${servings}x ${baseServing}`;
         foodItemsInput.value = `${prefix} of ${selectedLocalFoodObj.name}`;
     }
+    updateCatalogPreviewCard(selectedLocalFoodObj, servings);
 }
 
 let selectedLocalFoodId = null;
@@ -464,13 +535,14 @@ function clearLocalFoodSelection(event) {
     selectedLocalFoodObj = null;
     const foodIdInput = document.getElementById('selected_food_id');
     const modeInput = document.getElementById('meal_entry_mode');
-    const servingsWrap = document.getElementById('catalog_servings_wrap');
+    const previewCard = document.getElementById('catalog_selected_preview');
     const servingsInput = document.getElementById('meal_servings');
     const customToggle = document.getElementById('toggle_custom_professional_entry');
     if (foodIdInput) foodIdInput.value = '';
     if (modeInput) modeInput.value = (customToggle && customToggle.checked) ? 'custom_professional' : 'catalog';
-    if (servingsWrap) servingsWrap.style.display = 'none';
+    if (previewCard) previewCard.style.display = 'none';
     if (servingsInput) servingsInput.value = '1';
+    syncServingPillsUI(1);
 
     const triggerLabel = document.getElementById('food_trigger_label');
     const clearBtn = document.getElementById('food_trigger_clear');
@@ -622,16 +694,17 @@ function selectFoodItem(item, syncMealType = true) {
     selectedLocalFoodObj = item;
     const foodIdInput = document.getElementById('selected_food_id');
     const modeInput = document.getElementById('meal_entry_mode');
-    const servingsWrap = document.getElementById('catalog_servings_wrap');
+    const customFieldsWrap = document.getElementById('custom_entry_fields_wrap');
     const servingsInput = document.getElementById('meal_servings');
     const customToggle = document.getElementById('toggle_custom_professional_entry');
     if (foodIdInput) foodIdInput.value = item.food_id || '';
     if (modeInput) modeInput.value = 'catalog';
     if (customToggle) customToggle.checked = false;
-    if (servingsWrap) servingsWrap.style.display = 'block';
+    if (customFieldsWrap) customFieldsWrap.style.display = 'none';
     if (servingsInput) servingsInput.value = '1';
 
     const foodItemsInput = document.getElementById('meal_food_items');
+    if (foodItemsInput) foodItemsInput.removeAttribute('required');
     const pInput = document.getElementById('calc_p');
     const cInput = document.getElementById('calc_c');
     const fInput = document.getElementById('calc_f');
@@ -655,6 +728,8 @@ function selectFoodItem(item, syncMealType = true) {
     if (fInput) { fInput.value = fat; fInput.readOnly = true; }
     if (calsInput) calsInput.value = cals;
     if (imgInput) imgInput.value = img;
+
+    updateCatalogPreviewCard(item, 1);
 
     if (syncMealType && item.meal_type) {
         selectMealType(item.meal_type);
@@ -748,13 +823,24 @@ function syncTargetDaysUI() {
 function quickSelectMealSlot(dayNum, mealType) {
     switchDay(dayNum);
     setTargetDaysPreset('active');
+    const customToggle = document.getElementById('toggle_custom_professional_entry');
+    if (customToggle && customToggle.checked) {
+        customToggle.checked = false;
+        toggleCustomProfessionalMode(false);
+    }
     selectMealType(mealType);
     const wrap = document.getElementById('wrap_local_food');
+    const trigger = document.getElementById('food_dropdown_trigger');
     if (wrap) {
         wrap.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        if (trigger) {
+            trigger.classList.remove('is-pulsing');
+            void trigger.offsetWidth;
+            trigger.classList.add('is-pulsing');
+        }
         setTimeout(() => {
             toggleCustomSelect('food', true);
-        }, 300);
+        }, 180);
     }
 }
 

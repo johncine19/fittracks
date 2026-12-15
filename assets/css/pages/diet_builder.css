@@ -885,3 +885,278 @@ html {
     display: inline-block;
     line-height: 1;
 }
+
+
+/* =====================================================================
+ * Diet Builder UX Upgrades (Presets, Preview Card, Serving Multiplier,
+ * Daily Target Progress Bar, Day Status Dots, Empty-State Copy Bar)
+ * ===================================================================== */
+
+.day-presets-row {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 5px;
+}
+.day-presets-row .btn-day-preset {
+    width: 100%;
+    text-align: center;
+    padding: 5px 4px;
+    font-size: 11px;
+    white-space: nowrap;
+}
+
+/* Selected Catalog Dish Preview Card */
+.catalog-preview-card {
+    background: var(--bg);
+    border: 1px solid var(--diet-accent-border);
+    border-radius: 10px;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+.catalog-preview-top {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+}
+.catalog-preview-thumb {
+    width: 44px;
+    height: 44px;
+    border-radius: 8px;
+    object-fit: cover;
+    flex-shrink: 0;
+    border: 1px solid var(--diet-border);
+    background: var(--surface);
+}
+.catalog-preview-info {
+    min-width: 0;
+    flex: 1;
+}
+.catalog-preview-name {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.catalog-preview-portion {
+    font-size: 11.5px;
+    color: var(--diet-muted);
+    margin-top: 2px;
+}
+.catalog-preview-macros {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+.preview-macro-pill {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--diet-muted);
+    background: var(--surface);
+    border: 1px solid var(--diet-border);
+    padding: 3px 8px;
+    border-radius: 999px;
+}
+.preview-macro-pill strong {
+    color: var(--ink);
+}
+.preview-macro-pill.is-cal {
+    background: var(--diet-accent-tint);
+    border-color: var(--diet-accent-border);
+    color: var(--diet-accent);
+}
+.preview-macro-pill.is-cal strong {
+    color: var(--diet-accent);
+}
+
+/* Quick Serving Multiplier */
+.serving-multiplier-wrap {
+    border-top: 1px dashed var(--diet-border);
+    padding-top: 9px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.serving-multiplier-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--diet-muted);
+}
+.serving-custom-input-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    background: var(--surface);
+    border: 1px solid var(--diet-border);
+    border-radius: 6px;
+    padding: 2px 6px;
+    font-size: 11.5px;
+    font-weight: 700;
+    color: var(--diet-muted);
+}
+.serving-custom-input-wrap input {
+    width: 44px;
+    border: none;
+    background: transparent;
+    color: var(--ink);
+    font-size: 12px;
+    font-weight: 700;
+    text-align: right;
+    outline: none;
+    padding: 0;
+}
+.serving-pills-row {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 5px;
+}
+.serving-pill {
+    padding: 6px 4px;
+    border-radius: 7px;
+    border: 1px solid var(--diet-border);
+    background: var(--surface);
+    color: var(--ink);
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.15s ease;
+}
+.serving-pill:hover {
+    border-color: var(--diet-accent);
+    color: var(--diet-accent);
+}
+.serving-pill.is-active {
+    background: var(--diet-accent-tint);
+    border-color: var(--diet-accent);
+    color: var(--diet-accent);
+}
+
+/* Day Tab Status Dots */
+.day-status-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    display: inline-block;
+    flex-shrink: 0;
+}
+.day-status-dot.is-empty {
+    background: var(--diet-border);
+}
+.day-status-dot.is-partial {
+    background: #38bdf8;
+}
+.day-status-dot.is-on-target {
+    background: var(--diet-accent);
+    box-shadow: 0 0 6px var(--diet-accent-border);
+}
+.day-status-dot.is-over {
+    background: #f59e0b;
+}
+
+/* Daily Calorie Target Progress Bar */
+.diet-target-progress {
+    margin-bottom: 16px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: var(--bg);
+    border: 1px solid var(--diet-border);
+}
+.diet-target-progress-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 7px;
+    font-size: 12px;
+}
+.diet-target-label {
+    font-weight: 700;
+    color: var(--ink);
+}
+.diet-target-stats {
+    color: var(--diet-muted);
+    font-weight: 600;
+}
+.diet-target-stats strong {
+    color: var(--ink);
+}
+.diet-target-sep {
+    margin: 0 4px;
+    opacity: 0.45;
+}
+.diet-target-progress.is-on-target .diet-target-delta {
+    color: var(--diet-accent);
+    font-weight: 700;
+}
+.diet-target-progress.is-over .diet-target-delta {
+    color: #f59e0b;
+    font-weight: 700;
+}
+.diet-target-track {
+    height: 7px;
+    width: 100%;
+    border-radius: 999px;
+    background: var(--surface);
+    border: 1px solid var(--diet-border);
+    overflow: hidden;
+}
+.diet-target-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: #38bdf8;
+    transition: width 0.35s ease;
+}
+.diet-target-progress.is-on-target .diet-target-fill {
+    background: var(--diet-accent);
+}
+.diet-target-progress.is-over .diet-target-fill {
+    background: #f59e0b;
+}
+
+/* Empty-State Quick Copy From Another Day */
+.empty-copy-from-row {
+    margin-top: 14px;
+    padding-top: 12px;
+    border-top: 1px dashed var(--diet-border);
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    font-size: 11.5px;
+    color: var(--diet-muted);
+    font-weight: 600;
+}
+.btn-empty-copy-day {
+    padding: 4px 10px;
+    border-radius: 6px;
+    border: 1px solid var(--diet-border);
+    background: var(--surface);
+    color: var(--ink);
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s ease;
+}
+.btn-empty-copy-day:hover {
+    border-color: var(--diet-accent);
+    color: var(--diet-accent);
+}
+
+/* Subtle pulse when quick-add opens the Food Library trigger */
+@keyframes dietTriggerPulse {
+    0% { box-shadow: 0 0 0 0 var(--diet-accent-border); }
+    70% { box-shadow: 0 0 0 8px rgba(132, 204, 22, 0); }
+    100% { box-shadow: 0 0 0 0 rgba(132, 204, 22, 0); }
+}
+.custom-food-trigger.is-pulsing {
+    animation: dietTriggerPulse 0.65s ease-out;
+}

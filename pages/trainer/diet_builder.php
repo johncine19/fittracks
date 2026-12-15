@@ -1230,27 +1230,25 @@ function diet_builder_page(): void
             <p style="color: var(--diet-muted, var(--muted)); font-size: 13px; margin: 6px 0 0;">Manage daily meals, nutrition, and macro targets tailored to this member.</p>
         </div>
         <div class="diet-actions-wrap">
-            <a href="index.php?page=progress&member_user_id=<?= (int)$memberId ?>&tab=nutrition" class="diet-action-btn diet-btn-food-diary" title="View member's logged meals and macro history"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8h1a4 4 0 0 1 0 8h-1M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8zM6 1v3M10 1v3M14 1v3"/></svg><span>Food Diary</span></a>
             <a href="<?= h($backUrl) ?>" class="diet-action-btn diet-btn-back" onclick="return handleBackClick(this, event, <?= count($mealsRaw) ?>, <?= $hasActivePlan ? 'true' : 'false' ?>);" title="Go back">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
                 <span>Back</span>
             </a>
+            <a href="index.php?page=progress&member_user_id=<?= (int)$memberId ?>&tab=nutrition" class="diet-action-btn diet-btn-food-diary" aria-label="Food Diary" title="View member's logged meals and macro history"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8h1a4 4 0 0 1 0 8h-1M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8zM6 1v3M10 1v3M14 1v3"/></svg></a>
             <?php if ($hasActivePlan): ?>
             <form method="post" id="form-discard-draft" style="margin:0;">
                 <?= csrf_field() ?>
                 <input type="hidden" name="action" value="discard_draft">
-                <button type="button" class="diet-action-btn diet-btn-discard" onclick="confirmDiscardDraft(this, event);" title="Discard draft edits and revert to the member's active plan">
+                <button type="button" class="diet-action-btn diet-btn-discard" aria-label="Discard Draft" onclick="confirmDiscardDraft(this, event);" title="Discard draft edits and revert to the member's active plan">
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M10 11v6M14 11v6"/></svg>
-                    <span>Discard Draft</span>
                 </button>
             </form>
             <?php endif; ?>
             <form method="post" style="margin:0;">
                 <?= csrf_field() ?>
                 <input type="hidden" name="action" value="generate_plan">
-                <button type="button" class="diet-action-btn diet-btn-generate" onclick="confirmGeneratePlan(this, event);" title="Auto-generate an optimized 7-day meal plan">
+                <button type="button" class="diet-action-btn diet-btn-generate" aria-label="Generate Plan" onclick="confirmGeneratePlan(this, event);" title="Auto-generate an optimized 7-day meal plan">
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/></svg>
-                    <span>Generate Plan</span>
                 </button>
             </form>
             <form method="post" style="margin:0;">
@@ -1296,12 +1294,12 @@ function diet_builder_page(): void
                         <?php endforeach; ?>
                     </div>
 
-                    <!-- Quick Preset Buttons -->
-                    <div style="display: flex; gap: 5px; flex-wrap: wrap;">
-                        <button type="button" class="btn-day-preset" onclick="setTargetDaysPreset('active')">Current Day</button>
-                        <button type="button" class="btn-day-preset" onclick="setTargetDaysPreset('weekdays')">Weekdays (M-F)</button>
-                        <button type="button" class="btn-day-preset" onclick="setTargetDaysPreset('all')">All 7 Days</button>
-                        <button type="button" class="btn-day-preset" onclick="setTargetDaysPreset('weekend')">Weekend</button>
+                    <!-- Quick Preset Buttons (single compact row) -->
+                    <div class="day-presets-row">
+                        <button type="button" class="btn-day-preset" onclick="setTargetDaysPreset('active')" title="Apply to currently viewed day">This Day</button>
+                        <button type="button" class="btn-day-preset" onclick="setTargetDaysPreset('weekdays')" title="Apply to Monday–Friday">Weekdays</button>
+                        <button type="button" class="btn-day-preset" onclick="setTargetDaysPreset('weekend')" title="Apply to Saturday–Sunday">Weekend</button>
+                        <button type="button" class="btn-day-preset" onclick="setTargetDaysPreset('all')" title="Apply to all 7 days">All 7</button>
                     </div>
 
                     <!-- Hidden inputs container for selected days -->
@@ -1391,51 +1389,82 @@ function diet_builder_page(): void
                     </div>
                 </div>
 
-                <div id="catalog_servings_wrap" style="display: none;">
-                    <label style="display:block; font-size: 12px; font-weight: 600; color: var(--diet-muted); margin-bottom: 4px;">Servings (0.25 – 5.0)</label>
-                    <input type="number" name="servings" id="meal_servings" value="1" min="0.25" max="5" step="0.25" oninput="onCatalogServingsChange()" style="width: 100%; box-sizing: border-box; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--diet-border); background: var(--bg); color: var(--ink); font-size: 13px;">
+                <!-- Compact Selected Catalog Dish Preview + Quick Serving Multiplier -->
+                <div id="catalog_selected_preview" class="catalog-preview-card" style="display: none;">
+                    <div class="catalog-preview-top">
+                        <img id="preview_dish_img" class="catalog-preview-thumb" src="" alt="" style="display: none;">
+                        <div class="catalog-preview-info">
+                            <div class="catalog-preview-name" id="preview_dish_name">—</div>
+                            <div class="catalog-preview-portion" id="preview_dish_portion">1 serving</div>
+                        </div>
+                    </div>
+                    <div class="catalog-preview-macros">
+                        <span class="preview-macro-pill is-cal"><strong id="preview_dish_cals">0</strong> kcal</span>
+                        <span class="preview-macro-pill">P: <strong id="preview_dish_p">0g</strong></span>
+                        <span class="preview-macro-pill">C: <strong id="preview_dish_c">0g</strong></span>
+                        <span class="preview-macro-pill">F: <strong id="preview_dish_f">0g</strong></span>
+                    </div>
+                    <div id="catalog_servings_wrap" class="serving-multiplier-wrap">
+                        <div class="serving-multiplier-head">
+                            <span>Serving Size</span>
+                            <div class="serving-custom-input-wrap" title="Custom serving multiplier (0.25 – 5.0)">
+                                <input type="number" name="servings" id="meal_servings" value="1" min="0.25" max="5" step="0.25" oninput="onCatalogServingsChange()">
+                                <span>×</span>
+                            </div>
+                        </div>
+                        <div class="serving-pills-row" id="serving_pills_row">
+                            <button type="button" class="serving-pill" data-servings="0.5" onclick="setCatalogServings(0.5)">0.5×</button>
+                            <button type="button" class="serving-pill is-active" data-servings="1" onclick="setCatalogServings(1)">1×</button>
+                            <button type="button" class="serving-pill" data-servings="1.5" onclick="setCatalogServings(1.5)">1.5×</button>
+                            <button type="button" class="serving-pill" data-servings="2" onclick="setCatalogServings(2)">2×</button>
+                        </div>
+                    </div>
                 </div>
 
-                <div id="autofill_indicator" style="display: none; font-size: 11.5px; color: var(--diet-accent); margin-top: 6px; font-weight: 700; align-items: center; gap: 5px;">
+                <div id="autofill_indicator" style="display: none; font-size: 11.5px; color: var(--diet-accent); font-weight: 700; align-items: center; gap: 5px;">
                     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
                     <span id="autofill_indicator_text">Details & macros auto-filled!</span>
                 </div>
 
-                <div>
-                    <label style="display:block; font-size: 12px; font-weight: 600; color: var(--diet-muted); margin-bottom: 6px;">Meal Description / Portion</label>
-                    <textarea name="food_items" id="meal_food_items" required rows="2" placeholder="e.g. 200g Grilled Chicken Breast with Brown Rice" style="width: 100%; box-sizing: border-box; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--diet-border); background: var(--bg); color: var(--ink); font-size: 13px; resize: vertical; line-height: 1.4;"></textarea>
-                    <input type="hidden" name="image_url" id="meal_image_url" value="">
-                </div>
-                
-                <!-- Macro Inputs 2x2 Grid -->
-                <div>
-                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-                        <label style="font-size: 12px; font-weight: 600; color: var(--diet-muted); margin: 0;">Nutrition & Macros</label>
-                        <?php if ($memberTargetCals): ?>
-                            <span style="font-size: 11px; color: var(--diet-muted); font-weight: 600;" title="Member's daily target calories">
-                                Daily Target: <strong style="color: var(--diet-accent);"><?= number_format($memberTargetCals) ?> kcal</strong>
-                            </span>
-                        <?php endif; ?>
+                <input type="hidden" name="image_url" id="meal_image_url" value="">
+
+                <!-- Custom Coach Entry Fields (collapsed in verified catalog mode to keep sidebar compact) -->
+                <div id="custom_entry_fields_wrap" style="display: none; flex-direction: column; gap: 12px;">
+                    <div>
+                        <label style="display:block; font-size: 12px; font-weight: 600; color: var(--diet-muted); margin-bottom: 6px;">Meal Description / Portion</label>
+                        <textarea name="food_items" id="meal_food_items" rows="2" placeholder="e.g. 200g Grilled Chicken Breast with Brown Rice" style="width: 100%; box-sizing: border-box; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--diet-border); background: var(--bg); color: var(--ink); font-size: 13px; resize: vertical; line-height: 1.4;"></textarea>
                     </div>
-                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
-                        <div style="background: var(--bg); border: 1px dashed var(--diet-border); border-radius: 8px; padding: 8px 10px; opacity: 0.9;" title="Auto-calculated from Protein (4 kcal/g), Carbs (4 kcal/g), and Fat (9 kcal/g)">
-                            <span style="font-size: 11px; font-weight: 600; color: var(--diet-muted); display: flex; justify-content: space-between; align-items: center;">
-                                <span>Calories</span>
-                                <span style="font-size: 9.5px; font-weight: 700; opacity: 0.75; text-transform: uppercase;">Auto</span>
-                            </span>
-                            <input type="number" name="calories" id="calc_cals" min="0" step="any" value="0" readonly tabindex="-1" style="width: 100%; border: none; background: transparent; color: var(--diet-accent); font-size: 16px; font-weight: 700; outline: none; padding: 2px 0; cursor: default;">
+                    
+                    <!-- Macro Inputs 2x2 Grid -->
+                    <div>
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+                            <label style="font-size: 12px; font-weight: 600; color: var(--diet-muted); margin: 0;">Nutrition & Macros</label>
+                            <?php if ($memberTargetCals): ?>
+                                <span style="font-size: 11px; color: var(--diet-muted); font-weight: 600;" title="Member's daily target calories">
+                                    Daily Target: <strong style="color: var(--diet-accent);"><?= number_format($memberTargetCals) ?> kcal</strong>
+                                </span>
+                            <?php endif; ?>
                         </div>
-                        <div style="background: var(--bg); border: 1px solid var(--diet-border); border-radius: 8px; padding: 8px 10px;">
-                            <span style="font-size: 11px; font-weight: 600; color: var(--diet-muted); display: block;">Protein (g)</span>
-                            <input type="number" name="protein_g" id="calc_p" min="0" step="any" value="0" onfocus="this.select()" oninput="updateMacros()" style="width: 100%; border: none; background: transparent; color: var(--ink); font-size: 16px; font-weight: 600; outline: none; padding: 2px 0;">
-                        </div>
-                        <div style="background: var(--bg); border: 1px solid var(--diet-border); border-radius: 8px; padding: 8px 10px;">
-                            <span style="font-size: 11px; font-weight: 600; color: var(--diet-muted); display: block;">Carbs (g)</span>
-                            <input type="number" name="carbs_g" id="calc_c" min="0" step="any" value="0" onfocus="this.select()" oninput="updateMacros()" style="width: 100%; border: none; background: transparent; color: var(--ink); font-size: 16px; font-weight: 600; outline: none; padding: 2px 0;">
-                        </div>
-                        <div style="background: var(--bg); border: 1px solid var(--diet-border); border-radius: 8px; padding: 8px 10px;">
-                            <span style="font-size: 11px; font-weight: 600; color: var(--diet-muted); display: block;">Fat (g)</span>
-                            <input type="number" name="fat_g" id="calc_f" min="0" step="any" value="0" onfocus="this.select()" oninput="updateMacros()" style="width: 100%; border: none; background: transparent; color: var(--ink); font-size: 16px; font-weight: 600; outline: none; padding: 2px 0;">
+                        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+                            <div style="background: var(--bg); border: 1px dashed var(--diet-border); border-radius: 8px; padding: 8px 10px; opacity: 0.9;" title="Auto-calculated from Protein (4 kcal/g), Carbs (4 kcal/g), and Fat (9 kcal/g)">
+                                <span style="font-size: 11px; font-weight: 600; color: var(--diet-muted); display: flex; justify-content: space-between; align-items: center;">
+                                    <span>Calories</span>
+                                    <span style="font-size: 9.5px; font-weight: 700; opacity: 0.75; text-transform: uppercase;">Auto</span>
+                                </span>
+                                <input type="number" name="calories" id="calc_cals" min="0" step="any" value="0" readonly tabindex="-1" style="width: 100%; border: none; background: transparent; color: var(--diet-accent); font-size: 16px; font-weight: 700; outline: none; padding: 2px 0; cursor: default;">
+                            </div>
+                            <div style="background: var(--bg); border: 1px solid var(--diet-border); border-radius: 8px; padding: 8px 10px;">
+                                <span style="font-size: 11px; font-weight: 600; color: var(--diet-muted); display: block;">Protein (g)</span>
+                                <input type="number" name="protein_g" id="calc_p" min="0" step="any" value="0" onfocus="this.select()" oninput="updateMacros()" style="width: 100%; border: none; background: transparent; color: var(--ink); font-size: 16px; font-weight: 600; outline: none; padding: 2px 0;">
+                            </div>
+                            <div style="background: var(--bg); border: 1px solid var(--diet-border); border-radius: 8px; padding: 8px 10px;">
+                                <span style="font-size: 11px; font-weight: 600; color: var(--diet-muted); display: block;">Carbs (g)</span>
+                                <input type="number" name="carbs_g" id="calc_c" min="0" step="any" value="0" onfocus="this.select()" oninput="updateMacros()" style="width: 100%; border: none; background: transparent; color: var(--ink); font-size: 16px; font-weight: 600; outline: none; padding: 2px 0;">
+                            </div>
+                            <div style="background: var(--bg); border: 1px solid var(--diet-border); border-radius: 8px; padding: 8px 10px;">
+                                <span style="font-size: 11px; font-weight: 600; color: var(--diet-muted); display: block;">Fat (g)</span>
+                                <input type="number" name="fat_g" id="calc_f" min="0" step="any" value="0" onfocus="this.select()" oninput="updateMacros()" style="width: 100%; border: none; background: transparent; color: var(--ink); font-size: 16px; font-weight: 600; outline: none; padding: 2px 0;">
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -1452,16 +1481,38 @@ function diet_builder_page(): void
     <div style="min-width: 0; display: flex; flex-direction: column; gap: 16px;">
         <!-- Day Tabs Bar -->
         <div class="days-tabs-nav" style="display: flex; gap: 6px; overflow-x: auto; padding: 6px; background: var(--surface); border: 1px solid var(--diet-border); border-radius: 10px;">
-            <?php foreach ($daysMap as $dayNum => $dayName): 
+            <?php
+            $populatedDays = [];
+            foreach ($daysMap as $dn => $dnm) {
+                if (!empty($mealsByDay[$dn])) {
+                    $populatedDays[$dn] = $dnm;
+                }
+            }
+            foreach ($daysMap as $dayNum => $dayName): 
                 $dayMealCount = count($mealsByDay[$dayNum] ?? []);
-                $isDayExceeded = ($memberTargetCals !== null && ($dayTotals[$dayNum]['calories'] ?? 0) > $memberTargetCals);
+                $dayTabCals = (int) ($dayTotals[$dayNum]['calories'] ?? 0);
+                $isDayExceeded = ($memberTargetCals !== null && $dayTabCals > $memberTargetCals);
+                $dotClass = 'is-empty';
+                $dotTitle = 'No meals planned yet';
+                if ($dayMealCount > 0) {
+                    if ($isDayExceeded) {
+                        $dotClass = 'is-over';
+                        $dotTitle = number_format($dayTabCals) . ' kcal (over ' . number_format($memberTargetCals) . ' kcal target)';
+                    } elseif ($memberTargetCals !== null && $dayTabCals >= (int) round($memberTargetCals * 0.85)) {
+                        $dotClass = 'is-on-target';
+                        $dotTitle = number_format($dayTabCals) . ' / ' . number_format($memberTargetCals) . ' kcal (on target)';
+                    } else {
+                        $dotClass = 'is-partial';
+                        $dotTitle = $memberTargetCals !== null
+                            ? number_format($dayTabCals) . ' / ' . number_format($memberTargetCals) . ' kcal'
+                            : number_format($dayTabCals) . ' kcal';
+                    }
+                }
             ?>
                 <button type="button" class="tab-btn" data-day="<?= $dayNum ?>" onclick="switchDay(<?= $dayNum ?>)" style="flex: 1; padding: 10px 10px; border-radius: 8px; border: 1px solid transparent; background: transparent; color: var(--diet-muted); font-size: 13px; font-weight: 600; cursor: pointer; transition: all 0.2s; white-space: nowrap; display: flex; flex-direction: column; align-items: center; gap: 3px;">
-                    <span style="display: inline-flex; align-items: center; gap: 3px;">
+                    <span style="display: inline-flex; align-items: center; gap: 5px;">
+                        <span class="day-status-dot <?= $dotClass ?>" title="<?= h($dotTitle) ?>"></span>
                         <?= $dayName ?>
-                        <?php if ($isDayExceeded): ?>
-                            <span class="day-tab-warning-dot" title="Notice: Exceeds member daily target calories">⚠️</span>
-                        <?php endif; ?>
                     </span>
                     <span style="font-size: 11px; opacity: 0.75; font-weight: 500;"><?= $dayMealCount ?> <?= $dayMealCount === 1 ? 'meal' : 'meals' ?></span>
                 </button>
@@ -1517,6 +1568,33 @@ function diet_builder_page(): void
                     </div>
                 </div>
 
+                <?php if ($memberTargetCals !== null && $memberTargetCals > 0):
+                    $pct = min(100, (int) round(($dayCals / $memberTargetCals) * 100));
+                    $diff = $memberTargetCals - $dayCals;
+                    $barState = $dayCals > $memberTargetCals
+                        ? 'is-over'
+                        : ($dayCals >= (int) round($memberTargetCals * 0.85) ? 'is-on-target' : 'is-under');
+                    $deltaText = $dayCals > $memberTargetCals
+                        ? '+' . number_format($dayCals - $memberTargetCals) . ' kcal over target'
+                        : ($dayCals >= (int) round($memberTargetCals * 0.85)
+                            ? ($diff > 0 ? number_format($diff) . ' kcal left · On target' : 'Exact target ✓')
+                            : number_format($diff) . ' kcal remaining');
+                ?>
+                    <div class="diet-target-progress <?= $barState ?>">
+                        <div class="diet-target-progress-head">
+                            <span class="diet-target-label">Daily Calorie Target</span>
+                            <span class="diet-target-stats">
+                                <strong><?= number_format($dayCals) ?></strong> / <?= number_format($memberTargetCals) ?> kcal
+                                <span class="diet-target-sep">·</span>
+                                <span class="diet-target-delta"><?= h($deltaText) ?></span>
+                            </span>
+                        </div>
+                        <div class="diet-target-track">
+                            <div class="diet-target-fill" style="width: <?= $pct ?>%;"></div>
+                        </div>
+                    </div>
+                <?php endif; ?>
+
                 <?php if ($memberTargetCals !== null && $dayCals > $memberTargetCals): ?>
                     <div class="diet-day-alert-banner diet-day-alert-warning">
                         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="flex-shrink:0;"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
@@ -1538,6 +1616,16 @@ function diet_builder_page(): void
                                 </button>
                             <?php endforeach; ?>
                         </div>
+                        <?php if (!empty($populatedDays)): ?>
+                            <div class="empty-copy-from-row">
+                                <span>Or copy from:</span>
+                                <?php foreach ($populatedDays as $srcNum => $srcName): ?>
+                                    <button type="button" class="btn-empty-copy-day" onclick="submitCopyDayForm(<?= $srcNum ?>, [<?= $dayNum ?>], 1)">
+                                        Copy <?= h($srcName) ?> (<?= count($mealsByDay[$srcNum]) ?>)
+                                    </button>
+                                <?php endforeach; ?>
+                            </div>
+                        <?php endif; ?>
                     </div>
                 <?php else: ?>
                     <div style="display: flex; flex-direction: column; gap: 12px;">
