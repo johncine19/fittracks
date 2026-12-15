@@ -687,6 +687,7 @@ function openEditFoodModal(food) {
                 <input type="hidden" name="csrf_token" value="${FT_CSRF_TOKEN}">
                 <input type="hidden" name="action" value="edit">
                 <input type="hidden" name="food_id" value="${food.food_id}">
+                ${getFoodLibraryReturnInputsHtml()}
                 
                 <!-- TAB 1: General Info & Macros -->
                 <div id="swal-tab-panel-1" class="swal-tab-panel" style="display: flex;">
@@ -976,16 +977,32 @@ function promptRejectFood(foodId, foodName, returnTab = 'verifications', isCurre
     }
 }
 
+function getFoodLibraryReturnInputsHtml(explicitTab = null) {
+    const params = new URLSearchParams(window.location.search);
+    const activeTab = explicitTab || params.get('tab') || (window.FOOD_LIBRARY_CONFIG && window.FOOD_LIBRARY_CONFIG.activeTab) || 'library';
+    let html = `<input type="hidden" name="return_tab" value="${escapeHtml(activeTab)}">`;
+    if (activeTab === 'verifications') {
+        ['v_status', 'v_scope', 'v_gym', 'v_q', 'v_p'].forEach(key => {
+            const val = params.get(key);
+            if (val !== null && val !== '') {
+                html += `<input type="hidden" name="${key}" value="${escapeHtml(val)}">`;
+            }
+        });
+    }
+    return html;
+}
+
 function submitFoodVerificationForm(action, foodId, returnTab, csrfToken, rejectionReason = null, reviewMeta = null) {
     const form = document.createElement('form');
     form.method = 'POST';
-    form.action = 'index.php?page=food_library&tab=' + encodeURIComponent(returnTab);
+    const effectiveTab = returnTab || (new URLSearchParams(window.location.search)).get('tab') || 'verifications';
+    form.action = 'index.php?page=food_library&tab=' + encodeURIComponent(effectiveTab);
     form.style.display = 'none';
 
     let html = `
         <input type="hidden" name="csrf_token" value="${csrfToken}">
         <input type="hidden" name="action" value="${escapeHtml(action)}">
-        <input type="hidden" name="return_tab" value="${encodeURIComponent(returnTab)}">
+        ${getFoodLibraryReturnInputsHtml(effectiveTab)}
         <input type="hidden" name="food_id" value="${foodId}">
     `;
     if (rejectionReason !== null) {
@@ -1341,7 +1358,7 @@ function initMobileFoodTabDropdown() {
         items: items,
         onChange: function(item) {
             const tabId = (item && typeof item === 'object') ? item.id : item;
-            if (!tabId) return;
+            if (!tabId || tabId === activeTab) return;
             window.location.href = 'index.php?page=food_library&tab=' + encodeURIComponent(tabId);
         }
     });

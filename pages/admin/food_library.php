@@ -936,6 +936,26 @@ function food_library_page(): void
     if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         $postAction = post('action');
 
+        $buildFoodLibraryRedirect = static function (?string $explicitTab = null) use ($activeTab): string {
+            $tab = $explicitTab ?? trim((string) post('return_tab'));
+            if ($tab === '') {
+                $tab = $activeTab;
+            }
+            if (!in_array($tab, ['library', 'verifications', 'import'], true)) {
+                $tab = 'library';
+            }
+            $query = ['tab' => $tab];
+            if ($tab === 'verifications') {
+                foreach (['v_status', 'v_scope', 'v_gym', 'v_q', 'v_p'] as $k) {
+                    $val = trim((string) (post($k) !== '' ? post($k) : ($_GET[$k] ?? '')));
+                    if ($val !== '') {
+                        $query[$k] = $val;
+                    }
+                }
+            }
+            return 'food_library&' . http_build_query($query);
+        };
+
         if ($postAction === 'create') {
             $imageUrl = trim((string) post('image_url')) ?: null;
             if (isset($_FILES['food_image']) && !empty($_FILES['food_image']['tmp_name'])) {
@@ -1005,7 +1025,7 @@ function food_library_page(): void
 
             if (empty($res['success'])) {
                 flash($res['error'] ?? 'Failed to update food item.', 'danger');
-                redirect('food_library');
+                redirect($buildFoodLibraryRedirect());
             }
 
             $editedName = trim((string) post('name'));
@@ -1017,7 +1037,7 @@ function food_library_page(): void
             } else {
                 flash('Food item updated successfully!', 'success');
             }
-            redirect('food_library');
+            redirect($buildFoodLibraryRedirect());
         }
 
         if ($postAction === 'bulk_approve_platform_food') {
@@ -1078,8 +1098,7 @@ function food_library_page(): void
                 }
                 flash("Food '{$foodRow['name']}' (v{$res['approved_recipe_version']}) has been approved and marked as Verified.", 'success');
             }
-            $returnTab = post('return_tab') === 'verifications' ? 'verifications' : 'library';
-            redirect("food_library&tab={$returnTab}");
+            redirect($buildFoodLibraryRedirect());
         }
 
         if ($postAction === 'reject_food') {
@@ -1102,8 +1121,7 @@ function food_library_page(): void
                 }
                 flash("Food '{$foodRow['name']}' has been rejected.", 'info');
             }
-            $returnTab = post('return_tab') === 'verifications' ? 'verifications' : 'library';
-            redirect("food_library&tab={$returnTab}");
+            redirect($buildFoodLibraryRedirect());
         }
 
         if ($postAction === 'update_food_photo') {
@@ -1188,7 +1206,7 @@ function food_library_page(): void
                     flash('Food item removed from library.', 'info');
                 }
             }
-            redirect('food_library');
+            redirect($buildFoodLibraryRedirect());
         }
 
         if ($postAction === 'import_food') {
