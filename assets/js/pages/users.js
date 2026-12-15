@@ -100,6 +100,8 @@ if (FT_USERS_CONFIG.hasOldUser) {
         }
     }
 
+    let activeKebabPortal = null;
+
     window.toggleUserActionDropdown = function(btn, event) {
         if (event) {
             event.stopPropagation();
@@ -119,33 +121,84 @@ if (FT_USERS_CONFIG.hasOldUser) {
             const card = btn.closest('.user-card-item');
             if (card) card.classList.add('has-dropdown-open');
 
-            const triggerRect = btn.getBoundingClientRect();
-            const spaceBelow = window.innerHeight - triggerRect.bottom;
-            const spaceAbove = triggerRect.top;
+            const menu = dropdown.querySelector('.action-kebab-menu');
+            if (menu) {
+                // Portal to document.body so backdrop-filter on .panel and overflow-x: auto
+                // on .users-desktop-table cannot offset or clip the fixed dropdown menu.
+                document.body.appendChild(menu);
+                activeKebabPortal = { dropdown, menu };
 
-            // Check if there is genuine space above inside the table/card container
-            const tableContainer = dropdown.closest('.users-desktop-table') || dropdown.closest('.table-wrap');
-            let tableSpaceAbove = 999;
-            if (tableContainer) {
-                const containerRect = tableContainer.getBoundingClientRect();
-                tableSpaceAbove = triggerRect.top - containerRect.top;
-            }
+                menu.classList.add('is-open');
+                menu.style.position = 'fixed';
+                menu.style.right = 'auto';
+                menu.style.bottom = 'auto';
+                menu.style.zIndex = '9999';
 
-            // Only flip to drop-up if there is genuine room above within the table (> 200px)
-            // and space below in viewport is tight (< 200px)
-            if (spaceBelow < 200 && spaceAbove > spaceBelow && tableSpaceAbove >= 200) {
-                dropdown.classList.add('drop-up');
+                const triggerRect = btn.getBoundingClientRect();
+                const menuRect = menu.getBoundingClientRect();
+                const viewportW = window.innerWidth;
+                const viewportH = window.innerHeight;
+
+                let left = triggerRect.right - menuRect.width;
+                if (left < 8) left = 8;
+                if (left + menuRect.width > viewportW - 8) {
+                    left = viewportW - menuRect.width - 8;
+                }
+
+                const spaceBelow = viewportH - triggerRect.bottom;
+                const spaceAbove = triggerRect.top;
+                let top;
+                if (spaceBelow < menuRect.height + 12 && spaceAbove > menuRect.height + 12) {
+                    dropdown.classList.add('drop-up');
+                    top = triggerRect.top - menuRect.height - 5;
+                } else {
+                    top = triggerRect.bottom + 5;
+                }
+
+                menu.style.left = `${Math.round(left)}px`;
+                menu.style.top = `${Math.round(top)}px`;
             }
         }
     };
 
     window.closeAllUserActionDropdowns = function() {
-        document.querySelectorAll('.action-kebab-dropdown.is-open').forEach(el => el.classList.remove('is-open'));
+        if (activeKebabPortal) {
+            const { dropdown, menu } = activeKebabPortal;
+            activeKebabPortal = null;
+            menu.classList.remove('is-open');
+            menu.style.position = '';
+            menu.style.top = '';
+            menu.style.left = '';
+            menu.style.right = '';
+            menu.style.bottom = '';
+            menu.style.zIndex = '';
+            if (dropdown && dropdown.isConnected) {
+                dropdown.appendChild(menu);
+            } else {
+                menu.remove();
+            }
+        }
+        document.querySelectorAll('.action-kebab-dropdown.is-open').forEach(el => {
+            el.classList.remove('is-open', 'drop-up');
+            const menu = el.querySelector('.action-kebab-menu');
+            if (menu) {
+                menu.classList.remove('is-open');
+                menu.style.position = '';
+                menu.style.top = '';
+                menu.style.left = '';
+                menu.style.right = '';
+                menu.style.bottom = '';
+                menu.style.zIndex = '';
+            }
+        });
         document.querySelectorAll('.has-dropdown-open').forEach(el => el.classList.remove('has-dropdown-open'));
     };
 
+    window.addEventListener('scroll', closeAllUserActionDropdowns, true);
+    window.addEventListener('resize', closeAllUserActionDropdowns);
+
     document.addEventListener('click', function(e) {
-        if (!e.target.closest('.action-kebab-dropdown')) {
+        if (!e.target.closest('.action-kebab-dropdown') && !e.target.closest('.action-kebab-menu')) {
             closeAllUserActionDropdowns();
         }
 

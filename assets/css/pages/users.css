@@ -496,12 +496,16 @@ html[data-theme="light"] .pill-chip-deleted {
 /* ── Desktop Master Table ── */
 .users-desktop-table {
     display: block;
+    width: 100%;
+    max-width: 100%;
     margin-bottom: 16px;
     min-height: 240px;
-    overflow: visible !important;
+    overflow-x: auto !important;
+    overflow-y: visible;
+    -webkit-overflow-scrolling: touch;
 }
 .users-desktop-table.table-wrap {
-    overflow: visible !important;
+    overflow-x: auto !important;
 }
 
 .users-master-table {
@@ -511,7 +515,7 @@ html[data-theme="light"] .pill-chip-deleted {
 }
 
 .users-master-table thead th {
-    padding: 12px 14px;
+    padding: 12px 10px;
     font-size: 11px;
     font-weight: 700;
     text-transform: uppercase;
@@ -519,6 +523,16 @@ html[data-theme="light"] .pill-chip-deleted {
     color: var(--muted);
     background: color-mix(in srgb, var(--panel-soft) 35%, transparent);
     border-bottom: 1px solid var(--line);
+    white-space: nowrap;
+}
+.users-master-table thead th:first-child,
+.users-master-table tbody td:first-child {
+    padding-left: 12px;
+}
+.users-master-table thead th:last-child,
+.users-master-table tbody td:last-child {
+    padding-right: 12px;
+    text-align: right;
     white-space: nowrap;
 }
 html[data-theme="light"] .users-master-table thead th {
@@ -537,13 +551,13 @@ html[data-theme="light"] .users-master-table tbody tr:hover {
 }
 
 .users-master-table tbody td {
-    padding: 12px 14px;
+    padding: 12px 10px;
     vertical-align: middle;
     border-bottom: 1px solid color-mix(in srgb, var(--line) 50%, transparent);
 }
 
 .col-membership {
-    min-width: 155px;
+    min-width: 130px;
 }
 
 .user-cell {
@@ -595,8 +609,9 @@ html[data-theme="light"] .users-master-table tbody tr:hover {
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    max-width: 200px;
+    max-width: 175px;
     display: inline-block;
+    vertical-align: middle;
 }
 
 /* ── Role Badges ── */
@@ -762,6 +777,7 @@ html[data-theme="light"] .user-score-badge.tier-high {
 .user-joined-date {
     font-size: 12px;
     color: var(--muted);
+    white-space: nowrap;
 }
 
 /* ── Action Cluster ── */
@@ -770,16 +786,21 @@ html[data-theme="light"] .user-score-badge.tier-high {
     align-items: center;
     gap: 6px;
     justify-content: flex-end;
+    white-space: nowrap;
+    flex-wrap: nowrap;
 }
 
 .user-quick-status-form {
     margin: 0;
     display: inline-flex;
+    flex-shrink: 0;
 }
 
 .user-status-select-sm {
-    height: 29px;
-    padding: 2px 7px;
+    width: auto;
+    min-width: 84px;
+    height: 30px;
+    padding: 2px 6px;
     font-size: 11.5px;
     font-weight: 600;
     border-radius: 6px;
@@ -789,6 +810,7 @@ html[data-theme="light"] .user-score-badge.tier-high {
     outline: none;
     cursor: pointer;
     transition: all 0.15s ease;
+    flex-shrink: 0;
 }
 .user-status-select-sm:focus,
 .user-status-select-sm:hover {
@@ -866,7 +888,8 @@ html[data-theme="light"] .action-kebab-menu {
     top: auto;
     bottom: calc(100% + 5px);
 }
-.action-kebab-dropdown.is-open .action-kebab-menu {
+.action-kebab-dropdown.is-open .action-kebab-menu,
+.action-kebab-menu.is-open {
     display: flex;
     flex-direction: column;
     gap: 2px;
@@ -1031,7 +1054,7 @@ html[data-theme="light"] .gym-verify-mark.is-unverified {
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    max-width: 180px;
+    max-width: 150px;
     display: inline-block;
     vertical-align: middle;
 }
