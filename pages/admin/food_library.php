@@ -930,7 +930,6 @@ function food_library_page(): void
     $mealTypeFilter = trim((string) ($_GET['meal_type'] ?? ''));
     $restrictionFilter = trim((string) ($_GET['restriction'] ?? ''));
     $searchQuery = trim((string) ($_GET['q'] ?? ''));
-    $scopeFilter = trim((string) ($_GET['scope'] ?? 'all')); // 'all', 'gym', 'global'
 
     // Handle Form Submissions (Create, Edit, Delete, Approve, Reject, Import)
     if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
@@ -1335,12 +1334,8 @@ function food_library_page(): void
             $params[] = $gymId;
         }
     } else {
-        // Platform admin
-        if ($scopeFilter === 'global') {
-            $where[] = 'gym_id IS NULL';
-        } elseif ($scopeFilter === 'gym') {
-            $where[] = 'gym_id IS NOT NULL';
-        }
+        // Platform admin: Platform Food Catalog shows only Platform Staple foods
+        $where[] = 'gym_id IS NULL';
     }
 
     if (in_array($statusFilter, ['unverified', 'verified', 'rejected'], true)) {
@@ -1553,14 +1548,13 @@ function food_library_page(): void
     }
 
     // Helper URL for pagination and filters
-    $buildFilterUrl = function(array $overrides = []) use ($searchQuery, $mealTypeFilter, $restrictionFilter, $scopeFilter, $statusFilter, $page, $activeTab) {
+    $buildFilterUrl = function(array $overrides = []) use ($searchQuery, $mealTypeFilter, $restrictionFilter, $statusFilter, $page, $activeTab) {
         $q = [
             'page' => 'food_library',
             'tab' => $activeTab,
             'q' => $searchQuery,
             'meal_type' => $mealTypeFilter,
             'restriction' => $restrictionFilter,
-            'scope' => $scopeFilter,
             'status' => $statusFilter,
             'p' => $page
         ];
@@ -1570,9 +1564,6 @@ function food_library_page(): void
             } else {
                 $q[$k] = $v;
             }
-        }
-        if (isset($q['scope']) && $q['scope'] === 'all') {
-            unset($q['scope']);
         }
         if (isset($q['status']) && $q['status'] === 'all') {
             unset($q['status']);
@@ -1584,7 +1575,6 @@ function food_library_page(): void
     if ($searchQuery) $paginationBaseUrl .= '&q=' . urlencode($searchQuery);
     if ($mealTypeFilter) $paginationBaseUrl .= '&meal_type=' . urlencode($mealTypeFilter);
     if ($restrictionFilter) $paginationBaseUrl .= '&restriction=' . urlencode($restrictionFilter);
-    if ($scopeFilter && $scopeFilter !== 'all') $paginationBaseUrl .= '&scope=' . urlencode($scopeFilter);
     if ($statusFilter && $statusFilter !== 'all') $paginationBaseUrl .= '&status=' . urlencode($statusFilter);
 
     render_header('Food Library', $user);
@@ -1719,22 +1709,12 @@ function food_library_page(): void
                 </select>
             </div>
 
-            <?php if ($user['role'] === 'platform_admin'): ?>
-            <div class="filter-select-wrapper">
-                <select name="scope" onchange="this.form.submit()">
-                    <option value="all" <?= $scopeFilter === 'all' ? 'selected' : '' ?>>All Items</option>
-                    <option value="gym" <?= $scopeFilter === 'gym' ? 'selected' : '' ?>>Gym Custom Foods</option>
-                    <option value="global" <?= $scopeFilter === 'global' ? 'selected' : '' ?>>Platform Staples</option>
-                </select>
-            </div>
-            <?php endif; ?>
-
             <div class="filter-btn-col">
                 <button type="submit" class="btn btn-filter-submit">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>
                     <span>Filter</span>
                 </button>
-                <?php if ($searchQuery || $mealTypeFilter || $restrictionFilter || ($user['role'] === 'platform_admin' && $scopeFilter !== 'all') || $statusFilter !== 'all'): ?>
+                <?php if ($searchQuery || $mealTypeFilter || $restrictionFilter || $statusFilter !== 'all'): ?>
                     <a href="index.php?page=food_library&tab=<?= h($activeTab) ?>" class="btn btn-filter-reset" title="Reset all filters">
                         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
                         <span>Reset</span>
@@ -1744,7 +1724,7 @@ function food_library_page(): void
         </form>
 
         <?php 
-        $hasActiveFilters = !empty($searchQuery) || !empty($mealTypeFilter) || !empty($restrictionFilter) || ($user['role'] === 'platform_admin' && $scopeFilter && $scopeFilter !== 'all') || ($statusFilter && $statusFilter !== 'all');
+        $hasActiveFilters = !empty($searchQuery) || !empty($mealTypeFilter) || !empty($restrictionFilter) || ($statusFilter && $statusFilter !== 'all');
         ?>
         <?php if ($hasActiveFilters): ?>
             <div class="food-active-filters">
@@ -1774,13 +1754,6 @@ function food_library_page(): void
                 <?php if (!empty($statusFilter) && $statusFilter !== 'all'): ?>
                     <a href="<?= $buildFilterUrl(['status' => 'all', 'p' => 1]) ?>" class="filter-chip" title="Remove verification status filter">
                         <span>Status: <strong><?= ucfirst($statusFilter) ?></strong></span>
-                        <span class="chip-remove">&times;</span>
-                    </a>
-                <?php endif; ?>
-
-                <?php if ($user['role'] === 'platform_admin' && !empty($scopeFilter) && $scopeFilter !== 'all'): ?>
-                    <a href="<?= $buildFilterUrl(['scope' => 'all', 'p' => 1]) ?>" class="filter-chip" title="Remove scope filter">
-                        <span>Scope: <strong><?= $scopeFilter === 'gym' ? 'Gym Custom' : 'Platform Staples' ?></strong></span>
                         <span class="chip-remove">&times;</span>
                     </a>
                 <?php endif; ?>
