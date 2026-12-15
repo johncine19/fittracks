@@ -689,7 +689,10 @@ function diet_builder_page(): void
             redirect('trainer_members');
         }
     } elseif ($user['role'] === 'gym_owner') {
-        $gymId = (int) scalar('SELECT gym_id FROM gyms WHERE owner_user_id = ?', [(int)$user['user_id']]);
+        $gymId = (int) (get_user_gym_id($user) ?: 0);
+        if (!$gymId) {
+            $gymId = (int) scalar('SELECT gym_id FROM gyms WHERE owner_user_id = ?', [(int)$user['user_id']]);
+        }
         if (!$gymId) {
             flash('No active gym found for your account.', 'danger');
             redirect('dashboard');
@@ -1415,21 +1418,24 @@ function diet_builder_page(): void
                         <?php endif; ?>
                     </div>
                     <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
-                        <div style="background: var(--bg); border: 1px solid var(--diet-border); border-radius: 8px; padding: 8px 10px;">
-                            <span style="font-size: 11px; font-weight: 600; color: var(--diet-muted); display: block;">Calories</span>
-                            <input type="number" name="calories" id="calc_cals" min="0" step="any" value="0" readonly style="width: 100%; border: none; background: transparent; color: var(--diet-accent); font-size: 16px; font-weight: 700; outline: none; padding: 2px 0;">
+                        <div style="background: var(--bg); border: 1px dashed var(--diet-border); border-radius: 8px; padding: 8px 10px; opacity: 0.9;" title="Auto-calculated from Protein (4 kcal/g), Carbs (4 kcal/g), and Fat (9 kcal/g)">
+                            <span style="font-size: 11px; font-weight: 600; color: var(--diet-muted); display: flex; justify-content: space-between; align-items: center;">
+                                <span>Calories</span>
+                                <span style="font-size: 9.5px; font-weight: 700; opacity: 0.75; text-transform: uppercase;">Auto</span>
+                            </span>
+                            <input type="number" name="calories" id="calc_cals" min="0" step="any" value="0" readonly tabindex="-1" style="width: 100%; border: none; background: transparent; color: var(--diet-accent); font-size: 16px; font-weight: 700; outline: none; padding: 2px 0; cursor: default;">
                         </div>
                         <div style="background: var(--bg); border: 1px solid var(--diet-border); border-radius: 8px; padding: 8px 10px;">
                             <span style="font-size: 11px; font-weight: 600; color: var(--diet-muted); display: block;">Protein (g)</span>
-                            <input type="number" name="protein_g" id="calc_p" min="0" step="any" value="0" oninput="updateMacros()" style="width: 100%; border: none; background: transparent; color: var(--ink); font-size: 16px; font-weight: 600; outline: none; padding: 2px 0;">
+                            <input type="number" name="protein_g" id="calc_p" min="0" step="any" value="0" onfocus="this.select()" oninput="updateMacros()" style="width: 100%; border: none; background: transparent; color: var(--ink); font-size: 16px; font-weight: 600; outline: none; padding: 2px 0;">
                         </div>
                         <div style="background: var(--bg); border: 1px solid var(--diet-border); border-radius: 8px; padding: 8px 10px;">
                             <span style="font-size: 11px; font-weight: 600; color: var(--diet-muted); display: block;">Carbs (g)</span>
-                            <input type="number" name="carbs_g" id="calc_c" min="0" step="any" value="0" oninput="updateMacros()" style="width: 100%; border: none; background: transparent; color: var(--ink); font-size: 16px; font-weight: 600; outline: none; padding: 2px 0;">
+                            <input type="number" name="carbs_g" id="calc_c" min="0" step="any" value="0" onfocus="this.select()" oninput="updateMacros()" style="width: 100%; border: none; background: transparent; color: var(--ink); font-size: 16px; font-weight: 600; outline: none; padding: 2px 0;">
                         </div>
                         <div style="background: var(--bg); border: 1px solid var(--diet-border); border-radius: 8px; padding: 8px 10px;">
                             <span style="font-size: 11px; font-weight: 600; color: var(--diet-muted); display: block;">Fat (g)</span>
-                            <input type="number" name="fat_g" id="calc_f" min="0" step="any" value="0" oninput="updateMacros()" style="width: 100%; border: none; background: transparent; color: var(--ink); font-size: 16px; font-weight: 600; outline: none; padding: 2px 0;">
+                            <input type="number" name="fat_g" id="calc_f" min="0" step="any" value="0" onfocus="this.select()" oninput="updateMacros()" style="width: 100%; border: none; background: transparent; color: var(--ink); font-size: 16px; font-weight: 600; outline: none; padding: 2px 0;">
                         </div>
                     </div>
                 </div>

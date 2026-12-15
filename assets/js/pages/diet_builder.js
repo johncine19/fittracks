@@ -294,6 +294,9 @@ function toggleCustomProfessionalMode(isCustom) {
     const pInput = document.getElementById('calc_p');
     const cInput = document.getElementById('calc_c');
     const fInput = document.getElementById('calc_f');
+    const clearBtn = document.getElementById('food_trigger_clear');
+    const triggerLabel = document.getElementById('food_trigger_label');
+    const mealTypeSelect = document.getElementById('meal_type_select');
 
     if (isCustom) {
         selectedLocalFoodId = null;
@@ -301,7 +304,19 @@ function toggleCustomProfessionalMode(isCustom) {
         if (foodIdInput) foodIdInput.value = '';
         if (modeInput) modeInput.value = 'custom_professional';
         if (servingsWrap) servingsWrap.style.display = 'none';
-        [pInput, cInput, fInput].forEach(el => { if (el) el.readOnly = false; });
+        if (clearBtn) clearBtn.style.display = 'none';
+        if (triggerLabel) {
+            const typeName = mealTypeSelect ? mealTypeSelect.value : 'dish';
+            triggerLabel.textContent = `Select a ${typeName} dish...`;
+        }
+        document.querySelectorAll('.custom-food-item').forEach(el => el.classList.remove('is-selected'));
+        [pInput, cInput, fInput].forEach(el => {
+            if (el) {
+                el.readOnly = false;
+                el.removeAttribute('readonly');
+            }
+        });
+        updateMacros();
     } else {
         if (modeInput) modeInput.value = 'catalog';
     }
@@ -531,10 +546,17 @@ function updateLocalFoodDropdown() {
     }
 
     if (matchingFoods.length === 0) {
+        const hasRestriction = !!(memberRestriction && memberRestriction !== 'none');
+        const dietLabel = hasRestriction
+            ? memberRestriction.replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase())
+            : '';
+        const emptyHint = hasRestriction
+            ? `No verified dishes in your Food Library are tagged for <strong>${escapeHtml(dietLabel)}</strong> (${escapeHtml(currentMealType)}). Tag compliant dishes in Food Library or check <strong>"Custom coach entry"</strong> below.`
+            : `Import or verify ${escapeHtml(currentMealType)} dishes in Food Library, or check <strong>"Custom coach entry"</strong> below.`;
         listContainer.innerHTML = `
-            <div style="padding: 20px 14px; text-align: center; color: var(--muted); font-size: 12.5px;">
-                <p style="margin: 0 0 4px; font-weight: 700; color: var(--ink);">No ${currentMealType} dishes found</p>
-                <p style="margin: 0; font-size: 11.5px; opacity: 0.8;">Try checking "Show all diets" or search below.</p>
+            <div style="padding: 18px 14px; text-align: center; color: var(--muted); font-size: 12.5px;">
+                <p style="margin: 0 0 6px; font-weight: 700; color: var(--ink);">No verified ${hasRestriction ? escapeHtml(dietLabel) + ' ' : ''}${escapeHtml(currentMealType)} dishes found</p>
+                <p style="margin: 0; font-size: 11.5px; line-height: 1.45; opacity: 0.9;">${emptyHint}</p>
             </div>
         `;
         return;
@@ -933,6 +955,40 @@ document.addEventListener("DOMContentLoaded", function() {
     setTargetDaysPreset('active');
     updateMacros();
     updateLocalFoodDropdown();
+
+    // Sync hidden entry_mode with checkbox state (in case browser restored checkbox across reload)
+    const customToggleInit = document.getElementById('toggle_custom_professional_entry');
+    if (customToggleInit && customToggleInit.checked) {
+        toggleCustomProfessionalMode(true);
+    }
+
+    // Ensure entry_mode is always synced with checkbox before submitting Add Meal form
+    const modeInputEl = document.getElementById('meal_entry_mode');
+    const addMealForm = modeInputEl ? modeInputEl.closest('form') : null;
+    if (addMealForm) {
+        addMealForm.addEventListener('submit', function(e) {
+            const ct = document.getElementById('toggle_custom_professional_entry');
+            const fidEl = document.getElementById('selected_food_id');
+            if (ct && ct.checked) {
+                modeInputEl.value = 'custom_professional';
+                if (fidEl) fidEl.value = '';
+            } else if (!fidEl || !fidEl.value) {
+                e.preventDefault();
+                if (typeof Swal !== 'undefined') {
+                    Swal.fire({
+                        icon: 'info',
+                        title: 'Select a Dish or Enable Custom Entry',
+                        text: 'Choose a verified dish from the Food Library dropdown, or check "Custom coach entry" to enter a custom meal.',
+                        confirmButtonColor: 'var(--lime-dark, #65a30d)',
+                        background: 'var(--panel, #121721)',
+                        color: 'var(--ink, #ffffff)'
+                    });
+                } else {
+                    alert('Please select a verified dish from the Food Library dropdown, or check "Custom coach entry".');
+                }
+            }
+        });
+    }
 
     document.addEventListener('click', function(e) {
         if (!e.target.closest('.custom-food-dropdown-wrap')) {

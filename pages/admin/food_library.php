@@ -1259,6 +1259,7 @@ function food_library_page(): void
     // Pre-calculate gym vs platform foods counts
     $gymFoodsCount = 0;
     $platformFoodsCount = 0;
+    $remainingPlatformCount = 0;
     $existingGymFoodNames = [];
     if (in_array($user['role'], ['gym_owner', 'trainer'], true)) {
         $gymFoodsCount = (int) scalar("SELECT COUNT(*) FROM food_items WHERE gym_id = ? AND is_active = 1", [$gymId]);
@@ -1267,6 +1268,15 @@ function food_library_page(): void
             query_all("SELECT LOWER(TRIM(name)) AS food_name FROM food_items WHERE gym_id = ? AND is_active = 1", [$gymId]),
             'food_name'
         );
+        $remainingPlatformCount = (int) scalar("
+            SELECT COUNT(*) FROM food_items p
+            WHERE p.gym_id IS NULL AND p.is_active = 1 AND p.verification_status = 'verified'
+              AND NOT EXISTS (
+                  SELECT 1 FROM food_items g
+                  WHERE g.gym_id = ? AND g.is_active = 1
+                    AND LOWER(TRIM(g.name)) = LOWER(TRIM(p.name))
+              )
+        ", [$gymId]);
     }
 
     // Verification Status Filter
@@ -1334,7 +1344,7 @@ function food_library_page(): void
     $totalFoods = (int) $countStmt->fetchColumn();
 
     // Pagination configuration
-    $perPage = ($activeTab === 'import') ? 60 : 12;
+    $perPage = ($activeTab === 'import') ? 100 : 12;
     $totalPages = max(1, (int) ceil($totalFoods / $perPage));
     $page = max(1, min($totalPages, (int) ($_GET['p'] ?? 1)));
     $offset = ($page - 1) * $perPage;
@@ -1344,7 +1354,15 @@ function food_library_page(): void
         && food_items_has_column($pdo, 'recipe_version')
         && food_items_has_column($pdo, 'source_recipe_version');
 
+    $isImportTabForGym = ($activeTab === 'import' && in_array($user['role'], ['gym_owner', 'trainer'], true) && $gymId);
+
     if ($hasSourceCols) {
+        $importOrderPrefix = '';
+        $execParams = $params;
+        if ($isImportTabForGym) {
+            $importOrderPrefix = "EXISTS (SELECT 1 FROM food_items g2 WHERE g2.gym_id = ? AND g2.is_active = 1 AND (g2.source_food_id = fi.food_id OR LOWER(TRIM(g2.name)) = LOWER(TRIM(fi.name)))) ASC, ";
+            $execParams[] = (int) $gymId;
+        }
         $stmt = $pdo->prepare("
             SELECT fi.*,
                    pf.recipe_version AS latest_platform_version,
@@ -1356,13 +1374,20 @@ function food_library_page(): void
                 ['fi.is_active', 'fi.gym_id', 'fi.verification_status', 'fi.meal_type', 'fi.dietary_restriction', 'fi.name LIKE', 'fi.recipe_desc LIKE', 'fi.ingredients LIKE'],
                 $whereSql
             ) . "
-            ORDER BY (fi.gym_id IS NOT NULL) DESC, fi.name ASC
+            ORDER BY {$importOrderPrefix}(fi.gym_id IS NOT NULL) DESC, fi.name ASC
             LIMIT {$perPage} OFFSET {$offset}
         ");
+        $stmt->execute($execParams);
     } else {
-        $stmt = $pdo->prepare("SELECT * FROM food_items WHERE {$whereSql} ORDER BY (gym_id IS NOT NULL) DESC, name ASC LIMIT {$perPage} OFFSET {$offset}");
+        $importOrderPrefix = '';
+        $execParams = $params;
+        if ($isImportTabForGym) {
+            $importOrderPrefix = "EXISTS (SELECT 1 FROM food_items g2 WHERE g2.gym_id = ? AND g2.is_active = 1 AND LOWER(TRIM(g2.name)) = LOWER(TRIM(food_items.name))) ASC, ";
+            $execParams[] = (int) $gymId;
+        }
+        $stmt = $pdo->prepare("SELECT * FROM food_items WHERE {$whereSql} ORDER BY {$importOrderPrefix}(gym_id IS NOT NULL) DESC, name ASC LIMIT {$perPage} OFFSET {$offset}");
+        $stmt->execute($execParams);
     }
-    $stmt->execute($params);
     $foods = $stmt->fetchAll(PDO::FETCH_ASSOC);
     foreach ($foods as $idx => $f) {
         $foods[$idx]['ingredients_data'] = get_food_ingredients($f, $pdo);
@@ -1754,7 +1779,17 @@ function food_library_page(): void
                         Clear selection
                     </button>
                 </div>
-                <div style="display: flex; align-items: center; gap: 10px;">
+                <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                    <?php if ($remainingPlatformCount > 0): ?>
+                        <form method="post" style="margin: 0;">
+                            <?= csrf_field() ?>
+                            <input type="hidden" name="action" value="import_all_platform_foods">
+                            <button type="submit" class="food-header-btn-secondary" title="Import all remaining verified platform foods across all pages">
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                                <span>Import All Remaining (<?= $remainingPlatformCount ?>)</span>
+                            </button>
+                        </form>
+                    <?php endif; ?>
                     <form method="post" id="importSelectedForm" style="margin: 0;" onsubmit="return validateImportSelectedSubmit();">
                         <?= csrf_field() ?>
                         <input type="hidden" name="action" value="import_selected_foods">
