@@ -759,20 +759,20 @@ if (FT_USERS_CONFIG.hasOldUser) {
                 const isMActive = (mStatus === 'active');
                 const endDateStr = u.membership_end_date ? ` · ${escapeUserHtml(u.membership_end_date)}` : '';
                 membershipHtml = `
-                <div style="display: flex; flex-direction: column; gap: 3px;">
-                    <span style="font-weight: 600; color: var(--ink); font-size: 13.5px;" title="${escapeUserHtml(u.membership_plan_name)}">
+                <div style="display: flex; flex-direction: column; gap: 2px;">
+                    <span style="font-weight: 600; color: var(--ink); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 125px; display: inline-block;" title="${escapeUserHtml(u.membership_plan_name)}">
                         ${escapeUserHtml(u.membership_plan_name)}
                     </span>
-                    <div style="display: flex; align-items: center; gap: 6px;">
-                        <span class="user-status-pill is-${isMActive ? 'active' : 'inactive'}" style="font-size: 10px; padding: 1px 6px;">
+                    <div style="display: flex; align-items: center; gap: 5px;">
+                        <span class="user-status-pill is-${isMActive ? 'active' : 'inactive'}" style="font-size: 9.5px; padding: 1px 5px;">
                             ${escapeUserHtml(mStatus.charAt(0).toUpperCase() + mStatus.slice(1))}
                         </span>
-                        <span style="font-size: 11px; color: var(--muted);">${endDateStr}</span>
+                        <span style="font-size: 10.5px; color: var(--muted); white-space: nowrap;">${endDateStr}</span>
                     </div>
                 </div>`;
             } else {
                 membershipHtml = `
-                <span class="user-status-pill" style="font-size: 11px; padding: 2px 7px; background: rgba(255,255,255,0.05); color: var(--muted); border: 1px solid var(--line);">
+                <span class="user-status-pill" style="font-size: 10.5px; padding: 2px 6px; background: rgba(255,255,255,0.05); color: var(--muted); border: 1px solid var(--line);">
                     No Plan
                 </span>`;
             }
