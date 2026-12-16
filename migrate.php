@@ -147,9 +147,9 @@ try {
         // Plan change audit trail
         "CREATE TABLE IF NOT EXISTS plan_change_log (log_id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, plan_type ENUM('workout','diet') NOT NULL, plan_id INT UNSIGNED NOT NULL, gym_id INT UNSIGNED DEFAULT NULL, changed_by_user_id INT UNSIGNED NOT NULL, action ENUM('created','updated','published','paused','archived','completed','deleted') NOT NULL, details TEXT DEFAULT NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, INDEX idx_plan_log (plan_type, plan_id), INDEX idx_plan_log_gym (gym_id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
 
-        // Add 'upcoming' and 'paused' statuses to training_plans and dietary_plans
+        // Add 'upcoming', 'paused', and 'archived' statuses to training_plans and dietary_plans
         "ALTER TABLE training_plans MODIFY COLUMN status ENUM('active','completed','archived','draft','upcoming','paused') NOT NULL DEFAULT 'draft'",
-        "ALTER TABLE dietary_plans MODIFY COLUMN status ENUM('active','completed','cancelled','draft','upcoming','paused') NOT NULL DEFAULT 'draft'",
+        "ALTER TABLE dietary_plans MODIFY COLUMN status ENUM('active','completed','cancelled','draft','upcoming','paused','archived') NOT NULL DEFAULT 'draft'",
 
         // ── Active facility resolution (get_user_gym / memberships page) ──
         "CREATE INDEX idx_mem_user_status_end ON memberships (user_id, status, end_date)",
@@ -264,6 +264,8 @@ try {
                 strpos($msg, 'already exists') !== false ||
                 strpos($msg, "check that column/key exists") !== false ||
                 strpos($msg, "Can't DROP") !== false ||
+                strpos($msg, "doesn't exist") !== false ||
+                strpos($msg, '1091') !== false ||
                 strpos($msg, 'Unknown column') !== false
             ) {
                 echo "<li><span style='color:gray;'>Skipped (Already satisfied):</span> " . htmlspecialchars($sql) . "</li>";
@@ -273,47 +275,88 @@ try {
         }
     }
 
-    require_once __DIR__ . '/database/migrations/normalize_member_profiles.php';
-    run_normalize_member_profiles_migration($pdo);
-    echo "<li><span style='color:green;'>Success:</span> Normalized member_profiles into 3NF tables (focus_areas, dietary_restrictions, member_workout_days, member_goals, trainer_assessments, progress_logs)</li>";
+    $postMigrations = [
+        [
+            'file' => __DIR__ . '/database/migrations/normalize_member_profiles.php',
+            'run'  => static function (PDO $pdo): string {
+                run_normalize_member_profiles_migration($pdo);
+                return 'Normalized member_profiles into 3NF tables (focus_areas, dietary_restrictions, member_workout_days, member_goals, trainer_assessments, progress_logs)';
+            },
+        ],
+        [
+            'file' => __DIR__ . '/database/migrations/normalize_phase2_tables.php',
+            'run'  => static function (PDO $pdo): string {
+                run_normalize_phase2_migration($pdo);
+                return 'Normalized Phase 2 tables (equipment_session_partners, diet_rules macro pct columns, plan_features)';
+            },
+        ],
+        [
+            'file' => __DIR__ . '/database/migrations/normalize_gyms.php',
+            'run'  => static function (PDO $pdo): string {
+                run_normalize_gyms_migration($pdo);
+                return 'Normalized Phase 3 gyms table (gym_verification_documents, gym_payout_accounts, gym_settings, subscription_plan_id)';
+            },
+        ],
+        [
+            'file' => __DIR__ . '/database/migrations/create_food_items.php',
+            'run'  => static function (PDO $pdo): string {
+                $seededCount = function_exists('seed_initial_food_items') ? seed_initial_food_items($pdo) : 0;
+                return "Seeded/verified {$seededCount} standard items in food_items catalog";
+            },
+        ],
+        [
+            'file' => __DIR__ . '/database/migrations/normalize_phase4_food_and_meals.php',
+            'run'  => static function (PDO $pdo): string {
+                run_normalize_phase4_migration($pdo);
+                return 'Normalized Phase 4 meal and food tables (meal_foods, member_meal_log_foods, food_dietary_restrictions, food_ingredients, v_daily_meal_macros view)';
+            },
+        ],
+        [
+            'file' => __DIR__ . '/database/migrations/normalize_phase5_equipment_and_assignments.php',
+            'run'  => static function (PDO $pdo): string {
+                run_normalize_phase5_migration($pdo);
+                return 'Normalized Phase 5 equipment and assignments tables (gym_equipment maintenance decoupling, assignment_groups, assignment_group_members, v_gym_equipment, v_assignment_group_details)';
+            },
+        ],
+        [
+            'file' => __DIR__ . '/database/migrations/normalize_phase6_lookups.php',
+            'run'  => static function (PDO $pdo): string {
+                run_normalize_phase6_migration($pdo);
+                return 'Normalized Phase 6 lookup tables (badges, exercise_categories, muscle_groups, fitness_goals, v_member_badges, v_exercises, v_member_profiles_unified)';
+            },
+        ],
+        [
+            'file' => __DIR__ . '/database/migrations/separate_pt_commissions.php',
+            'run'  => static function (PDO $pdo): string {
+                migrate_separate_pt_commissions($pdo);
+                return 'Separated PT packages &amp; payments from membership plans (trainer_packages, pt_payments, decoupled trainer_commissions &amp; trainer_assignments)';
+            },
+        ],
+        [
+            'file' => __DIR__ . '/database/migrations/seed_global_exercises.php',
+            'run'  => static function (PDO $pdo): string {
+                $seedExRes = seed_global_platform_exercises($pdo);
+                return "Seeded global exercises catalog ({$seedExRes['inserted']} inserted, {$seedExRes['skipped']} already existed)";
+            },
+        ],
+        [
+            'file' => __DIR__ . '/database/migrations/add_home_equipment_system.php',
+            'run'  => static function (PDO $pdo): string {
+                $homeEqRes = migrate_home_equipment_system($pdo);
+                return "Home equipment system migration applied ({$homeEqRes['exercises_inserted']} exercises inserted, {$homeEqRes['exercises_skipped']} skipped, {$homeEqRes['classifications_updated']} classifications fixed, {$homeEqRes['metadata_backfilled']} safety metadata backfilled)";
+            },
+        ],
+    ];
 
-    require_once __DIR__ . '/database/migrations/normalize_phase2_tables.php';
-    run_normalize_phase2_migration($pdo);
-    echo "<li><span style='color:green;'>Success:</span> Normalized Phase 2 tables (equipment_session_partners, diet_rules macro pct columns, plan_features)</li>";
-
-    require_once __DIR__ . '/database/migrations/normalize_gyms.php';
-    run_normalize_gyms_migration($pdo);
-    echo "<li><span style='color:green;'>Success:</span> Normalized Phase 3 gyms table (gym_verification_documents, gym_payout_accounts, gym_settings, subscription_plan_id)</li>";
-
-    require_once __DIR__ . '/database/migrations/create_food_items.php';
-    if (function_exists('seed_initial_food_items')) {
-        $seededCount = seed_initial_food_items($pdo);
-        echo "<li><span style='color:green;'>Success:</span> Seeded/verified {$seededCount} standard items in food_items catalog</li>";
+    foreach ($postMigrations as $step) {
+        try {
+            require_once $step['file'];
+            $summary = ($step['run'])($pdo);
+            echo "<li><span style='color:green;'>Success:</span> {$summary}</li>";
+        } catch (Throwable $me) {
+            echo "<li><span style='color:orange;'>Warning (" . htmlspecialchars(basename($step['file'])) . "):</span> " . htmlspecialchars($me->getMessage()) . "</li>";
+        }
     }
-
-    require_once __DIR__ . '/database/migrations/normalize_phase4_food_and_meals.php';
-    run_normalize_phase4_migration($pdo);
-    echo "<li><span style='color:green;'>Success:</span> Normalized Phase 4 meal and food tables (meal_foods, member_meal_log_foods, food_dietary_restrictions, food_ingredients, v_daily_meal_macros view)</li>";
-
-    require_once __DIR__ . '/database/migrations/normalize_phase5_equipment_and_assignments.php';
-    run_normalize_phase5_migration($pdo);
-    echo "<li><span style='color:green;'>Success:</span> Normalized Phase 5 equipment and assignments tables (gym_equipment maintenance decoupling, assignment_groups, assignment_group_members, v_gym_equipment, v_assignment_group_details)</li>";
-
-    require_once __DIR__ . '/database/migrations/normalize_phase6_lookups.php';
-    run_normalize_phase6_migration($pdo);
-    echo "<li><span style='color:green;'>Success:</span> Normalized Phase 6 lookup tables (badges, exercise_categories, muscle_groups, fitness_goals, v_member_badges, v_exercises, v_member_profiles_unified)</li>";
-
-    require_once __DIR__ . '/database/migrations/separate_pt_commissions.php';
-    migrate_separate_pt_commissions($pdo);
-    echo "<li><span style='color:green;'>Success:</span> Separated PT packages &amp; payments from membership plans (trainer_packages, pt_payments, decoupled trainer_commissions &amp; trainer_assignments)</li>";
-
-    require_once __DIR__ . '/database/migrations/seed_global_exercises.php';
-    $seedExRes = seed_global_platform_exercises($pdo);
-    echo "<li><span style='color:green;'>Success:</span> Seeded global exercises catalog ({$seedExRes['inserted']} inserted, {$seedExRes['skipped']} already existed)</li>";
-
-    require_once __DIR__ . '/database/migrations/add_home_equipment_system.php';
-    $homeEqRes = migrate_home_equipment_system($pdo);
-    echo "<li><span style='color:green;'>Success:</span> Home equipment system migration applied ({$homeEqRes['exercises_inserted']} exercises inserted, {$homeEqRes['exercises_skipped']} skipped, {$homeEqRes['classifications_updated']} classifications fixed, {$homeEqRes['metadata_backfilled']} safety metadata backfilled)</li>";
     
     // Automatically align tables to utf8mb4_0900_ai_ci on MySQL (skipped on TiDB Cloud where online index collation conversion is unsupported - error 8200)
     if (!db_is_tidb($pdo)) {

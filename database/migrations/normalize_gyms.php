@@ -299,15 +299,25 @@ function run_normalize_gyms_migration(?PDO $pdo = null): void
         'eod_gate_effective_date',
     ];
 
-    $dropClauses = [];
+    // Re-fetch current gyms columns and drop individually so TiDB Cloud / reruns never fail on already-dropped columns
+    $freshGymCols = array_column($pdo->query('SHOW COLUMNS FROM gyms')->fetchAll(PDO::FETCH_ASSOC), 'Field');
     foreach ($columnsToDrop as $col) {
-        if (in_array($col, $gymCols, true)) {
-            $dropClauses[] = "DROP COLUMN `{$col}`";
+        if (!in_array($col, $freshGymCols, true)) {
+            continue;
         }
-    }
-
-    if (!empty($dropClauses)) {
-        $pdo->exec('ALTER TABLE gyms ' . implode(', ', $dropClauses));
+        try {
+            $pdo->exec("ALTER TABLE gyms DROP COLUMN `{$col}`");
+        } catch (PDOException $e) {
+            $msg = $e->getMessage();
+            if (
+                strpos($msg, '1091') === false &&
+                strpos($msg, "Can't DROP") === false &&
+                strpos($msg, "doesn't exist") === false &&
+                strpos($msg, 'check that column/key exists') === false
+            ) {
+                throw $e;
+            }
+        }
     }
 }
 
