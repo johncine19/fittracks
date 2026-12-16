@@ -528,6 +528,15 @@ function evaluate_member_progress_verdict(array $profile, array $progressLogs, a
             'verdict_cls'  => 'verdict-progressing',
             'color'        => '#22c55e',
         ],
+        'mixed_progress' => [
+            'code'         => 'mixed_progress',
+            'label'        => 'Mixed Progress',
+            'short_answer' => 'Mixed Progress',
+            'icon'         => '⇄',
+            'badge_cls'    => 'goal-status-attention',
+            'verdict_cls'  => 'verdict-mixed',
+            'color'        => '#f59e0b',
+        ],
         'plateau' => [
             'code'         => 'plateau',
             'label'        => 'Plateau / Maintaining',
@@ -539,8 +548,8 @@ function evaluate_member_progress_verdict(array $profile, array $progressLogs, a
         ],
         'off_track' => [
             'code'         => 'off_track',
-            'label'        => 'Off Track',
-            'short_answer' => 'Not Progressing Yet',
+            'label'        => 'Needs Review',
+            'short_answer' => 'Needs Review',
             'icon'         => '↘',
             'badge_cls'    => 'goal-status-offtrack',
             'verdict_cls'  => 'verdict-offtrack',
@@ -638,7 +647,51 @@ function evaluate_member_progress_verdict(array $profile, array $progressLogs, a
                 $isRisingWaist = ($waistDelta !== null && $waistDelta >= 0.8);
                 $isRisingBf = ($bfDelta !== null && $bfDelta >= 0.6);
 
-                if ($isDroppingWeight || $isDroppingWaist || $isDroppingBf) {
+                $hasFatLossGood = $isDroppingWeight || $isDroppingWaist || $isDroppingBf;
+                $hasFatLossBad = $isRisingWeight || $isRisingWaist || $isRisingBf;
+
+                if ($hasFatLossGood && $hasFatLossBad) {
+                    $statusCode = 'mixed_progress';
+                    $goodParts = [];
+                    $badParts = [];
+                    if ($isDroppingWeight) {
+                        $goodParts[] = "weight dropped " . $fmtSigned($wDelta, 'kg');
+                        $primarySignal = ['label' => 'Weight Trend', 'value' => $fmtSigned($wDelta, 'kg'), 'tone' => 'good'];
+                    }
+                    if ($isDroppingWaist) {
+                        $goodParts[] = "waist trimmed " . $fmtSigned($waistDelta, 'cm');
+                        if (!$primarySignal) {
+                            $primarySignal = ['label' => 'Waist Trend', 'value' => $fmtSigned($waistDelta, 'cm'), 'tone' => 'good'];
+                        }
+                    }
+                    if ($isDroppingBf) {
+                        $goodParts[] = "body fat dropped " . $fmtSigned($bfDelta, '%');
+                        if (!$primarySignal) {
+                            $primarySignal = ['label' => 'Body Fat Trend', 'value' => $fmtSigned($bfDelta, '%'), 'tone' => 'good'];
+                        }
+                    }
+                    if ($isRisingWeight) {
+                        $badParts[] = "weight rose " . $fmtSigned($wDelta, 'kg');
+                        $paceSignal = ['label' => 'Weight Trend', 'value' => $fmtSigned($wDelta, 'kg'), 'tone' => 'warn'];
+                    }
+                    if ($isRisingWaist) {
+                        $badParts[] = "waist rose " . $fmtSigned($waistDelta, 'cm');
+                        if (!$paceSignal) {
+                            $paceSignal = ['label' => 'Waist Trend', 'value' => $fmtSigned($waistDelta, 'cm'), 'tone' => 'warn'];
+                        }
+                    }
+                    if ($isRisingBf) {
+                        $badParts[] = "body fat rose " . $fmtSigned($bfDelta, '%');
+                        if (!$paceSignal) {
+                            $paceSignal = ['label' => 'Body Fat Trend', 'value' => $fmtSigned($bfDelta, '%'), 'tone' => 'warn'];
+                        }
+                    }
+                    $headline = "{$subjIs} showing mixed {$goalTitle} signals";
+                    $explanation = ucfirst(implode(' and ', $goodParts)) . ", while " . implode(' and ', $badParts) . " over the recent tracking window." . $buildDriverSentence('deficit');
+                    $nextStep = $isManagerView
+                        ? "Re-check {$memberName}'s measurement consistency and calorie adherence over the next 1–2 weeks."
+                        : "Keep measurements consistent (same time of day) and review your calorie target over the next 1–2 weeks.";
+                } elseif ($hasFatLossGood) {
                     $statusCode = 'progressing';
                     $parts = [];
                     if ($isDroppingWeight) {
@@ -793,7 +846,22 @@ function evaluate_member_progress_verdict(array $profile, array $progressLogs, a
                     $sBad = ($sDir === 'down') ? ($sDelta >= $sBadThresh) : ($sDelta <= $sBadThresh);
                 }
 
-                if ($pGood || (!$pBad && $sGood)) {
+                if (($pGood && $sBad) || ($pBad && $sGood)) {
+                    $statusCode = 'mixed_progress';
+                    $goodLabel = $pGood ? $pLabel : $sLabel;
+                    $goodDelta = $pGood ? $pDelta : $sDelta;
+                    $goodUnit = $pGood ? $pUnit : $sUnit;
+                    $badLabel = $pBad ? $pLabel : $sLabel;
+                    $badDelta = $pBad ? $pDelta : $sDelta;
+                    $badUnit = $pBad ? $pUnit : $sUnit;
+                    $headline = "{$subjIs} showing mixed {$goalTitle} signals";
+                    $explanation = "{$goodLabel} improved (" . $fmtSigned($goodDelta, $goodUnit) . "), while {$badLabel} shifted opposite (" . $fmtSigned($badDelta, $badUnit) . ") over the recent tracking window." . $buildDriverSentence($isSixPack ? 'deficit' : 'surplus');
+                    $primarySignal = ['label' => "{$goodLabel} Trend", 'value' => $fmtSigned($goodDelta, $goodUnit), 'tone' => 'good'];
+                    $paceSignal = ['label' => "{$badLabel} Trend", 'value' => $fmtSigned($badDelta, $badUnit), 'tone' => 'warn'];
+                    $nextStep = $isSixPack
+                        ? ($isManagerView ? "Review {$memberName}'s calorie balance and waist/body-fat tracking consistency." : "Keep your calorie deficit steady and re-measure under consistent conditions next week.")
+                        : ($isManagerView ? "Fine-tune {$memberName}'s surplus and protein intake so weight and muscle measurements move together." : "Keep protein high and fine-tune your calorie surplus so scale weight and muscle measurements align.");
+                } elseif ($pGood || (!$pBad && $sGood)) {
                     $statusCode = 'progressing';
                     $usedLabel = $pGood ? $pLabel : $sLabel;
                     $usedDelta = $pGood ? $pDelta : $sDelta;
@@ -846,6 +914,9 @@ function evaluate_member_progress_verdict(array $profile, array $progressLogs, a
                 }
             }
 
+            $recompGood = ($waistDelta !== null && $waistDelta <= -0.5) || ($bfDelta !== null && $bfDelta <= -0.4) || ($wDelta !== null && abs($wDelta) <= 1.0 && $strengthImproved);
+            $recompBad = ($waistDelta !== null && $waistDelta >= 0.8) || ($bfDelta !== null && $bfDelta >= 0.6);
+
             if ($waistSeries['count'] < 2 && $bfSeries['count'] < 2 && $weightSeries['count'] < 2 && !$strengthImproved) {
                 $statusCode = 'needs_data';
                 $headline = "Log at least 2 waist or body-fat entries to evaluate recomposition";
@@ -853,7 +924,42 @@ function evaluate_member_progress_verdict(array $profile, array $progressLogs, a
                 $nextStep = $isManagerView
                     ? "Have {$memberName} log waist and body-fat measurements every 1–2 weeks."
                     : "Log your waist and body-fat % every 1–2 weeks alongside strength sessions.";
-            } elseif (($waistDelta !== null && $waistDelta <= -0.5) || ($bfDelta !== null && $bfDelta <= -0.4) || ($wDelta !== null && abs($wDelta) <= 1.0 && $strengthImproved)) {
+            } elseif ($recompGood && $recompBad) {
+                $statusCode = 'mixed_progress';
+                $headline = "{$subjIs} showing mixed recomposition signals";
+                $goodParts = [];
+                $badParts = [];
+                if ($waistDelta !== null && $waistDelta <= -0.5) {
+                    $goodParts[] = "waist dropped " . $fmtSigned($waistDelta, 'cm');
+                    $primarySignal = ['label' => 'Waist Trend', 'value' => $fmtSigned($waistDelta, 'cm'), 'tone' => 'good'];
+                }
+                if ($bfDelta !== null && $bfDelta <= -0.4) {
+                    $goodParts[] = "body fat dropped " . $fmtSigned($bfDelta, '%');
+                    if (!$primarySignal) {
+                        $primarySignal = ['label' => 'Body Fat Trend', 'value' => $fmtSigned($bfDelta, '%'), 'tone' => 'good'];
+                    }
+                }
+                if ($strengthImproved) {
+                    $goodParts[] = "strength targets increased";
+                    if (!$primarySignal) {
+                        $primarySignal = ['label' => 'Strength', 'value' => 'PRs rising', 'tone' => 'good'];
+                    }
+                }
+                if ($waistDelta !== null && $waistDelta >= 0.8) {
+                    $badParts[] = "waist rose " . $fmtSigned($waistDelta, 'cm');
+                    $paceSignal = ['label' => 'Waist Trend', 'value' => $fmtSigned($waistDelta, 'cm'), 'tone' => 'warn'];
+                }
+                if ($bfDelta !== null && $bfDelta >= 0.6) {
+                    $badParts[] = "body fat rose " . $fmtSigned($bfDelta, '%');
+                    if (!$paceSignal) {
+                        $paceSignal = ['label' => 'Body Fat Trend', 'value' => $fmtSigned($bfDelta, '%'), 'tone' => 'warn'];
+                    }
+                }
+                $explanation = ucfirst(implode(' and ', $goodParts)) . ", while " . implode(' and ', $badParts) . " over the recent tracking window." . $buildDriverSentence('deficit');
+                $nextStep = $isManagerView
+                    ? "Keep {$memberName} close to maintenance calories with high protein and re-check body-fat/waist measurements next week."
+                    : "Keep protein high near maintenance calories and re-check waist and body-fat measurements consistently.";
+            } elseif ($recompGood) {
                 $statusCode = 'progressing';
                 $headline = "{$subjIs} successfully recomposing";
                 $parts = [];
@@ -2347,7 +2453,7 @@ function render_goal_hero_card(array $goalProgress, bool $canEdit = true, bool $
                         <span class="goal-pulse-text"><?= h($vShortHeadline) ?></span>
                         <?php if ($vCode === 'needs_data' && $canEdit): ?>
                             <button type="button" class="goal-pulse-cta" onclick="logProgress()">+ Log Weigh-In</button>
-                        <?php elseif ($vCode === 'off_track' && $canEdit): ?>
+                        <?php elseif (($vCode === 'off_track' || $vCode === 'mixed_progress') && $canEdit): ?>
                             <button type="button" class="goal-pulse-cta" onclick="document.getElementById('goalVerdictInfoBtn')?.click()">See why</button>
                         <?php endif; ?>
                     </div>

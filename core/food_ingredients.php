@@ -335,8 +335,9 @@ function calculate_ingredient_nutrition(string $name, string $amountStr = '', st
         'almond butter' => ['fdc_id' => 168588, 'tbsp_g' => 16.0, 'cals_100g' => 614, 'p_100g' => 20.96, 'c_100g' => 18.82, 'f_100g' => 55.5, 'fib_100g' => 10.3],
         'peanut butter' => ['fdc_id' => 172470, 'tbsp_g' => 16.0, 'cals_100g' => 598, 'p_100g' => 22.21, 'c_100g' => 22.31, 'f_100g' => 51.36, 'fib_100g' => 5.0],
         'chia' => ['fdc_id' => 170554, 'tbsp_g' => 12.0, 'tsp_g' => 4.0, 'cals_100g' => 486, 'p_100g' => 16.54, 'c_100g' => 42.12, 'f_100g' => 30.74, 'fib_100g' => 34.4],
-        'olive oil' => ['fdc_id' => 171413, 'tbsp_g' => 13.5, 'tsp_g' => 4.5, 'cals_100g' => 884, 'p_100g' => 0.0, 'c_100g' => 0.0, 'f_100g' => 100.0],
-        'oil' => ['fdc_id' => 171413, 'tbsp_g' => 13.5, 'tsp_g' => 4.5, 'cals_100g' => 884, 'p_100g' => 0.0, 'c_100g' => 0.0, 'f_100g' => 100.0],
+        'coconut oil' => ['fdc_id' => 171412, 'tbsp_g' => 13.6, 'tsp_g' => 4.5, 'ml_g' => 0.91, 'cals_100g' => 892, 'p_100g' => 0.0, 'c_100g' => 0.0, 'f_100g' => 99.06],
+        'olive oil' => ['fdc_id' => 171413, 'tbsp_g' => 13.5, 'tsp_g' => 4.5, 'ml_g' => 0.9, 'cals_100g' => 884, 'p_100g' => 0.0, 'c_100g' => 0.0, 'f_100g' => 100.0],
+        'oil' => ['fdc_id' => 171413, 'tbsp_g' => 13.5, 'tsp_g' => 4.5, 'ml_g' => 0.9, 'cals_100g' => 884, 'p_100g' => 0.0, 'c_100g' => 0.0, 'f_100g' => 100.0],
         'butter' => ['fdc_id' => 173430, 'tbsp_g' => 14.2, 'tsp_g' => 4.7, 'cals_100g' => 717, 'p_100g' => 0.85, 'c_100g' => 0.06, 'f_100g' => 81.11],
         'avocado' => ['fdc_id' => 171705, 'cals_pc' => 240, 'p_pc' => 3.0, 'c_pc' => 12.8, 'f_pc' => 22.0, 'cals_100g' => 160, 'p_100g' => 2.0, 'c_100g' => 8.53, 'f_100g' => 14.66, 'fib_100g' => 6.7],
         'almond' => ['fdc_id' => 170567, 'cals_100g' => 579, 'p_100g' => 21.15, 'c_100g' => 21.55, 'f_100g' => 49.93, 'fib_100g' => 12.5],
@@ -346,14 +347,14 @@ function calculate_ingredient_nutrition(string $name, string $amountStr = '', st
         'black pepper' => ['fdc_id' => 170931, 'tsp_g' => 2.3, 'cals_100g' => 251, 'p_100g' => 10.39, 'c_100g' => 63.95, 'f_100g' => 3.26, 'fib_100g' => 25.3],
         'cinnamon' => ['fdc_id' => 171320, 'tsp_g' => 2.6, 'cals_100g' => 247, 'p_100g' => 3.99, 'c_100g' => 80.59, 'f_100g' => 1.24, 'fib_100g' => 53.1],
         'paprika' => ['fdc_id' => 171329, 'tsp_g' => 2.3, 'cals_100g' => 282, 'p_100g' => 14.14, 'c_100g' => 53.99, 'f_100g' => 12.89, 'fib_100g' => 34.9],
-        'soy sauce' => ['fdc_id' => 172473, 'tbsp_g' => 16.0, 'cals_100g' => 57, 'p_100g' => 9.05, 'c_100g' => 5.59, 'f_100g' => 0.3],
-        'tamari' => ['fdc_id' => 174278, 'tbsp_g' => 18.0, 'cals_100g' => 60, 'p_100g' => 10.51, 'c_100g' => 5.57, 'f_100g' => 0.1],
-        'vinegar' => ['fdc_id' => 172237, 'tbsp_g' => 15.0, 'cals_100g' => 18, 'p_100g' => 0.0, 'c_100g' => 0.04, 'f_100g' => 0.0],
+        'soy sauce' => ['fdc_id' => 172473, 'tbsp_g' => 16.0, 'ml_g' => 1.07, 'cals_100g' => 57, 'p_100g' => 9.05, 'c_100g' => 5.59, 'f_100g' => 0.3],
+        'tamari' => ['fdc_id' => 174278, 'tbsp_g' => 18.0, 'ml_g' => 1.2, 'cals_100g' => 60, 'p_100g' => 10.51, 'c_100g' => 5.57, 'f_100g' => 0.1],
+        'vinegar' => ['fdc_id' => 172237, 'tbsp_g' => 15.0, 'ml_g' => 1.0, 'cals_100g' => 18, 'p_100g' => 0.0, 'c_100g' => 0.04, 'f_100g' => 0.0],
         'garlic' => ['fdc_id' => 169230, 'cals_clove' => 4.5, 'p_clove' => 0.19, 'c_clove' => 0.99, 'f_clove' => 0.015, 'cals_100g' => 149, 'p_100g' => 6.36, 'c_100g' => 33.06, 'f_100g' => 0.5],
         'ginger' => ['fdc_id' => 169231, 'tbsp_g' => 6.0, 'cals_100g' => 80, 'p_100g' => 1.82, 'c_100g' => 17.77, 'f_100g' => 0.75],
         'calamansi' => ['fdc_id' => 168156, 'cals_pc' => 4, 'p_pc' => 0.1, 'c_pc' => 1.0, 'f_pc' => 0.0, 'cals_100g' => 25, 'p_100g' => 0.42, 'c_100g' => 8.42, 'f_100g' => 0.07],
-        'lemon' => ['fdc_id' => 167747, 'tbsp_g' => 15.0, 'cals_100g' => 22, 'p_100g' => 0.35, 'c_100g' => 6.9, 'f_100g' => 0.24],
-        'honey' => ['tsp_g' => 7.0, 'tbsp_g' => 21.0, 'cals_100g' => 304, 'p_100g' => 0.3, 'c_100g' => 82.4, 'f_100g' => 0.0],
+        'lemon' => ['fdc_id' => 167747, 'tbsp_g' => 15.0, 'ml_g' => 1.0, 'cals_100g' => 22, 'p_100g' => 0.35, 'c_100g' => 6.9, 'f_100g' => 0.24],
+        'honey' => ['tsp_g' => 7.0, 'tbsp_g' => 21.0, 'ml_g' => 1.4, 'cals_100g' => 304, 'p_100g' => 0.3, 'c_100g' => 82.4, 'f_100g' => 0.0],
         'miso' => ['fdc_id' => 172442, 'tsp_g' => 6.0, 'cals_100g' => 198, 'p_100g' => 12.79, 'c_100g' => 25.37, 'f_100g' => 6.01],
 
         // Vegetables & Fruits
@@ -480,9 +481,13 @@ function calculate_ingredient_nutrition(string $name, string $amountStr = '', st
         $pro = ($matched['p'] ?? 0.0) * $amt;
         $carbs = ($matched['c'] ?? 0.0) * $amt;
         $fat = ($matched['f'] ?? 0.0) * $amt;
-    } elseif ($unit === 'ml' && isset($matched['cup_g'])) {
-        // Ingredient-specific liquid density derived from cup_g / 240ml
-        $grams = $amt * ((float) $matched['cup_g'] / 240.0);
+    } elseif ($unit === 'ml' || $unit === 'milliliter' || $unit === 'milliliters') {
+        if (isset($matched['ml_g'])) {
+            $grams = $amt * (float) $matched['ml_g'];
+        } elseif (isset($matched['cup_g'])) {
+            // Ingredient-specific liquid density derived from cup_g / 240ml
+            $grams = $amt * ((float) $matched['cup_g'] / 240.0);
+        }
     }
 
     if ($grams !== null && isset($matched['cals_100g'])) {

@@ -338,29 +338,47 @@ const rawChartData = FT_CONFIG.rawChartData || [];
             rangeNote.textContent = currentTimeframe === 'all' ? '' : `(${getTimeframeLabel()})`;
         }
 
+        const isMeasurementsTab = (currentMetric === 'measurements');
+        const firstLabelEl = document.getElementById('chartSummaryFirstLabel');
+        const secondLabelEl = document.getElementById('chartSummarySecondLabel');
+        const focusLabelEl = document.getElementById('chartSummaryFocusLabel');
+
         const wEl = document.getElementById('chartSummaryWeight');
         if (wEl) {
-            const wDelta = computeSeriesDelta(filteredData, 'weight');
-            animateNumericText(wEl, wDelta, { decimals: 1, suffix: ' kg', showPlus: true, duration: 700 });
-            wEl.style.color = getGoalDeltaColor('weight', wDelta);
+            const key = isMeasurementsTab ? 'waist' : 'weight';
+            const suffix = isMeasurementsTab ? ' cm' : ' kg';
+            if (firstLabelEl) firstLabelEl.textContent = isMeasurementsTab ? 'Waist Change' : 'Weight Change';
+            const delta = computeSeriesDelta(filteredData, key);
+            animateNumericText(wEl, delta, { decimals: 1, suffix, showPlus: true, duration: 700 });
+            wEl.style.color = getGoalDeltaColor(key, delta);
         }
 
         const bfEl = document.getElementById('chartSummaryBf');
         if (bfEl) {
-            const bfDelta = computeSeriesDelta(filteredData, 'body_fat');
-            animateNumericText(bfEl, bfDelta, { decimals: 1, suffix: '%', showPlus: true, duration: 700 });
-            bfEl.style.color = getGoalDeltaColor('body_fat', bfDelta);
+            const key = isMeasurementsTab ? 'arm' : 'body_fat';
+            const suffix = isMeasurementsTab ? ' cm' : '%';
+            if (secondLabelEl) secondLabelEl.textContent = isMeasurementsTab ? 'Arms Change' : 'Body Fat Change';
+            const delta = computeSeriesDelta(filteredData, key);
+            animateNumericText(bfEl, delta, { decimals: 1, suffix, showPlus: true, duration: 700 });
+            bfEl.style.color = getGoalDeltaColor(key, delta);
         }
 
         const focusEl = document.getElementById('chartSummaryFocus');
-        const focusLabelEl = document.getElementById('chartSummaryFocusLabel');
         if (focusEl && focusLabelEl) {
-            const labelTxt = (focusLabelEl.textContent || '').toLowerCase();
             let key = 'bmi';
             let unit = '';
-            if (labelTxt.includes('arm')) { key = 'arm'; unit = ' cm'; }
-            else if (labelTxt.includes('chest')) { key = 'chest'; unit = ' cm'; }
-            else if (labelTxt.includes('waist')) { key = 'waist'; unit = ' cm'; }
+            if (isMeasurementsTab) {
+                focusLabelEl.textContent = 'Chest Change';
+                key = 'chest';
+                unit = ' cm';
+            } else {
+                const defaultLabel = focusLabelEl.dataset.defaultLabel || focusLabelEl.textContent || 'BMI Change';
+                focusLabelEl.textContent = defaultLabel;
+                const labelTxt = defaultLabel.toLowerCase();
+                if (labelTxt.includes('arm')) { key = 'arm'; unit = ' cm'; }
+                else if (labelTxt.includes('chest')) { key = 'chest'; unit = ' cm'; }
+                else if (labelTxt.includes('waist')) { key = 'waist'; unit = ' cm'; }
+            }
 
             const fDelta = computeSeriesDelta(filteredData, key);
             animateNumericText(focusEl, fDelta, { decimals: 1, suffix: unit, showPlus: true, duration: 700 });
@@ -428,7 +446,7 @@ const rawChartData = FT_CONFIG.rawChartData || [];
                     badge = 'Progressing';
                 } else if (movingAwayFromNormal) {
                     tone = 'bad';
-                    badge = 'Off Track';
+                    badge = 'Needs Review';
                 } else {
                     tone = 'warn';
                     badge = 'Plateau';
@@ -474,7 +492,7 @@ const rawChartData = FT_CONFIG.rawChartData || [];
                         text = `${rangeLabel}: ${cfg.label} dropped from ${first.toFixed(1)} to ${last.toFixed(1)} ${unit} (${fmtSigned(delta, unit)})${paceText} — moving toward ${poss} ${goalTitle} goal.${etaText}`;
                     } else if (delta >= noise) {
                         tone = 'bad';
-                        badge = 'Off Track';
+                        badge = 'Needs Review';
                         text = `${rangeLabel}: ${cfg.label} rose from ${first.toFixed(1)} to ${last.toFixed(1)} ${unit} (${fmtSigned(delta, unit)})${paceText} — moving opposite to ${poss} ${goalTitle} goal.`;
                     } else {
                         tone = 'warn';
@@ -488,7 +506,7 @@ const rawChartData = FT_CONFIG.rawChartData || [];
                         text = `${rangeLabel}: ${cfg.label} increased from ${first.toFixed(1)} to ${last.toFixed(1)} ${unit} (${fmtSigned(delta, unit)})${paceText} — aligned with ${poss} ${goalTitle} goal.${etaText}`;
                     } else if (delta <= -noise) {
                         tone = 'bad';
-                        badge = 'Off Track';
+                        badge = 'Needs Review';
                         text = `${rangeLabel}: ${cfg.label} dropped from ${first.toFixed(1)} to ${last.toFixed(1)} ${unit} (${fmtSigned(delta, unit)})${paceText} — moving opposite to ${poss} ${goalTitle} goal.`;
                     } else {
                         tone = 'warn';

@@ -1279,6 +1279,42 @@ function progress_page(): void
                         </div>
                     <?php endif; ?>
                 </div>
+
+                <!-- PROGRESS INTERPRETATION CARD -->
+                <?php
+                $piVerdict = $goalProgress['verdict'] ?? null;
+                if (!empty($piVerdict)):
+                    $piCode = (string)($piVerdict['code'] ?? 'needs_data');
+                    $piPillMap = [
+                        'goal_reached'   => ['text' => 'Goal reached',          'cls' => 'pi-pill-good'],
+                        'progressing'    => ['text' => 'Goal-aligned trend',    'cls' => 'pi-pill-good'],
+                        'mixed_progress' => ['text' => 'Mixed progress',        'cls' => 'pi-pill-warn'],
+                        'plateau'        => ['text' => 'Plateau / Maintaining', 'cls' => 'pi-pill-warn'],
+                        'off_track'      => ['text' => 'Needs review',          'cls' => 'pi-pill-bad'],
+                        'needs_data'     => ['text' => 'Needs more records',    'cls' => 'pi-pill-neutral'],
+                    ];
+                    $piPill = $piPillMap[$piCode] ?? $piPillMap['needs_data'];
+                    $piText = trim((string)($piVerdict['explanation'] ?? $piVerdict['headline'] ?? ''));
+                    $piNext = trim((string)($piVerdict['next_step'] ?? ''));
+                ?>
+                <div class="hub-card progress-interpretation-card">
+                    <div class="pi-header">
+                        <h3>Progress Interpretation</h3>
+                    </div>
+                    <div class="pi-badge-row">
+                        <span class="pi-trend-pill <?= h($piPill['cls']) ?>"><?= h($piPill['text']) ?></span>
+                    </div>
+                    <?php if ($piText !== ''): ?>
+                        <p class="pi-body-text"><?= h($piText) ?></p>
+                    <?php endif; ?>
+                    <?php if ($piNext !== ''): ?>
+                        <div class="pi-next-step">
+                            <span class="pi-next-label">Next step:</span>
+                            <span><?= h($piNext) ?></span>
+                        </div>
+                    <?php endif; ?>
+                </div>
+                <?php endif; ?>
             </div>
 
             <!-- RIGHT COLUMN: Progress Overview Chart & Recent Activity -->
@@ -1681,19 +1717,19 @@ function progress_page(): void
                     ?>
                     <div class="chart-summary-stats">
                         <div class="summary-stat-box">
-                            <span class="stat-label">Weight Change <span id="chartSummaryRangeNote" class="stat-range-note"></span></span>
+                            <span class="stat-label"><span id="chartSummaryFirstLabel">Weight Change</span> <span id="chartSummaryRangeNote" class="stat-range-note"></span></span>
                             <span class="stat-delta" id="chartSummaryWeight" style="color: <?= h($summaryWeightColor) ?>;">
                                 <?= $totalWeightChange > 0 ? '+' : '' ?><?= $totalWeightChange ?> kg
                             </span>
                         </div>
                         <div class="summary-stat-box">
-                            <span class="stat-label">Body Fat Change</span>
+                            <span class="stat-label" id="chartSummarySecondLabel">Body Fat Change</span>
                             <span class="stat-delta" id="chartSummaryBf" style="color: <?= ($totalBfChange !== null && $totalBfChange < 0) ? '#22c55e' : 'var(--ink)' ?>;">
                                 <?= $totalBfChange !== null ? ($totalBfChange > 0 ? '+' : '') . $totalBfChange . '%' : '—' ?>
                             </span>
                         </div>
                         <div class="summary-stat-box">
-                            <span class="stat-label" id="chartSummaryFocusLabel"><?= h($focusDeltaLabel) ?></span>
+                            <span class="stat-label" id="chartSummaryFocusLabel" data-default-label="<?= h($focusDeltaLabel) ?>"><?= h($focusDeltaLabel) ?></span>
                             <span class="stat-delta" id="chartSummaryFocus" style="color: <?= h($focusDeltaColor) ?>;">
                                 <?= h($focusDeltaVal) ?>
                             </span>

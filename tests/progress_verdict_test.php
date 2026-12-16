@@ -260,6 +260,32 @@ assert_eq(0, $tbArms['pct'], 'Arms not started pct is 0');
 assert_eq('not_started', $tbArms['status'], 'Arms not started status is not_started');
 assert_true(str_contains($tbArms['note'], '35 cm to gain'), 'Arms note mentions 35 cm to gain');
 
+// 19. Mixed Progress: Fat loss with conflicting metrics (weight dropped, waist increased)
+$vFatMixed = evaluate_member_progress_verdict(
+    ['primary_goal' => 'Reducing body fat', 'target_weight_kg' => 68.0],
+    [
+        ['log_date' => '2026-11-25', 'weight_kg' => 72.0, 'waist_cm' => 86.0],
+        ['log_date' => '2026-11-10', 'weight_kg' => 74.0, 'waist_cm' => 84.5],
+    ],
+    ['workouts_this_week' => 3, 'weekly_target' => 3]
+);
+assert_eq('mixed_progress', $vFatMixed['code'], 'fat loss conflicting weight/waist is mixed_progress');
+assert_eq('Mixed Progress', $vFatMixed['label'], 'mixed_progress label is Mixed Progress');
+
+// 20. Mixed Progress: Hypertrophy with conflicting metrics (arms grew, weight dropped)
+$vHypMixed = evaluate_member_progress_verdict(
+    ['primary_goal' => 'Building bigger biceps and arms', 'target_arm_cm' => 40.0],
+    [
+        ['log_date' => '2026-11-25', 'arm_cm' => 36.2, 'weight_kg' => 68.5],
+        ['log_date' => '2026-11-10', 'arm_cm' => 35.5, 'weight_kg' => 70.0],
+    ],
+    ['workouts_this_week' => 4, 'weekly_target' => 4]
+);
+assert_eq('mixed_progress', $vHypMixed['code'], 'hypertrophy conflicting arm/weight is mixed_progress');
+
+// 21. Needs Review label for off_track verdict
+assert_eq('Needs Review', $vLifeOff['label'], 'off_track label is Needs Review');
+
 if ($failures > 0) {
     fwrite(STDERR, "{$failures} assertion(s) failed out of {$assertions}.\n");
     exit(1);
