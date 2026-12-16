@@ -274,8 +274,13 @@ const rawChartData = FT_CONFIG.rawChartData || [];
             if (meta) numberMeta.set(el, meta);
         });
 
+        const barByTrack = new WeakMap();
         barNodes.forEach(bar => {
             bar.classList.add('ft-bar-pending');
+            // Observe the full-width parent track instead of the scaleX(0) fill element,
+            // because a 0px-wide transformed element fails IntersectionObserver threshold checks.
+            const track = bar.parentElement || bar;
+            barByTrack.set(track, bar);
         });
 
         let chartInitialized = false;
@@ -296,10 +301,11 @@ const rawChartData = FT_CONFIG.rawChartData || [];
                     return;
                 }
 
-                if (el.classList.contains('ft-bar-pending')) {
+                const pendingBar = barByTrack.get(el) || (el.classList.contains('ft-bar-pending') ? el : null);
+                if (pendingBar && pendingBar.classList.contains('ft-bar-pending')) {
                     requestAnimationFrame(() => {
-                        el.classList.remove('ft-bar-pending');
-                        el.classList.add('ft-bar-revealed');
+                        pendingBar.classList.remove('ft-bar-pending');
+                        pendingBar.classList.add('ft-bar-revealed');
                     });
                     return;
                 }
@@ -317,14 +323,14 @@ const rawChartData = FT_CONFIG.rawChartData || [];
                 }
             });
         }, {
-            threshold: 0.15,
-            rootMargin: '0px 0px -24px 0px'
+            threshold: 0.05,
+            rootMargin: '0px 0px -10px 0px'
         });
 
         numberNodes.forEach(el => {
             if (numberMeta.has(el)) observer.observe(el);
         });
-        barNodes.forEach(bar => observer.observe(bar));
+        barNodes.forEach(bar => observer.observe(bar.parentElement || bar));
         if (chartCanvas) {
             observer.observe(chartCanvas);
         } else {
