@@ -92,6 +92,20 @@ function setup_profile_page(): void
             redirect($errorRedirectBase . '&step=2');
         }
 
+        // Validate home equipment selection when Home location is chosen
+        $submittedLoc = strtolower(trim((string)($_POST['workout_location'] ?? 'home'))) === 'gym' ? 'gym' : 'home';
+        if ($submittedLoc === 'home' && (array_key_exists('home_equipment_submitted', $_POST) || array_key_exists('home_equipment', $_POST))) {
+            $eqValidation = validate_home_equipment_selection($_POST['home_equipment'] ?? []);
+            if (!$eqValidation['valid']) {
+                flash($eqValidation['error'] ?? 'Invalid home equipment selection.', 'danger');
+                redirect($errorRedirectBase . '&step=3');
+            }
+            $_POST['home_equipment'] = $eqValidation['equipment'];
+        } else {
+            // Preserve previously saved home equipment when Gym is selected
+            unset($_POST['home_equipment'], $_POST['home_equipment_submitted']);
+        }
+
         // Validate preferred workout days based on weekly target
         $targetDays = max(2, min(5, (int)($_POST['weekly_workout_target'] ?? 3)));
         $daysInput = (string)($_POST['preferred_workout_days'] ?? '');
@@ -100,10 +114,10 @@ function setup_profile_page(): void
 
         if ($targetDays <= 4 && count($selectedDays) !== $targetDays) {
             flash("Please choose exactly {$targetDays} training days to match your weekly commitment.", 'danger');
-            redirect($errorRedirectBase . '&step=4');
+            redirect($errorRedirectBase . '&step=5');
         } elseif ($targetDays >= 5 && count($selectedDays) < 5) {
             flash("Please choose at least 5 training days for a 5+ day weekly commitment.", 'danger');
-            redirect($errorRedirectBase . '&step=4');
+            redirect($errorRedirectBase . '&step=5');
         }
 
         $_POST['preferred_workout_days'] = implode(',', $selectedDays);
@@ -525,6 +539,208 @@ function setup_profile_page(): void
             font-weight: 700;
             box-shadow: 0 0 0 1px #84cc16;
         }
+
+        /* Home Equipment Compact Bar & Modal (keeps Step 3 compact) */
+        .home-equip-summary-bar {
+            margin-top: 8px;
+            padding: 8px 11px;
+            border-radius: 10px;
+            border: 1px solid #d9e6c3;
+            background: rgba(132, 204, 22, 0.08);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+        }
+        .home-equip-summary-left {
+            min-width: 0;
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+        }
+        .home-equip-summary-kicker {
+            font-size: 10.5px;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.35px;
+            color: #4d7c0f;
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+        }
+        .home-equip-summary-text {
+            font-size: 12px;
+            font-weight: 600;
+            color: #1e293b;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .home-equip-edit-btn {
+            flex-shrink: 0;
+            border: 1px solid #84cc16;
+            background: #ffffff;
+            color: #3f6212;
+            border-radius: 8px;
+            padding: 5px 10px;
+            font-size: 11.5px;
+            font-weight: 700;
+            cursor: pointer;
+            transition: background 0.15s ease, color 0.15s ease;
+        }
+        .home-equip-edit-btn:hover {
+            background: #84cc16;
+            color: #080b0d;
+        }
+        .home-equip-modal-backdrop {
+            position: fixed;
+            inset: 0;
+            z-index: 99999;
+            background: rgba(15, 23, 42, 0.62);
+            backdrop-filter: blur(4px);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            padding: 16px;
+        }
+        .home-equip-modal-backdrop.is-open {
+            display: flex;
+        }
+        .home-equip-modal-card {
+            width: 100%;
+            max-width: 520px;
+            max-height: 90vh;
+            overflow-y: auto;
+            background: #ffffff;
+            border: 1px solid #e2e8f0;
+            border-radius: 16px;
+            padding: 20px;
+            box-shadow: 0 24px 56px rgba(15, 23, 42, 0.28);
+            color: #0f172a;
+        }
+        .home-equip-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            margin-bottom: 6px;
+        }
+        .home-equip-title {
+            font-size: 15px;
+            font-weight: 800;
+            color: #0f172a;
+            display: inline-flex;
+            align-items: center;
+            gap: 7px;
+        }
+        .home-equip-header-right {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .home-equip-count {
+            font-size: 11px;
+            font-weight: 700;
+            color: #4d7c0f;
+            background: rgba(132, 204, 22, 0.16);
+            padding: 3px 9px;
+            border-radius: 999px;
+            white-space: nowrap;
+        }
+        .home-equip-close-btn {
+            background: #f1f5f9;
+            border: 0;
+            width: 28px;
+            height: 28px;
+            border-radius: 8px;
+            color: #475569;
+            font-size: 18px;
+            line-height: 1;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .home-equip-close-btn:hover {
+            background: #e2e8f0;
+            color: #0f172a;
+        }
+        .home-equip-helper {
+            font-size: 12px;
+            color: #475569;
+            line-height: 1.45;
+            margin: 0 0 12px 0;
+        }
+        .home-equip-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 7px;
+        }
+        @media (max-width: 520px) {
+            .home-equip-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+        .home-equip-item {
+            position: relative;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 9px 11px;
+            border-radius: 10px;
+            border: 1.5px solid #cbd5e1;
+            background: #ffffff;
+            color: #1e293b;
+            font-size: 12.5px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+            user-select: none;
+        }
+        .home-equip-item:hover {
+            border-color: #84cc16;
+            background: #fcfdf9;
+        }
+        .home-equip-item.is-none {
+            grid-column: 1 / -1;
+        }
+        .home-equip-item input[type="checkbox"] {
+            width: 15px;
+            height: 15px;
+            accent-color: #65a30d;
+            margin: 0;
+            flex-shrink: 0;
+            cursor: pointer;
+        }
+        .home-equip-item.is-checked {
+            border-color: #65a30d;
+            background: rgba(132, 204, 22, 0.13);
+            color: #1e3a0f;
+            box-shadow: 0 2px 6px rgba(132, 204, 22, 0.14);
+        }
+        .home-equip-modal-footer {
+            margin-top: 14px;
+            padding-top: 12px;
+            border-top: 1px solid #e2e8f0;
+            display: flex;
+            align-items: center;
+            justify-content: flex-end;
+            gap: 8px;
+        }
+        .home-equip-confirm-btn {
+            border: 0;
+            border-radius: 10px;
+            background: linear-gradient(135deg, #84cc16 0%, #65a30d 100%);
+            color: #080b0d;
+            font-size: 13px;
+            font-weight: 800;
+            padding: 9px 18px;
+            cursor: pointer;
+            box-shadow: 0 4px 12px rgba(101, 163, 13, 0.25);
+        }
+        .home-equip-confirm-btn:hover {
+            filter: brightness(1.03);
+        }
         .pref-days-grid {
             display: grid;
             grid-template-columns: repeat(7, 1fr);
@@ -930,12 +1146,13 @@ function setup_profile_page(): void
                     </div>
 
                     <?php
-                    $initStep = max(1, min(4, (int)($_GET['step'] ?? 1)));
+                    $initStep = max(1, min(5, (int)($_GET['step'] ?? 1)));
                     $stepTitles = [
-                        1 => 'Step 1 of 4: Core Stats',
-                        2 => 'Step 2 of 4: Lifestyle & Diet',
-                        3 => 'Step 3 of 4: Routine & Schedule',
-                        4 => 'Step 4 of 4: Training Days'
+                        1 => 'Step 1 of 5: Core Stats',
+                        2 => 'Step 2 of 5: Lifestyle & Diet',
+                        3 => 'Step 3 of 5: Workout Location',
+                        4 => 'Step 4 of 5: Routine & Schedule',
+                        5 => 'Step 5 of 5: Training Days'
                     ];
                     ?>
                     <!-- Stepper Header -->
@@ -958,6 +1175,16 @@ function setup_profile_page(): void
                     $curActivity = $profile['activity_level'] ?? 'lightly_active';
                     $curDiet = $profile['dietary_restrictions'] ?? 'none';
                     $curWorkoutLocation = resolve_member_workout_location($profile ?? []);
+                    $curHomeEquipment = [];
+                    if (isset($profile['home_equipment_list']) && is_array($profile['home_equipment_list'])) {
+                        $curHomeEquipment = $profile['home_equipment_list'];
+                    } elseif (isset($profile['home_equipment'])) {
+                        $draftEq = validate_home_equipment_selection($profile['home_equipment']);
+                        if ($draftEq['valid']) {
+                            $curHomeEquipment = $draftEq['equipment'];
+                        }
+                    }
+                    $homeEquipmentCatalog = home_equipment_catalog();
 
                     // Dynamic baseline recommendation from Experience Level + Daily Activity Level
                     $isHighAct = in_array($curActivity, ['very_active', 'extra_active'], true);
@@ -1142,6 +1369,67 @@ function setup_profile_page(): void
                                     Back
                                 </button>
                                 <button type="button" class="split-submit-btn btn-step-next" onclick="goToProfileStep(3)">
+                                    <span>Continue to Location</span>
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                                        <line x1="5" y1="12" x2="19" y2="12"></line>
+                                        <polyline points="12 5 19 12 12 19"></polyline>
+                                    </svg>
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- STEP 3: Workout Location & Home Equipment -->
+                        <div class="profile-step-pane <?= $initStep === 3 ? 'active' : '' ?>" id="pane-step-3">
+                            <div style="background: rgba(132, 204, 22, 0.08); border: 1px solid rgba(132, 204, 22, 0.25); border-radius: 9px; padding: 8px 12px; margin-bottom: 12px; display: flex; align-items: center; gap: 8px; font-size: 12px; color: #334155; line-height: 1.35;">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#65a30d" stroke-width="2" style="flex-shrink:0;">
+                                    <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/>
+                                </svg>
+                                <span>Choose where you will train so FitTrack matches exercises strictly to your available equipment.</span>
+                            </div>
+
+                            <div class="setup-schedule-preferences">
+                                <div class="setup-pref-group">
+                                    <label class="setup-pref-label">
+                                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+                                        Where will you train?
+                                    </label>
+                                    <div class="setup-chip-options" id="prof-location-chip-options" style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
+                                        <input type="hidden" name="workout_location" id="input_workout_location" value="<?= h($curWorkoutLocation) ?>">
+                                        <button type="button" class="setup-chip-btn <?= $curWorkoutLocation === 'home' ? 'active' : '' ?>" data-value="home" style="justify-content: center; padding: 12px;">Home Workout</button>
+                                        <button type="button" class="setup-chip-btn <?= $curWorkoutLocation === 'gym' ? 'active' : '' ?>" data-value="gym" style="justify-content: center; padding: 12px;">With Gym</button>
+                                    </div>
+
+                                    <!-- Compact Home Equipment Summary Bar (opens checklist modal) -->
+                                    <div class="home-equip-summary-bar" id="setup-home-equipment-panel" style="display: <?= $curWorkoutLocation === 'home' ? 'flex' : 'none' ?>;">
+                                        <input type="hidden" name="home_equipment_submitted" id="input_home_equipment_submitted" value="1" <?= $curWorkoutLocation === 'home' ? '' : 'disabled' ?>>
+                                        <div id="setup-home-equip-hidden-inputs"></div>
+                                        <div class="home-equip-summary-left">
+                                            <span class="home-equip-summary-kicker">
+                                                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#65a30d" stroke-width="2.4"><path d="M6.5 6.5h11"/><path d="M6.5 17.5h11"/><path d="M3 10v4"/><path d="M21 10v4"/><path d="M6 8v8"/><path d="M18 8v8"/></svg>
+                                                Available Home Equipment
+                                            </span>
+                                            <span class="home-equip-summary-text" id="setup-home-equip-summary-text">
+                                                <?= h(format_home_equipment_summary($curHomeEquipment)) ?>
+                                            </span>
+                                        </div>
+                                        <button type="button" id="btn-open-home-equip-modal" class="home-equip-edit-btn" onclick="window.openSetupHomeEquipModal && window.openSetupHomeEquipModal()">
+                                            Choose Equipment
+                                        </button>
+                                    </div>
+
+                                    <div id="setup-gym-location-note" style="display: <?= $curWorkoutLocation === 'gym' ? 'flex' : 'none' ?>; margin-top: 8px; padding: 9px 11px; border-radius: 10px; border: 1px solid #e2e8f0; background: #f8fafc; font-size: 12px; color: #475569; align-items: center; gap: 8px; line-height: 1.4;">
+                                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#65a30d" stroke-width="2.2" style="flex-shrink:0;"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+                                        <span>Your workout plan will calibrate to your selected gym's equipment. Any saved home equipment preferences stay preserved if you switch back later.</span>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="step-nav-actions">
+                                <button type="button" class="btn-step-prev" onclick="goToProfileStep(2)">
+                                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
+                                    Back
+                                </button>
+                                <button type="button" class="split-submit-btn btn-step-next" onclick="goToProfileStep(4)">
                                     <span>Continue to Routine</span>
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
                                         <line x1="5" y1="12" x2="19" y2="12"></line>
@@ -1151,29 +1439,17 @@ function setup_profile_page(): void
                             </div>
                         </div>
 
-                        <!-- STEP 3: Routine & Schedule -->
-                        <div class="profile-step-pane <?= $initStep === 3 ? 'active' : '' ?>" id="pane-step-3">
+                        <!-- STEP 4: Routine & Schedule -->
+                        <div class="profile-step-pane <?= $initStep === 4 ? 'active' : '' ?>" id="pane-step-4">
                             <div style="background: rgba(132, 204, 22, 0.08); border: 1px solid rgba(132, 204, 22, 0.25); border-radius: 9px; padding: 8px 12px; margin-bottom: 10px; display: flex; align-items: center; gap: 8px; font-size: 12px; color: #334155; line-height: 1.35;">
                                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#65a30d" stroke-width="2" style="flex-shrink:0;">
                                     <circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>
                                 </svg>
-                                <span>Set your training location and realistic weekly availability.</span>
+                                <span>Set your realistic weekly training commitment and session duration.</span>
                             </div>
 
-                            <!-- Routine Schedule Preferences: Location, Days / Week & Session Duration -->
+                            <!-- Routine Schedule Preferences: Days / Week & Session Duration -->
                             <div class="setup-schedule-preferences">
-                                <div class="setup-pref-group">
-                                    <label class="setup-pref-label">
-                                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
-                                        Where will you train?
-                                    </label>
-                                    <div class="setup-chip-options" id="prof-location-chip-options" style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px;">
-                                        <input type="hidden" name="workout_location" id="input_workout_location" value="<?= h($curWorkoutLocation) ?>">
-                                        <button type="button" class="setup-chip-btn <?= $curWorkoutLocation === 'home' ? 'active' : '' ?>" data-value="home" style="justify-content: center;">Home Workout</button>
-                                        <button type="button" class="setup-chip-btn <?= $curWorkoutLocation === 'gym' ? 'active' : '' ?>" data-value="gym" style="justify-content: center;">With Gym</button>
-                                    </div>
-                                </div>
-
                                 <div class="setup-pref-group">
                                     <label class="setup-pref-label">
                                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
@@ -1203,11 +1479,11 @@ function setup_profile_page(): void
                             </div>
 
                             <div class="step-nav-actions">
-                                <button type="button" class="btn-step-prev" onclick="goToProfileStep(2)">
+                                <button type="button" class="btn-step-prev" onclick="goToProfileStep(3)">
                                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
                                     Back
                                 </button>
-                                <button type="button" class="split-submit-btn btn-step-next" onclick="goToProfileStep(4)">
+                                <button type="button" class="split-submit-btn btn-step-next" onclick="goToProfileStep(5)">
                                     <span>Continue to Days</span>
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
                                         <line x1="5" y1="12" x2="19" y2="12"></line>
@@ -1217,8 +1493,8 @@ function setup_profile_page(): void
                             </div>
                         </div>
 
-                        <!-- STEP 4: Training Days -->
-                        <div class="profile-step-pane <?= $initStep === 4 ? 'active' : '' ?>" id="pane-step-4">
+                        <!-- STEP 5: Training Days -->
+                        <div class="profile-step-pane <?= $initStep === 5 ? 'active' : '' ?>" id="pane-step-5">
                             <div style="background: rgba(132, 204, 22, 0.08); border: 1px solid rgba(132, 204, 22, 0.25); border-radius: 10px; padding: 12px 14px; margin-bottom: 18px; display: flex; align-items: flex-start; gap: 10px; font-size: 13px; color: #334155;">
                                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#65a30d" stroke-width="2" style="flex-shrink:0; margin-top:2px;">
                                     <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>
@@ -1274,7 +1550,7 @@ function setup_profile_page(): void
                             </div>
 
                             <div class="step-nav-actions">
-                                <button type="button" class="btn-step-prev" onclick="goToProfileStep(3)">
+                                <button type="button" class="btn-step-prev" onclick="goToProfileStep(4)">
                                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
                                     Back
                                 </button>
@@ -1298,6 +1574,49 @@ function setup_profile_page(): void
                         </a>
                     </div>
                 </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Available Home Equipment Checklist Modal -->
+    <div id="setupHomeEquipModal" class="home-equip-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="setupHomeEquipModalTitle">
+        <div class="home-equip-modal-card">
+            <div class="home-equip-header">
+                <span class="home-equip-title" id="setupHomeEquipModalTitle">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#65a30d" stroke-width="2.3"><path d="M6.5 6.5h11"/><path d="M6.5 17.5h11"/><path d="M3 10v4"/><path d="M21 10v4"/><path d="M6 8v8"/><path d="M18 8v8"/></svg>
+                    Available Home Equipment
+                </span>
+                <div class="home-equip-header-right">
+                    <span class="home-equip-count" id="setup-home-equip-count">
+                        <?= empty($curHomeEquipment) ? 'Bodyweight Only' : (count($curHomeEquipment) . ' selected') ?>
+                    </span>
+                    <button type="button" class="home-equip-close-btn" onclick="window.closeSetupHomeEquipModal && window.closeSetupHomeEquipModal()" aria-label="Close modal">&times;</button>
+                </div>
+            </div>
+            <p class="home-equip-helper">Select the equipment you have available at home. Your personalized workout plan will only include exercises you can perform using your available equipment.</p>
+            <div class="home-equip-grid" id="setup-home-equip-grid">
+                <?php foreach ($homeEquipmentCatalog as $eqKey => $eqLabel):
+                    $isNoneOpt = ($eqKey === 'none');
+                    $isChecked = $isNoneOpt
+                        ? empty($curHomeEquipment)
+                        : in_array($eqKey, $curHomeEquipment, true);
+                ?>
+                    <label class="home-equip-item<?= $isNoneOpt ? ' is-none' : '' ?><?= $isChecked ? ' is-checked' : '' ?>">
+                        <input
+                            type="checkbox"
+                            value="<?= h($eqKey) ?>"
+                            data-label="<?= h($eqLabel) ?>"
+                            class="setup-home-equip-cb"
+                            <?= $isChecked ? 'checked' : '' ?>
+                        >
+                        <span><?= h($eqLabel) ?></span>
+                    </label>
+                <?php endforeach; ?>
+            </div>
+            <div class="home-equip-modal-footer">
+                <button type="button" class="home-equip-confirm-btn" onclick="window.closeSetupHomeEquipModal && window.closeSetupHomeEquipModal()">
+                    Confirm Equipment
+                </button>
             </div>
         </div>
     </div>
@@ -1424,7 +1743,7 @@ function setup_profile_page(): void
     }
 
     function handleProfileSubmit(event) {
-        if (currentProfileStep < 4) {
+        if (currentProfileStep < 5) {
             if (event) event.preventDefault();
             goToProfileStep(currentProfileStep + 1);
             return false;
@@ -1436,7 +1755,7 @@ function setup_profile_page(): void
 
         if (!isFivePlus && selected.length !== target) {
             event.preventDefault();
-            goToProfileStep(4);
+            goToProfileStep(5);
             const counterPill = document.getElementById('days-counter-pill');
             if (counterPill) {
                 counterPill.classList.add('shake-anim');
@@ -1451,7 +1770,7 @@ function setup_profile_page(): void
 
         if (isFivePlus && selected.length < 5) {
             event.preventDefault();
-            goToProfileStep(4);
+            goToProfileStep(5);
             const counterPill = document.getElementById('days-counter-pill');
             if (counterPill) {
                 counterPill.classList.add('shake-anim');
@@ -1563,7 +1882,7 @@ function setup_profile_page(): void
 
         // Update dots and pill
         currentProfileStep = targetStep;
-        for (let i = 1; i <= 4; i++) {
+        for (let i = 1; i <= 5; i++) {
             const dot = document.getElementById(`sdot-${i}`);
             if (dot) {
                 dot.className = 'step-dot' + (i === targetStep ? ' active' : (i < targetStep ? ' done' : ''));
@@ -1573,15 +1892,16 @@ function setup_profile_page(): void
         const badge = document.getElementById('step-badge-text');
         if (badge) {
             const titles = {
-                1: 'Step 1 of 4: Core Stats',
-                2: 'Step 2 of 4: Lifestyle & Diet',
-                3: 'Step 3 of 4: Routine & Schedule',
-                4: 'Step 4 of 4: Training Days'
+                1: 'Step 1 of 5: Core Stats',
+                2: 'Step 2 of 5: Lifestyle & Diet',
+                3: 'Step 3 of 5: Workout Location',
+                4: 'Step 4 of 5: Routine & Schedule',
+                5: 'Step 5 of 5: Training Days'
             };
             badge.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg> ${titles[targetStep] || ''}`;
         }
 
-        if (targetStep === 4) {
+        if (targetStep === 5) {
             syncDaysToTarget();
         }
 
@@ -1773,10 +2093,139 @@ function setup_profile_page(): void
                         syncDaysToTarget();
                     } else if (inputId === 'input_preferred_duration_mins') {
                         manualDurationOverride = true;
+                    } else if (inputId === 'input_workout_location') {
+                        toggleSetupHomeEquipment(hiddenInput.value, true);
                     }
                 });
             });
         }
+
+        function openSetupHomeEquipModal() {
+            const modal = document.getElementById('setupHomeEquipModal');
+            if (modal) {
+                modal.classList.add('is-open');
+            }
+        }
+
+        function closeSetupHomeEquipModal() {
+            const modal = document.getElementById('setupHomeEquipModal');
+            if (modal) {
+                modal.classList.remove('is-open');
+            }
+            syncSetupHomeEquipUI();
+        }
+
+        // Expose globally so inline onclick handlers and programmatic calls always work
+        window.openSetupHomeEquipModal = openSetupHomeEquipModal;
+        window.closeSetupHomeEquipModal = closeSetupHomeEquipModal;
+
+        const openEquipBtn = document.getElementById('btn-open-home-equip-modal');
+        if (openEquipBtn) {
+            openEquipBtn.addEventListener('click', function(e) {
+                e.preventDefault();
+                openSetupHomeEquipModal();
+            });
+        }
+
+        function syncSetupHomeEquipUI() {
+            const cbs = Array.from(document.querySelectorAll('.setup-home-equip-cb'));
+            const noneCb = cbs.find(cb => cb.value === 'none');
+            const equipCbs = cbs.filter(cb => cb.value !== 'none');
+            const selectedCbs = equipCbs.filter(cb => cb.checked);
+            const selectedCount = selectedCbs.length;
+
+            if (selectedCount === 0 && noneCb) {
+                noneCb.checked = true;
+            }
+            cbs.forEach(cb => {
+                const label = cb.closest('.home-equip-item');
+                if (label) label.classList.toggle('is-checked', cb.checked);
+            });
+
+            const badge = document.getElementById('setup-home-equip-count');
+            if (badge) {
+                badge.textContent = selectedCount === 0 ? 'Bodyweight Only' : (selectedCount + ' selected');
+            }
+
+            const summaryEl = document.getElementById('setup-home-equip-summary-text');
+            if (summaryEl) {
+                if (selectedCount === 0) {
+                    summaryEl.textContent = 'No Equipment / Bodyweight Only';
+                } else {
+                    const labels = selectedCbs.map(cb => cb.getAttribute('data-label') || cb.value);
+                    summaryEl.textContent = labels.length <= 3
+                        ? labels.join(', ')
+                        : (labels.slice(0, 3).join(', ') + ' +' + (labels.length - 3) + ' more');
+                }
+            }
+
+            // Sync hidden inputs inside the onboarding form so POST always receives exact selections
+            const hiddenWrap = document.getElementById('setup-home-equip-hidden-inputs');
+            const isHome = (document.getElementById('input_workout_location')?.value || 'home') === 'home';
+            if (hiddenWrap) {
+                hiddenWrap.innerHTML = '';
+                if (isHome) {
+                    const valuesToSubmit = selectedCount === 0 ? ['none'] : selectedCbs.map(cb => cb.value);
+                    valuesToSubmit.forEach(val => {
+                        const inp = document.createElement('input');
+                        inp.type = 'hidden';
+                        inp.name = 'home_equipment[]';
+                        inp.value = val;
+                        hiddenWrap.appendChild(inp);
+                    });
+                }
+            }
+        }
+
+        function toggleSetupHomeEquipment(locationVal, openModalOnHome = false) {
+            const panel = document.getElementById('setup-home-equipment-panel');
+            const gymNote = document.getElementById('setup-gym-location-note');
+            const submitFlag = document.getElementById('input_home_equipment_submitted');
+            const isHome = (locationVal === 'home');
+            if (panel) panel.style.display = isHome ? 'flex' : 'none';
+            if (gymNote) gymNote.style.display = isHome ? 'none' : 'flex';
+            if (submitFlag) submitFlag.disabled = !isHome;
+            syncSetupHomeEquipUI();
+            if (isHome && openModalOnHome) {
+                openSetupHomeEquipModal();
+            } else if (!isHome) {
+                closeSetupHomeEquipModal();
+            }
+        }
+
+        document.querySelectorAll('.setup-home-equip-cb').forEach(cb => {
+            cb.addEventListener('change', function() {
+                const cbs = Array.from(document.querySelectorAll('.setup-home-equip-cb'));
+                const noneCb = cbs.find(c => c.value === 'none');
+                const equipCbs = cbs.filter(c => c.value !== 'none');
+                if (this.value === 'none') {
+                    if (this.checked) {
+                        equipCbs.forEach(c => { c.checked = false; });
+                    }
+                } else if (this.checked && noneCb) {
+                    noneCb.checked = false;
+                }
+                syncSetupHomeEquipUI();
+            });
+        });
+
+        const setupEquipBackdrop = document.getElementById('setupHomeEquipModal');
+        if (setupEquipBackdrop) {
+            setupEquipBackdrop.addEventListener('click', function(e) {
+                if (e.target === this) {
+                    closeSetupHomeEquipModal();
+                }
+            });
+        }
+        window.addEventListener('keydown', function(e) {
+            if (e.key === 'Escape' && setupEquipBackdrop?.classList.contains('is-open')) {
+                closeSetupHomeEquipModal();
+            }
+        });
+
+        syncSetupHomeEquipUI();
+        toggleSetupHomeEquipment(document.getElementById('input_workout_location')?.value || 'home', false);
+
         initProfChips('prof-location-chip-options', 'input_workout_location');
         initProfChips('prof-days-chip-options', 'input_weekly_workout_target');
         initProfChips('prof-duration-chip-options', 'input_preferred_duration_mins');
@@ -1845,11 +2294,11 @@ function setup_profile_page(): void
             actSelectEl.addEventListener('change', updateScheduleRecommendations);
         }
 
-        // Prevent Enter key on steps 1–3 from prematurely submitting the form
+        // Prevent Enter key on steps 1–4 from prematurely submitting the form
         const profForm = document.getElementById('profile-form');
         if (profForm) {
             profForm.addEventListener('keydown', function(e) {
-                if (e.key === 'Enter' && currentProfileStep < 4) {
+                if (e.key === 'Enter' && currentProfileStep < 5) {
                     e.preventDefault();
                     goToProfileStep(currentProfileStep + 1);
                 }

@@ -222,80 +222,206 @@ let selectedDate = FT_WORKOUT_CONFIG.initialSelectedDate || '';
                             ${nextWorkoutHtml}
                         `;
                     } else {
-                        exercisesHtml = '<div class="exercise-list-container">';
+                        // Group exercises by workout phase in execution order for a clean, scannable accordion layout
+                        const phaseOrder = ['Warm-Up', 'Main Workout', 'Cardio & Conditioning', 'Cooldown & Stretch'];
+                        const phaseMeta = {
+                            'Warm-Up': { dot: '#0284c7', bg: 'rgba(56, 189, 248, 0.10)', border: 'rgba(56, 189, 248, 0.28)', text: '#0284c7', defaultOpen: false },
+                            'Main Workout': { dot: '#65a30d', bg: 'rgba(132, 204, 22, 0.10)', border: 'rgba(132, 204, 22, 0.28)', text: 'var(--lime-dark, #4d7c0f)', defaultOpen: true },
+                            'Cardio & Conditioning': { dot: '#d97706', bg: 'rgba(245, 158, 11, 0.10)', border: 'rgba(245, 158, 11, 0.28)', text: '#b45309', defaultOpen: false },
+                            'Cooldown & Stretch': { dot: '#7e22ce', bg: 'rgba(168, 85, 247, 0.10)', border: 'rgba(168, 85, 247, 0.26)', text: '#7e22ce', defaultOpen: false },
+                        };
+
+                        const grouped = {};
                         day.exercises.forEach((ex, idx) => {
-                            const isComp = ex.is_completed;
-                            let completeBtnHtml = '';
-                            if (day.isToday && !isComp) {
-                                completeBtnHtml = `<button type="button" class="btn-mark-exercise" onclick="quickCompleteExercise(${ex.exercise_id})">Complete</button>`;
-                            } else if (isComp) {
-                                completeBtnHtml = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#2df0a5" stroke-width="3" style="flex-shrink:0;"><polyline points="20 6 9 17 4 12"/></svg>`;
-                            }
+                            const p = (ex.phase && ex.phase.trim()) ? ex.phase.trim() : 'Main Workout';
+                            if (!grouped[p]) grouped[p] = [];
+                            grouped[p].push({ ex, idx });
+                        });
 
-                            exercisesHtml += `
-                                <div class="exercise-item-card ${isComp ? 'is-completed' : ''}">
-                                    <div class="exercise-item-info">
-                                        <div class="exercise-idx-badge">${idx + 1}</div>
-                                        <div class="exercise-details-wrap">
-                                            <h4 class="exercise-name-title">${escapeHtml(ex.name)}</h4>
-                                            <div class="exercise-specs-text">
-                                                ${ex.sets} Sets &times; ${escapeHtml(ex.reps)}
-                                                ${ex.target_weight_kg ? ` &bull; <strong style="color:var(--orange, #f59e0b);">${ex.target_weight_kg} kg</strong>` : ''}
-                                                &bull; Rest ${ex.rest_seconds}s
-                                                ${ex.tempo ? ` &bull; <span style="color:var(--lime); font-weight:600;">⚡ ${escapeHtml(ex.tempo)}</span>` : ''}
-                                                ${ex.rpe ? ` &bull; <span style="color:var(--orange, #f59e0b); font-weight:600;">🔥 ${escapeHtml(ex.rpe)}</span>` : ''}
-                                            </div>
-                                            ${(() => {
+                        const presentPhases = phaseOrder.filter(p => grouped[p] && grouped[p].length > 0);
+                        Object.keys(grouped).forEach(p => {
+                            if (!presentPhases.includes(p)) presentPhases.push(p);
+                        });
+                        const singlePhaseOnly = presentPhases.length <= 1;
 
-                                                const displayNote = (ex.instructions && ex.instructions.trim()) ? ex.instructions.trim() : (ex.notes || '').trim();
+                        exercisesHtml = `
+                            <style>
+                                .workout-phase-stack { display: flex; flex-direction: column; gap: 10px; }
+                                .workout-phase-group {
+                                    border: 1px solid var(--line, rgba(148,163,184,0.22));
+                                    border-radius: 12px;
+                                    background: var(--panel, transparent);
+                                    overflow: hidden;
+                                }
+                                .workout-phase-summary {
+                                    list-style: none;
+                                    cursor: pointer;
+                                    padding: 10px 14px;
+                                    display: flex;
+                                    align-items: center;
+                                    justify-content: space-between;
+                                    gap: 10px;
+                                    user-select: none;
+                                    background: var(--panel-soft, rgba(148,163,184,0.06));
+                                    transition: background 0.15s ease;
+                                }
+                                .workout-phase-summary::-webkit-details-marker { display: none; }
+                                .workout-phase-summary:hover { background: var(--panel-soft, rgba(148,163,184,0.12)); }
+                                .workout-phase-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+                                .workout-phase-dot { width: 8px; height: 8px; border-radius: 999px; flex-shrink: 0; }
+                                .workout-phase-title { font-size: 12.5px; font-weight: 800; color: var(--ink); letter-spacing: 0.01em; }
+                                .workout-phase-right { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+                                .workout-phase-pill {
+                                    font-size: 11px;
+                                    font-weight: 700;
+                                    padding: 2px 8px;
+                                    border-radius: 999px;
+                                    border: 1px solid;
+                                    white-space: nowrap;
+                                }
+                                .workout-phase-chevron {
+                                    color: var(--muted);
+                                    transition: transform 0.18s ease;
+                                    flex-shrink: 0;
+                                }
+                                .workout-phase-group[open] .workout-phase-chevron { transform: rotate(180deg); }
+                                .workout-phase-body {
+                                    padding: 8px 10px 10px;
+                                    display: flex;
+                                    flex-direction: column;
+                                    gap: 7px;
+                                    border-top: 1px solid var(--line, rgba(148,163,184,0.16));
+                                }
+                                .workout-phase-body .exercise-item-card {
+                                    padding: 10px 12px;
+                                    margin: 0;
+                                }
+                                .btn-guide-safety {
+                                    display: inline-flex;
+                                    align-items: center;
+                                    gap: 4px;
+                                    border: 1px solid var(--line, rgba(148,163,184,0.28));
+                                    background: var(--panel-soft, rgba(148,163,184,0.08));
+                                    color: var(--ink);
+                                    font-size: 11px;
+                                    font-weight: 700;
+                                    padding: 2px 8px;
+                                    border-radius: 999px;
+                                    cursor: pointer;
+                                    transition: border-color 0.15s ease, color 0.15s ease;
+                                }
+                                .btn-guide-safety:hover {
+                                    border-color: var(--lime, #84cc16);
+                                    color: var(--lime-dark, #65a30d);
+                                }
+                                .workout-phase-toolbar {
+                                    display: flex;
+                                    justify-content: flex-end;
+                                    margin-bottom: 6px;
+                                }
+                                .btn-toggle-all-phases {
+                                    border: 0;
+                                    background: transparent;
+                                    color: var(--lime-dark, #65a30d);
+                                    font-size: 11.5px;
+                                    font-weight: 700;
+                                    cursor: pointer;
+                                    padding: 2px 4px;
+                                }
+                                .btn-toggle-all-phases:hover { text-decoration: underline; }
+                            </style>
+                            ${!singlePhaseOnly ? `
+                                <div class="workout-phase-toolbar">
+                                    <button type="button" class="btn-toggle-all-phases" id="btn-toggle-all-phases" onclick="toggleAllWorkoutPhases(this)">Expand All Phases</button>
+                                </div>
+                            ` : ''}
+                            <div class="workout-phase-stack">
+                        `;
 
-                                                if (!displayNote) return '';
-                                                const raw = displayNote;
+                        presentPhases.forEach((phaseName) => {
+                            const items = grouped[phaseName];
+                            const pm = phaseMeta[phaseName] || phaseMeta['Main Workout'];
+                            const phaseDone = items.filter(x => x.ex.is_completed).length;
+                            const phaseSec = items.reduce((acc, x) => acc + (parseInt(x.ex.est_seconds, 10) || 180), 0);
+                            const phaseMins = Math.max(1, Math.round(phaseSec / 60));
+                            const isOpen = singlePhaseOnly || pm.defaultOpen;
 
-                                                const isLong = raw.length > 90 || raw.includes('\n');
+                            let cardsHtml = '';
+                            items.forEach(({ ex, idx }) => {
+                                const isComp = ex.is_completed;
+                                let completeBtnHtml = '';
+                                if (day.isToday && !isComp) {
+                                    completeBtnHtml = `<button type="button" class="btn-mark-exercise" onclick="quickCompleteExercise(${ex.exercise_id})">Complete</button>`;
+                                } else if (isComp) {
+                                    completeBtnHtml = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#2df0a5" stroke-width="3" style="flex-shrink:0;"><polyline points="20 6 9 17 4 12"/></svg>`;
+                                }
 
-                                                if (isLong) {
+                                const equipLabel = (ex.equipment && ex.equipment.trim()) ? ex.equipment.trim() : 'Bodyweight';
+                                const catLabel = (ex.category && ex.category.trim())
+                                    ? ex.category.trim().replace(/\b\w/g, c => c.toUpperCase())
+                                    : 'Strength';
+                                const hasGuide = Boolean(
+                                    (ex.instructions && ex.instructions.trim()) ||
+                                    (ex.notes && ex.notes.trim()) ||
+                                    (ex.safety_notes && ex.safety_notes.trim()) ||
+                                    (ex.contraindications && ex.contraindications.trim())
+                                );
 
-                                                    const snippet = raw.slice(0, 85).replace(/\s+/g, ' ').trim();
-
-                                                    return `
-
-                                                        <div class="exercise-notes-snippet-wrap">
-
-                                                            <span class="exercise-notes-snippet" onclick="showExerciseNotesModal('${day.date}', ${idx})" title="Click to view full instructions & safety notes">"${escapeHtml(snippet)}..."</span>
-
-                                                            <button type="button" class="btn-notes-see-more" onclick="showExerciseNotesModal('${day.date}', ${idx})">See more</button>
-
-                                                        </div>
-
-                                                    `;
-
-                                                }
-
-                                                return `
-
-                                                    <div class="exercise-notes-snippet-wrap">
-
-                                                        <span class="exercise-notes-snippet">"${escapeHtml(raw)}"</span>
-
-                                                    </div>
-
-                                                `;
-
-                                            })()}
-                                            ${(ex.notes && ex.notes.includes('No dumbbells at home?')) ? `
-                                                <div style="margin-top: 5px; font-size: 11.5px; color: var(--lime-dark, #4d7c0f); font-weight: 600;">
-                                                    💡 Home tip: No dumbbells? Use filled water bottles, canned goods, or a loaded backpack.
+                                cardsHtml += `
+                                    <div class="exercise-item-card ${isComp ? 'is-completed' : ''}">
+                                        <div class="exercise-item-info">
+                                            <div class="exercise-idx-badge">${idx + 1}</div>
+                                            <div class="exercise-details-wrap">
+                                                <div style="display:flex; flex-wrap:wrap; align-items:center; gap:5px; margin-bottom:3px;">
+                                                    <h4 class="exercise-name-title" style="margin:0; font-size:13.5px;">${escapeHtml(ex.name)}</h4>
+                                                    <span style="font-size:10.5px; font-weight:700; padding:1px 7px; border-radius:999px; border:1px solid var(--line, rgba(148,163,184,0.28)); background:var(--panel-soft, rgba(148,163,184,0.08)); color:var(--ink);">${escapeHtml(equipLabel)}</span>
+                                                    <span style="font-size:10.5px; font-weight:600; padding:1px 7px; border-radius:999px; color:var(--muted);">${escapeHtml(catLabel)}</span>
                                                 </div>
-                                            ` : ''}
+                                                <div class="exercise-specs-text" style="display:flex; flex-wrap:wrap; align-items:center; gap:6px; row-gap:4px;">
+                                                    <span>
+                                                        ${ex.sets} Sets &times; ${escapeHtml(ex.reps)}
+                                                        ${ex.target_weight_kg ? ` &bull; <strong style="color:var(--orange, #f59e0b);">${ex.target_weight_kg} kg</strong>` : ''}
+                                                        ${ex.rest_seconds > 0 ? ` &bull; Rest ${ex.rest_seconds}s` : ''}
+                                                        ${ex.tempo ? ` &bull; <span style="color:var(--lime); font-weight:600;">⚡ ${escapeHtml(ex.tempo)}</span>` : ''}
+                                                        ${ex.rpe ? ` &bull; <span style="color:var(--orange, #f59e0b); font-weight:600;">🔥 ${escapeHtml(ex.rpe)}</span>` : ''}
+                                                    </span>
+                                                    ${hasGuide ? `
+                                                        <button type="button" class="btn-guide-safety" onclick="showExerciseNotesModal('${day.date}', ${idx})" title="View execution steps, safety precautions & contraindications">
+                                                            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="var(--lime-dark, #65a30d)" stroke-width="2.4"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                                                            <span>Guide &amp; Safety</span>
+                                                        </button>
+                                                    ` : ''}
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <div>
+                                            ${completeBtnHtml}
                                         </div>
                                     </div>
-                                    <div>
-                                        ${completeBtnHtml}
+                                `;
+                            });
+
+                            exercisesHtml += `
+                                <details class="workout-phase-group" ${isOpen ? 'open' : ''}>
+                                    <summary class="workout-phase-summary">
+                                        <span class="workout-phase-left">
+                                            <span class="workout-phase-dot" style="background: ${pm.dot};"></span>
+                                            <span class="workout-phase-title">${escapeHtml(phaseName)}</span>
+                                        </span>
+                                        <span class="workout-phase-right">
+                                            <span class="workout-phase-pill" style="background:${pm.bg}; border-color:${pm.border}; color:${pm.text};">
+                                                ${items.length} ${items.length === 1 ? 'exercise' : 'exercises'} &middot; ~${phaseMins}m${phaseDone > 0 ? ` &middot; ${phaseDone}/${items.length} done` : ''}
+                                            </span>
+                                            <svg class="workout-phase-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"/></svg>
+                                        </span>
+                                    </summary>
+                                    <div class="workout-phase-body">
+                                        ${cardsHtml}
                                     </div>
-                                </div>
+                                </details>
                             `;
                         });
+
                         exercisesHtml += '</div>';
                     }
 
@@ -333,6 +459,17 @@ let selectedDate = FT_WORKOUT_CONFIG.initialSelectedDate || '';
                         </div>
                     `;
                 }
+
+                function toggleAllWorkoutPhases(btn) {
+                    const groups = Array.from(document.querySelectorAll('#selected-workout-card .workout-phase-group'));
+                    if (!groups.length) return;
+                    const anyClosed = groups.some(g => !g.open);
+                    groups.forEach(g => { g.open = anyClosed; });
+                    if (btn) {
+                        btn.textContent = anyClosed ? 'Collapse Optional Phases' : 'Expand All Phases';
+                    }
+                }
+                window.toggleAllWorkoutPhases = toggleAllWorkoutPhases;
 
                 function showExerciseNotesModal(dateStr, idx) {
 
@@ -372,7 +509,11 @@ let selectedDate = FT_WORKOUT_CONFIG.initialSelectedDate || '';
 
                         ${ex.target_weight_kg ? `<span class="ex-modal-chip orange"><strong>${ex.target_weight_kg} kg</strong></span>` : ''}
 
-                        <span class="ex-modal-chip">Rest ${ex.rest_seconds}s</span>
+                        ${ex.rest_seconds > 0 ? `<span class="ex-modal-chip">Rest ${ex.rest_seconds}s</span>` : ''}
+
+                        <span class="ex-modal-chip">Equip: <strong>${escapeHtml((ex.equipment && ex.equipment.trim()) ? ex.equipment.trim() : 'Bodyweight')}</strong></span>
+
+                        ${ex.phase ? `<span class="ex-modal-chip">${escapeHtml(ex.phase)}</span>` : ''}
 
                         ${ex.muscle_group ? `<span class="ex-modal-chip">${escapeHtml(ex.muscle_group)}</span>` : ''}
 
@@ -432,6 +573,19 @@ let selectedDate = FT_WORKOUT_CONFIG.initialSelectedDate || '';
                                     <div class="ex-modal-notes-box">${escapeHtml((ex.instructions && ex.instructions.trim()) ? ex.instructions.trim() : ((ex.notes && ex.notes.trim()) ? ex.notes.trim() : 'No instructions provided for this exercise in the library.'))}</div>
 
                                 </div>
+
+                                ${((ex.safety_notes && ex.safety_notes.trim()) || (ex.contraindications && ex.contraindications.trim()) || (ex.reference_source && ex.reference_source.trim())) ? `
+                                    <div style="border: 1px solid var(--line, rgba(148,163,184,0.22)); border-radius: 10px; padding: 11px 13px; background: var(--panel-soft, rgba(148,163,184,0.06)); display: flex; flex-direction: column; gap: 7px; font-size: 12.5px; line-height: 1.45;">
+                                        <div style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--lime-dark, #65a30d); display: flex; align-items: center; gap: 6px;">
+                                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                                            Safety &amp; Precautions
+                                        </div>
+                                        ${ex.safety_notes ? `<div><strong style="color: var(--ink);">Safety:</strong> ${escapeHtml(ex.safety_notes)}</div>` : ''}
+                                        ${ex.contraindications ? `<div><strong style="color: var(--orange, #f59e0b);">When to Modify / Avoid:</strong> ${escapeHtml(ex.contraindications)}</div>` : ''}
+                                        ${ex.reference_source ? `<div style="color: var(--muted); font-size: 11.5px;"><strong>Reference:</strong> ${escapeHtml(ex.reference_source)}</div>` : ''}
+                                        ${ex.contraindications ? `<div style="color: var(--muted); font-size: 11px; font-style: italic;">Informational guidance only; consult a qualified professional if you have an injury or medical condition.</div>` : ''}
+                                    </div>
+                                ` : ''}
 
                             </div>
 
@@ -976,6 +1130,13 @@ let selectedDate = FT_WORKOUT_CONFIG.initialSelectedDate || '';
                             </div>
                         `;
                     }
+                    if (ex.equipment && ex.equipment.trim()) {
+                        metricsHtml += `
+                            <div class="player-metric-chip">
+                                <span>Equip: ${escapeHtml(ex.equipment.trim())}</span>
+                            </div>
+                        `;
+                    }
                     metricContainer.innerHTML = metricsHtml;
 
                     // Notes Callout
@@ -992,6 +1153,32 @@ let selectedDate = FT_WORKOUT_CONFIG.initialSelectedDate || '';
                         }
                     } else {
                         notesBox.style.display = 'none';
+                    }
+
+                    // Collapsible Safety & Contraindications Callout
+                    const safetyBox = document.getElementById('player-exercise-safety');
+                    if (safetyBox) {
+                        const hasSafety = Boolean((ex.safety_notes && ex.safety_notes.trim()) || (ex.contraindications && ex.contraindications.trim()) || (ex.reference_source && ex.reference_source.trim()));
+                        if (hasSafety) {
+                            safetyBox.style.display = 'block';
+                            safetyBox.innerHTML = `
+                                <details style="border: 1px solid var(--line, rgba(148,163,184,0.22)); border-radius: 10px; padding: 8px 12px; background: var(--panel-soft, rgba(148,163,184,0.06)); font-size: 12px; line-height: 1.45; text-align: left;">
+                                    <summary style="cursor: pointer; font-weight: 700; color: var(--muted); display: inline-flex; align-items: center; gap: 6px; user-select: none;">
+                                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="var(--lime, #84cc16)" stroke-width="2.3"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                                        <span>Safety Precautions &amp; Contraindications</span>
+                                    </summary>
+                                    <div style="margin-top: 8px; display: flex; flex-direction: column; gap: 6px; color: var(--ink);">
+                                        ${ex.safety_notes ? `<div><strong style="color: var(--lime, #84cc16);">Safety:</strong> ${escapeHtml(ex.safety_notes)}</div>` : ''}
+                                        ${ex.contraindications ? `<div><strong style="color: var(--orange, #f59e0b);">When to Modify / Avoid:</strong> ${escapeHtml(ex.contraindications)}</div>` : ''}
+                                        ${ex.reference_source ? `<div style="color: var(--muted); font-size: 11px;"><strong>Reference:</strong> ${escapeHtml(ex.reference_source)}</div>` : ''}
+                                        ${ex.contraindications ? `<div style="color: var(--muted); font-size: 10.5px; font-style: italic;">Informational guidance only; consult a qualified professional if you have an injury or medical condition.</div>` : ''}
+                                    </div>
+                                </details>
+                            `;
+                        } else {
+                            safetyBox.style.display = 'none';
+                            safetyBox.innerHTML = '';
+                        }
                     }
 
                     // Render interactive Set Chips

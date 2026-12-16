@@ -310,6 +310,10 @@ try {
     require_once __DIR__ . '/database/migrations/seed_global_exercises.php';
     $seedExRes = seed_global_platform_exercises($pdo);
     echo "<li><span style='color:green;'>Success:</span> Seeded global exercises catalog ({$seedExRes['inserted']} inserted, {$seedExRes['skipped']} already existed)</li>";
+
+    require_once __DIR__ . '/database/migrations/add_home_equipment_system.php';
+    $homeEqRes = migrate_home_equipment_system($pdo);
+    echo "<li><span style='color:green;'>Success:</span> Home equipment system migration applied ({$homeEqRes['exercises_inserted']} exercises inserted, {$homeEqRes['exercises_skipped']} skipped, {$homeEqRes['classifications_updated']} classifications fixed, {$homeEqRes['metadata_backfilled']} safety metadata backfilled)</li>";
     
     // Automatically align tables to utf8mb4_0900_ai_ci on MySQL (skipped on TiDB Cloud where online index collation conversion is unsupported - error 8200)
     if (!db_is_tidb($pdo)) {

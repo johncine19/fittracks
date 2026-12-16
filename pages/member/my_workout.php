@@ -182,7 +182,9 @@ function my_workout_page(): void
         $stmtEx = $pdo->prepare(
             'SELECT tpe.plan_exercise_id, tpe.exercise_id, tpe.day_of_week, tpe.sequence_order, 
                     tpe.sets, tpe.reps, tpe.target_weight_kg, tpe.rest_seconds, tpe.notes, tpe.tempo, tpe.rpe,
-                    e.name, e.category, e.muscle_group, e.equipment, e.animation_url, e.difficulty_level, e.description AS exercise_description 
+                    e.name, e.category, e.muscle_group, e.equipment, e.animation_url, e.difficulty_level,
+                    e.description AS exercise_description,
+                    e.safety_notes, e.contraindications, e.reference_source
              FROM training_plan_exercises tpe 
              JOIN exercises e ON e.exercise_id = tpe.exercise_id 
              WHERE tpe.plan_id = ? 
@@ -260,18 +262,30 @@ function my_workout_page(): void
             } else {
                 $allDone = false;
             }
+            $exRole = function_exists('classify_exercise_role')
+                ? classify_exercise_role($ex)
+                : ['phase' => 'Main Workout', 'modality' => 'strength', 'pattern' => 'strength', 'is_unilateral' => false];
+            $exEstSec = function_exists('estimate_exercise_duration_seconds')
+                ? estimate_exercise_duration_seconds($ex)
+                : 180;
             $exercisesForDay[] = [
                 'exercise_id' => (int)$ex['exercise_id'],
                 'name' => $ex['name'],
                 'category' => $ex['category'],
                 'muscle_group' => $ex['muscle_group'],
                 'equipment' => $ex['equipment'] ?? '',
+                'phase' => $exRole['phase'],
+                'modality' => $exRole['modality'],
+                'est_seconds' => $exEstSec,
                 'sets' => (int)($ex['sets'] ?? 3),
                 'reps' => $ex['reps'] ?? '10',
                 'target_weight_kg' => $ex['target_weight_kg'] !== null ? (float)$ex['target_weight_kg'] : null,
                 'rest_seconds' => (int)($ex['rest_seconds'] ?? 60),
                 'notes' => $ex['notes'] ?? '',
                 'instructions' => !empty($ex['exercise_description']) ? trim((string)$ex['exercise_description']) : '',
+                'safety_notes' => !empty($ex['safety_notes']) ? trim((string)$ex['safety_notes']) : '',
+                'contraindications' => !empty($ex['contraindications']) ? trim((string)$ex['contraindications']) : '',
+                'reference_source' => !empty($ex['reference_source']) ? trim((string)$ex['reference_source']) : '',
                 'tempo' => $ex['tempo'] ?? '',
                 'rpe' => $ex['rpe'] ?? '',
                 'animation_url' => $ex['animation_url'] ?? '',
@@ -295,26 +309,16 @@ function my_workout_page(): void
             }
         }
 
-        // Focus & Duration
+        // Focus & Duration (uses unified movement-pattern title + duration estimator shared with workouts.php)
         $focusTitle = 'Rest & Recovery';
         $estDurationMinutes = 0;
         if ($hasWorkout) {
-            $muscles = array_filter(array_unique(array_map(function ($e) {
-                return ucwords((string)($e['muscle_group'] ?? ''));
-            }, $scheduled)));
-            if (!empty($muscles)) {
-                $focusTitle = implode(' & ', array_slice($muscles, 0, 2)) . ' Focus';
-            } else {
-                $focusTitle = 'Daily Training';
-            }
-
-            $totalSeconds = 0;
-            foreach ($scheduled as $e) {
-                $sets = (int)($e['sets'] ?? 3);
-                $rest = (int)($e['rest_seconds'] ?? 60);
-                $totalSeconds += $sets * (45 + $rest);
-            }
-            $estDurationMinutes = max(15, (int)round($totalSeconds / 60));
+            $focusTitle = function_exists('compute_workout_day_title')
+                ? compute_workout_day_title($scheduled)
+                : 'Daily Training';
+            $estDurationMinutes = function_exists('estimate_workout_duration_minutes')
+                ? estimate_workout_duration_minutes($scheduled)
+                : 15;
         }
 
         // Tally Monthly Metrics if inside selected month
@@ -929,6 +933,8 @@ function my_workout_page(): void
 
                         <!-- Notes Callout (if any) -->
                         <div id="player-exercise-notes" class="player-notes-callout" style="display: none;"></div>
+                        <!-- Collapsible Safety & Contraindications Callout (if any) -->
+                        <div id="player-exercise-safety" style="display: none; margin-top: 8px;"></div>
 
                         <!-- Interactive Set Progression Tracker -->
                         <div class="player-sets-section">
@@ -1289,6 +1295,11 @@ function my_workout_page(): void
         $basisDurMins = (int)($memberProfile['preferred_duration_mins'] ?? 45);
         $basisExCount = $basisDurMins <= 35 ? '3–4 exercises/day' : ($basisDurMins >= 65 ? '5–6 exercises/day' : '4–5 exercises/day');
         $basisFocusLabel = !empty($memberProfile['secondary_focus']) ? ucwords(str_replace('_', ' ', (string)$memberProfile['secondary_focus'])) : 'Balanced Full-Body';
+        $basisLocationRaw = function_exists('resolve_member_workout_location') ? resolve_member_workout_location($memberProfile) : 'home';
+        $basisLocationLabel = $basisLocationRaw === 'home' ? 'Home Workout' : 'With Gym';
+        $basisHomeEquipLabel = ($basisLocationRaw === 'home' && function_exists('format_home_equipment_summary'))
+            ? format_home_equipment_summary(is_array($memberProfile['home_equipment_list'] ?? null) ? $memberProfile['home_equipment_list'] : [])
+            : '';
     ?>
     <script>
     function openPlanBasisModal() {
@@ -1296,6 +1307,8 @@ function my_workout_page(): void
         const level = <?= json_encode($basisExpLabel) ?>;
         const duration = <?= json_encode($basisDurMins . ' mins (' . $basisExCount . ')') ?>;
         const focus = <?= json_encode($basisFocusLabel) ?>;
+        const locationLabel = <?= json_encode($basisLocationLabel) ?>;
+        const homeEquipLabel = <?= json_encode($basisHomeEquipLabel) ?>;
         const isSelfGuided = <?= $isSelfGuided ? 'true' : 'false' ?>;
         const trainerName = <?= json_encode($trainerName) ?>;
 
@@ -1317,6 +1330,8 @@ function my_workout_page(): void
                             <div><span style="color:var(--muted);">Level:</span> <strong>${level}</strong></div>
                             <div><span style="color:var(--muted);">Duration:</span> <strong>${duration}</strong></div>
                             <div><span style="color:var(--muted);">Focus:</span> <strong>${focus}</strong></div>
+                            <div><span style="color:var(--muted);">Location:</span> <strong>${locationLabel}</strong></div>
+                            ${homeEquipLabel ? `<div style="grid-column:1/-1;"><span style="color:var(--muted);">Home Equipment:</span> <strong>${homeEquipLabel}</strong></div>` : ''}
                         </div>
                     </div>
 

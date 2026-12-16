@@ -31,6 +31,267 @@ function resolve_member_workout_location(?array $profile): string
     return $raw === 'gym' ? 'gym' : 'home';
 }
 
+/**
+ * Canonical Home Equipment checklist options (standardized identifier => display label).
+ * Note: 'none' is a UI selection sentinel represented in DB by zero rows in `member_home_equipment`.
+ */
+function home_equipment_catalog(): array
+{
+    return [
+        'none'             => 'No Equipment / Bodyweight Only',
+        'dumbbells'        => 'Dumbbells',
+        'resistance_bands' => 'Resistance Bands',
+        'kettlebell'       => 'Kettlebell',
+        'pull_up_bar'      => 'Pull-Up Bar',
+        'weight_bench'     => 'Weight Bench',
+        'barbell'          => 'Barbell',
+        'weight_plates'    => 'Weight Plates',
+        'jump_rope'        => 'Jump Rope',
+        'exercise_mat'     => 'Exercise Mat',
+        'stationary_bike'  => 'Stationary Bike',
+        'treadmill'        => 'Treadmill',
+    ];
+}
+
+/**
+ * Persistable standardized equipment keys (excludes the UI-only 'none' sentinel).
+ */
+function home_equipment_allowed_keys(): array
+{
+    return array_values(array_filter(
+        array_keys(home_equipment_catalog()),
+        static fn(string $k): bool => $k !== 'none'
+    ));
+}
+
+function ensure_home_equipment_table(PDO $pdo): bool
+{
+    static $checked = null;
+    if ($checked !== null) {
+        return $checked;
+    }
+    try {
+        $stmt = $pdo->prepare("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'member_home_equipment'");
+        $stmt->execute();
+        if ((int) $stmt->fetchColumn() === 0) {
+            $pdo->exec("
+                CREATE TABLE IF NOT EXISTS member_home_equipment (
+                    user_id INT UNSIGNED NOT NULL,
+                    equipment_key VARCHAR(40) NOT NULL,
+                    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    PRIMARY KEY (user_id, equipment_key),
+                    INDEX idx_home_equip_key (equipment_key)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+            ");
+        }
+        $checked = true;
+    } catch (Throwable) {
+        $checked = false;
+    }
+    return $checked;
+}
+
+/**
+ * Server-side validation and canonical normalization of submitted home equipment selections.
+ * Rejects unsupported/manipulated values and conflicting 'none' + equipment combinations.
+ *
+ * @return array{valid:bool, equipment:string[], invalid:string[], error:?string}
+ */
+function validate_home_equipment_selection(mixed $rawInput): array
+{
+    $catalog = home_equipment_catalog();
+    $allowedOrder = home_equipment_allowed_keys();
+
+    if ($rawInput === null || $rawInput === '' || $rawInput === []) {
+        return ['valid' => true, 'equipment' => [], 'invalid' => [], 'error' => null];
+    }
+
+    if (is_string($rawInput)) {
+        $items = array_filter(array_map('trim', explode(',', $rawInput)), static fn(string $v): bool => $v !== '');
+    } elseif (is_array($rawInput)) {
+        $items = [];
+        foreach ($rawInput as $val) {
+            if (!is_scalar($val)) {
+                return [
+                    'valid' => false,
+                    'equipment' => [],
+                    'invalid' => ['(non-scalar)'],
+                    'error' => 'Invalid equipment selection format.',
+                ];
+            }
+            $s = trim((string) $val);
+            if ($s !== '') {
+                $items[] = $s;
+            }
+        }
+    } else {
+        return [
+            'valid' => false,
+            'equipment' => [],
+            'invalid' => ['(invalid-type)'],
+            'error' => 'Invalid equipment selection format.',
+        ];
+    }
+
+    $invalid = [];
+    $selectedMap = [];
+    $hasNone = false;
+
+    foreach ($items as $item) {
+        $norm = strtolower(trim($item));
+        if (!array_key_exists($norm, $catalog)) {
+            $invalid[] = $item;
+            continue;
+        }
+        if ($norm === 'none') {
+            $hasNone = true;
+            continue;
+        }
+        $selectedMap[$norm] = true;
+    }
+
+    if (!empty($invalid)) {
+        return [
+            'valid' => false,
+            'equipment' => [],
+            'invalid' => array_values(array_unique($invalid)),
+            'error' => 'Unsupported home equipment selection detected. Please choose from the available options.',
+        ];
+    }
+
+    if ($hasNone && !empty($selectedMap)) {
+        return [
+            'valid' => false,
+            'equipment' => [],
+            'invalid' => ['none'],
+            'error' => 'No Equipment cannot be combined with other equipment selections.',
+        ];
+    }
+
+    // Preserve canonical catalog order for deterministic change detection
+    $normalized = [];
+    foreach ($allowedOrder as $key) {
+        if (isset($selectedMap[$key])) {
+            $normalized[] = $key;
+        }
+    }
+
+    return ['valid' => true, 'equipment' => $normalized, 'invalid' => [], 'error' => null];
+}
+
+/**
+ * Fetches canonical sorted equipment keys saved for a member.
+ * Empty array means bodyweight-only.
+ *
+ * @return string[]
+ */
+function get_member_home_equipment(int $userId, ?PDO $pdo = null): array
+{
+    $pdo = $pdo ?? db();
+    if ($userId <= 0 || !ensure_home_equipment_table($pdo)) {
+        return [];
+    }
+
+    $allowedOrder = home_equipment_allowed_keys();
+    $allowedSet = array_flip($allowedOrder);
+
+    try {
+        $stmt = $pdo->prepare('SELECT equipment_key FROM member_home_equipment WHERE user_id = ?');
+        $stmt->execute([$userId]);
+        $rows = $stmt->fetchAll(PDO::FETCH_COLUMN);
+        $found = [];
+        foreach ($rows as $rowKey) {
+            $k = strtolower(trim((string) $rowKey));
+            if (isset($allowedSet[$k])) {
+                $found[$k] = true;
+            }
+        }
+        $ordered = [];
+        foreach ($allowedOrder as $key) {
+            if (isset($found[$key])) {
+                $ordered[] = $key;
+            }
+        }
+        return $ordered;
+    } catch (Throwable) {
+        return [];
+    }
+}
+
+/**
+ * Validates and persists a member's home equipment selections, reporting whether they changed.
+ *
+ * @return array{changed:bool, previous:string[], current:string[]}
+ */
+function save_member_home_equipment(int $userId, mixed $rawSelection, ?PDO $pdo = null): array
+{
+    $pdo = $pdo ?? db();
+    $validation = validate_home_equipment_selection($rawSelection);
+    if (!$validation['valid']) {
+        throw new InvalidArgumentException($validation['error'] ?? 'Invalid home equipment selection.');
+    }
+
+    $newKeys = $validation['equipment'];
+    $previousKeys = get_member_home_equipment($userId, $pdo);
+    $changed = ($previousKeys !== $newKeys);
+
+    if ($changed && ensure_home_equipment_table($pdo)) {
+        $startedTx = false;
+        if (!$pdo->inTransaction()) {
+            $pdo->beginTransaction();
+            $startedTx = true;
+        }
+        try {
+            $pdo->prepare('DELETE FROM member_home_equipment WHERE user_id = ?')->execute([$userId]);
+            if (!empty($newKeys)) {
+                $ins = $pdo->prepare('INSERT IGNORE INTO member_home_equipment (user_id, equipment_key) VALUES (?, ?)');
+                foreach ($newKeys as $key) {
+                    $ins->execute([$userId, $key]);
+                }
+            }
+            if ($startedTx) {
+                $pdo->commit();
+            }
+        } catch (Throwable $e) {
+            if ($startedTx && $pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+        member_profile($userId, true);
+    }
+
+    return [
+        'changed'  => $changed,
+        'previous' => $previousKeys,
+        'current'  => $newKeys,
+    ];
+}
+
+/**
+ * Returns human-readable display labels for saved home equipment keys.
+ *
+ * @param string[] $equipmentKeys
+ * @return string[]
+ */
+function format_home_equipment_labels(array $equipmentKeys): array
+{
+    $catalog = home_equipment_catalog();
+    $labels = [];
+    foreach ($equipmentKeys as $key) {
+        $k = strtolower(trim((string) $key));
+        if ($k !== 'none' && isset($catalog[$k])) {
+            $labels[] = $catalog[$k];
+        }
+    }
+    return !empty($labels) ? $labels : [$catalog['none']];
+}
+
+function format_home_equipment_summary(array $equipmentKeys): string
+{
+    return implode(', ', format_home_equipment_labels($equipmentKeys));
+}
+
 function save_member_profile(int $userId): void
 {
     $pdo = db();
@@ -224,6 +485,16 @@ function save_member_profile(int $userId): void
             if ($rId > 0) {
                 $pdo->prepare('INSERT IGNORE INTO member_dietary_restrictions (user_id, restriction_id) VALUES (?, ?)')->execute([$userId, $rId]);
             }
+        }
+    }
+
+    // 5b. Sync home_equipment -> member_home_equipment (1NF) ONLY when explicitly submitted in Home mode
+    //     Preserves previously saved home equipment preferences whenever workout_location is 'gym'.
+    if ($workoutLocVal === 'home' && (array_key_exists('home_equipment_submitted', $_POST) || array_key_exists('home_equipment', $_POST))) {
+        $rawHomeEquip = $_POST['home_equipment'] ?? [];
+        $eqValidation = validate_home_equipment_selection($rawHomeEquip);
+        if ($eqValidation['valid']) {
+            save_member_home_equipment($userId, $eqValidation['equipment'], $pdo);
         }
     }
 
@@ -476,6 +747,13 @@ function member_profile(int $userId, bool $forceRefresh = false): ?array
             $profile['dietary_restrictions'] = implode(', ', $restrictions);
         }
     } catch (Throwable) {}
+
+    // 4b. Hydrate home_equipment_list from member_home_equipment (1NF; empty = bodyweight-only)
+    $profile['home_equipment_list'] = get_member_home_equipment($userId, $pdo);
+    $profile['home_equipment'] = !empty($profile['home_equipment_list'])
+        ? implode(',', $profile['home_equipment_list'])
+        : 'none';
+    $profile['home_equipment_labels'] = format_home_equipment_labels($profile['home_equipment_list']);
 
     // 5. Hydrate goals from member_goals
     $profile['target_weight_kg'] = null;

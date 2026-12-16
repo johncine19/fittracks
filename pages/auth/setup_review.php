@@ -56,8 +56,9 @@ function setup_review_page(): void
                 $confirmBmi = ($confirmHm > 0 && $confirmWkg > 0) ? round($confirmWkg / ($confirmHm * $confirmHm), 1) : null;
                 $confirmUnderweightFatLoss = ($basicGoal === 'fat_loss' && $confirmBmi !== null && $confirmBmi < 18.5);
                 $confirmWorkoutLocation = resolve_member_workout_location($profile);
+                $confirmHomeEquipment = is_array($profile['home_equipment_list'] ?? null) ? $profile['home_equipment_list'] : [];
 
-                $workoutStruct = build_dynamic_workout_structure($basicGoal, $expLevel, $confirmDays, $confirmMins, $confirmUnderweightFatLoss, $confirmWorkoutLocation);
+                $workoutStruct = build_dynamic_workout_structure($basicGoal, $expLevel, $confirmDays, $confirmMins, $confirmUnderweightFatLoss, $confirmWorkoutLocation, $confirmHomeEquipment);
 
                 $dRule = $pdo->prepare('SELECT protein_pct, carbs_pct, fat_pct, notes FROM diet_rules WHERE experience_level = ? AND (biological_sex = ? OR biological_sex = "any") AND primary_goal = ? AND (activity_level = ? OR activity_level = "any") LIMIT 1');
                 $dRule->execute([$expLevel, $sex, $basicGoal, $activity]);
@@ -239,8 +240,12 @@ function setup_review_page(): void
     }
     $isUnderweightFatLoss = ($basicGoal === 'fat_loss' && $bmi !== null && $bmi < 18.5);
     $workoutLocation = resolve_member_workout_location($profile);
+    $homeEquipmentList = is_array($profile['home_equipment_list'] ?? null) ? $profile['home_equipment_list'] : [];
+    $homeEquipmentLabels = function_exists('format_home_equipment_labels')
+        ? format_home_equipment_labels($homeEquipmentList)
+        : ['No Equipment / Bodyweight Only'];
 
-    $workoutStruct = build_dynamic_workout_structure($basicGoal, $expLevel, $daysPerWeek, $durationMins, $isUnderweightFatLoss, $workoutLocation);
+    $workoutStruct = build_dynamic_workout_structure($basicGoal, $expLevel, $daysPerWeek, $durationMins, $isUnderweightFatLoss, $workoutLocation, $homeEquipmentList);
 
     $dRule = $pdo->prepare('SELECT protein_pct, carbs_pct, fat_pct, notes FROM diet_rules WHERE experience_level = ? AND (biological_sex = ? OR biological_sex = "any") AND primary_goal = ? AND (activity_level = ? OR activity_level = "any") LIMIT 1');
     $dRule->execute([$expLevel, $sex, $basicGoal, $activity]);
@@ -1344,10 +1349,34 @@ function setup_review_page(): void
                                 <span class="review-stat-label">Dietary Preference</span>
                                 <span class="review-stat-value" style="font-size: 13.5px;"><?= h(ucwords(str_replace('-', ' ', $dietRest))) ?></span>
                             </div>
+                            <?php if ($workoutLocation === 'home'): ?>
+                            <div class="review-stat-box" style="grid-column: span 2; padding: 10px 12px;">
+                                <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 7px;">
+                                    <span class="review-stat-label">Available Home Equipment</span>
+                                    <a href="index.php?page=setup_profile&amp;edit=1&amp;step=3" style="font-size: 11px; font-weight: 700; color: #65a30d; text-decoration: none; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap;">
+                                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                                            <path d="M12 20h9" />
+                                            <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
+                                        </svg>
+                                        Edit
+                                    </a>
+                                </div>
+                                <div style="display: flex; flex-wrap: wrap; gap: 5px;">
+                                    <?php foreach ($homeEquipmentLabels as $eqLbl): ?>
+                                        <span style="font-size: 11px; font-weight: 700; padding: 4px 9px; border-radius: 6px; border: 1px solid rgba(132, 204, 22, 0.45); background: rgba(132, 204, 22, 0.12); color: #1e3a0f; display: inline-flex; align-items: center; gap: 4px;">
+                                            <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#65a30d" stroke-width="3">
+                                                <polyline points="20 6 9 17 4 12" />
+                                            </svg>
+                                            <?= h($eqLbl) ?>
+                                        </span>
+                                    <?php endforeach; ?>
+                                </div>
+                            </div>
+                            <?php endif; ?>
                             <div class="review-stat-box" style="grid-column: span 2; padding: 10px 12px;">
                                 <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 7px;">
                                     <span class="review-stat-label">Enforced Training Days</span>
-                                    <a href="index.php?page=setup_profile&amp;edit=1&amp;step=4" style="font-size: 11px; font-weight: 700; color: #65a30d; text-decoration: none; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap;">
+                                    <a href="index.php?page=setup_profile&amp;edit=1&amp;step=5" style="font-size: 11px; font-weight: 700; color: #65a30d; text-decoration: none; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap;">
                                         <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
                                             <path d="M12 20h9" />
                                             <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />

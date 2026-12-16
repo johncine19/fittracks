@@ -556,7 +556,8 @@ function profile_page(): void
                         !empty($profile['target_endurance_time_mins']) ||
                         !empty($profile['target_arm_cm']) ||
                         !empty($profile['target_chest_cm']) ||
-                        !empty($profile['target_waist_cm']);
+                        !empty($profile['target_waist_cm']) ||
+                        !empty($profile['workout_location']);
                     ?>
 
                     <style>
@@ -1141,6 +1142,182 @@ function profile_page(): void
                                         <span class="phys-meta-pill">Flexible Schedule</span>
                                     <?php endif; ?>
                                 </div>
+
+                                <?php if ($curProfLoc === 'home'):
+                                    $profHomeEquipList = is_array($profile['home_equipment_list'] ?? null)
+                                        ? $profile['home_equipment_list']
+                                        : get_member_home_equipment((int)$user['user_id']);
+                                    $profHomeCatalog = home_equipment_catalog();
+                                ?>
+                                <style>
+                                    .prof-home-equip-box {
+                                        margin-top: 14px;
+                                        padding: 14px 16px;
+                                        border-radius: 12px;
+                                        border: 1px solid var(--line, rgba(148, 163, 184, 0.2));
+                                        background: var(--panel-soft, rgba(148, 163, 184, 0.05));
+                                    }
+                                    .prof-home-equip-top {
+                                        display: flex;
+                                        align-items: center;
+                                        justify-content: space-between;
+                                        flex-wrap: wrap;
+                                        gap: 8px;
+                                        margin-bottom: 6px;
+                                    }
+                                    .prof-home-equip-title {
+                                        font-size: 13px;
+                                        font-weight: 700;
+                                        color: var(--ink);
+                                        display: inline-flex;
+                                        align-items: center;
+                                        gap: 7px;
+                                    }
+                                    .prof-home-equip-badge {
+                                        font-size: 11px;
+                                        font-weight: 700;
+                                        padding: 2px 9px;
+                                        border-radius: 999px;
+                                        background: rgba(132, 204, 22, 0.16);
+                                        color: var(--lime, #84cc16);
+                                        border: 1px solid rgba(132, 204, 22, 0.35);
+                                    }
+                                    .prof-home-equip-helper {
+                                        font-size: 12px;
+                                        color: var(--muted);
+                                        margin: 0 0 12px 0;
+                                        line-height: 1.45;
+                                    }
+                                    .prof-home-equip-grid {
+                                        display: grid;
+                                        grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+                                        gap: 8px;
+                                    }
+                                    .prof-home-equip-item {
+                                        display: flex;
+                                        align-items: center;
+                                        gap: 8px;
+                                        padding: 8px 11px;
+                                        border-radius: 9px;
+                                        border: 1px solid var(--line, rgba(148, 163, 184, 0.22));
+                                        background: var(--panel, rgba(15, 23, 42, 0.35));
+                                        color: var(--ink);
+                                        font-size: 12px;
+                                        font-weight: 600;
+                                        cursor: pointer;
+                                        transition: border-color 0.15s ease, background 0.15s ease;
+                                        user-select: none;
+                                    }
+                                    .prof-home-equip-item:hover {
+                                        border-color: rgba(132, 204, 22, 0.55);
+                                    }
+                                    .prof-home-equip-item.is-none {
+                                        grid-column: 1 / -1;
+                                    }
+                                    .prof-home-equip-item.is-checked {
+                                        border-color: var(--lime, #84cc16);
+                                        background: rgba(132, 204, 22, 0.12);
+                                    }
+                                    .prof-home-equip-item input[type="checkbox"] {
+                                        width: 15px;
+                                        height: 15px;
+                                        accent-color: #84cc16;
+                                        margin: 0;
+                                        flex-shrink: 0;
+                                        cursor: pointer;
+                                    }
+                                    .prof-home-equip-actions {
+                                        display: flex;
+                                        align-items: center;
+                                        justify-content: space-between;
+                                        flex-wrap: wrap;
+                                        gap: 10px;
+                                        margin-top: 12px;
+                                    }
+                                    .prof-home-equip-note {
+                                        font-size: 11.5px;
+                                        color: var(--muted);
+                                    }
+                                </style>
+                                <div class="prof-home-equip-box" id="profile-home-equipment-section">
+                                    <form method="post" action="index.php?page=profile" id="profile-home-equipment-form">
+                                        <?= csrf_field() ?>
+                                        <input type="hidden" name="action" value="update_home_equipment">
+                                        <div class="prof-home-equip-top">
+                                            <span class="prof-home-equip-title">
+                                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--lime, #84cc16)" stroke-width="2.2"><path d="M6.5 6.5h11"/><path d="M6.5 17.5h11"/><path d="M3 10v4"/><path d="M21 10v4"/><path d="M6 8v8"/><path d="M18 8v8"/></svg>
+                                                Available Home Equipment
+                                            </span>
+                                            <span class="prof-home-equip-badge" id="prof-home-equip-badge">
+                                                <?= empty($profHomeEquipList) ? 'Bodyweight Only' : (count($profHomeEquipList) . ' selected') ?>
+                                            </span>
+                                        </div>
+                                        <p class="prof-home-equip-helper">Select the equipment you have available at home. Your personalized workout plan will only include exercises you can perform using your available equipment.</p>
+                                        <div class="prof-home-equip-grid">
+                                            <?php foreach ($profHomeCatalog as $eqKey => $eqLabel):
+                                                $isNoneOpt = ($eqKey === 'none');
+                                                $isChecked = $isNoneOpt
+                                                    ? empty($profHomeEquipList)
+                                                    : in_array($eqKey, $profHomeEquipList, true);
+                                            ?>
+                                                <label class="prof-home-equip-item<?= $isNoneOpt ? ' is-none' : '' ?><?= $isChecked ? ' is-checked' : '' ?>">
+                                                    <input
+                                                        type="checkbox"
+                                                        name="home_equipment[]"
+                                                        value="<?= h($eqKey) ?>"
+                                                        class="prof-home-equip-cb"
+                                                        <?= $isChecked ? 'checked' : '' ?>
+                                                    >
+                                                    <span><?= h($eqLabel) ?></span>
+                                                </label>
+                                            <?php endforeach; ?>
+                                        </div>
+                                        <div class="prof-home-equip-actions">
+                                            <span class="prof-home-equip-note">Saving changes automatically refreshes your self-guided workout plan while keeping completed logs intact.</span>
+                                            <button type="submit" class="btn btn-primary" style="padding: 7px 14px; font-size: 12px; font-weight: 700;">
+                                                Save Home Equipment
+                                            </button>
+                                        </div>
+                                    </form>
+                                </div>
+                                <script>
+                                (function() {
+                                    const cbs = Array.from(document.querySelectorAll('.prof-home-equip-cb'));
+                                    if (!cbs.length) return;
+                                    const noneCb = cbs.find(c => c.value === 'none');
+                                    const equipCbs = cbs.filter(c => c.value !== 'none');
+                                    const badge = document.getElementById('prof-home-equip-badge');
+
+                                    function syncProfHomeEquip() {
+                                        const selectedCount = equipCbs.filter(c => c.checked).length;
+                                        if (selectedCount === 0 && noneCb) {
+                                            noneCb.checked = true;
+                                        }
+                                        cbs.forEach(c => {
+                                            const lbl = c.closest('.prof-home-equip-item');
+                                            if (lbl) lbl.classList.toggle('is-checked', c.checked);
+                                        });
+                                        if (badge) {
+                                            badge.textContent = selectedCount === 0 ? 'Bodyweight Only' : (selectedCount + ' selected');
+                                        }
+                                    }
+
+                                    cbs.forEach(cb => {
+                                        cb.addEventListener('change', function() {
+                                            if (this.value === 'none') {
+                                                if (this.checked) {
+                                                    equipCbs.forEach(c => { c.checked = false; });
+                                                }
+                                            } else if (this.checked && noneCb) {
+                                                noneCb.checked = false;
+                                            }
+                                            syncProfHomeEquip();
+                                        });
+                                    });
+                                    syncProfHomeEquip();
+                                })();
+                                </script>
+                                <?php endif; ?>
 
                                 <?php
                                 $hasPerfTargets = !empty($profile['target_strength_max_kg']) ||

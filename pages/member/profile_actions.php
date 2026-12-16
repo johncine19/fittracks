@@ -86,6 +86,15 @@ function handle_profile_post_actions(array $user, ?array $profile, bool $is_memb
         } elseif (($_POST['action'] ?? '') === 'update_workout_location' && $is_member) {
             $newLoc = strtolower(trim((string) ($_POST['workout_location'] ?? 'home'))) === 'gym' ? 'gym' : 'home';
             $memberUserId = (int) $user['user_id'];
+            $prevProfile = member_profile($memberUserId, true);
+            $oldLoc = function_exists('resolve_member_workout_location')
+                ? resolve_member_workout_location($prevProfile)
+                : 'home';
+
+            if ($newLoc === $oldLoc) {
+                flash('Training location is already set to ' . ($newLoc === 'home' ? 'Home Workout' : 'With Gym') . '.', 'info');
+                redirect('profile');
+            }
 
             if (function_exists('ensure_workout_location_column') && ensure_workout_location_column(db())) {
                 db()->prepare('UPDATE member_profiles SET workout_location = ? WHERE user_id = ?')
@@ -101,22 +110,84 @@ function handle_profile_post_actions(array $user, ?array $profile, bool $is_memb
                 }
             }
 
-            if (function_exists('can_auto_regenerate_self_guided_plan') && can_auto_regenerate_self_guided_plan($memberUserId)) {
-                $activeGymForPlan = $newLoc === 'gym'
-                    ? (int) scalar('SELECT gym_id FROM gym_members WHERE user_id = ? ORDER BY gym_id DESC LIMIT 1', [$memberUserId])
-                    : null;
-                generate_workout_plan($memberUserId, null, ($activeGymForPlan && $activeGymForPlan > 0) ? $activeGymForPlan : null);
-                flash(
-                    $newLoc === 'home'
-                        ? 'Switched to Home Workout! Your self-guided workout plan has been updated with home-friendly exercises.'
-                        : 'Switched to With Gym! Your self-guided workout plan has been updated for your gym\'s equipment.',
-                    'success'
-                );
-            } else {
+            $activeGymForPlan = $newLoc === 'gym'
+                ? (int) scalar('SELECT gym_id FROM gym_members WHERE user_id = ? ORDER BY gym_id DESC LIMIT 1', [$memberUserId])
+                : null;
+            $refreshRes = refresh_self_guided_workout_plan(
+                $memberUserId,
+                true,
+                ($activeGymForPlan && $activeGymForPlan > 0) ? $activeGymForPlan : null
+            );
+
+            if ($refreshRes['regenerated']) {
+                if ($newLoc === 'home') {
+                    $eqSummary = format_home_equipment_summary(get_member_home_equipment($memberUserId));
+                    $extraNote = !empty($refreshRes['reduced_plan']) ? ' (A safe reduced plan was created based on your available equipment.)' : '';
+                    flash('Switched to Home Workout! Your self-guided workout plan has been updated for: ' . $eqSummary . '.' . $extraNote, 'success');
+                } else {
+                    flash('Switched to With Gym! Your self-guided workout plan has been updated for your gym\'s equipment.', 'success');
+                }
+            } elseif ($refreshRes['reason'] === 'trainer_managed') {
                 flash(
                     'Training location updated to ' . ($newLoc === 'home' ? 'Home Workout' : 'With Gym') . '. Your coach-assigned workout plan remains intact.',
                     'success'
                 );
+            } elseif ($refreshRes['reason'] === 'no_active_self_guided_plan') {
+                flash(
+                    'Training location updated to ' . ($newLoc === 'home' ? 'Home Workout' : 'With Gym') . '. Your preference has been saved for your next workout plan.',
+                    'success'
+                );
+            } else {
+                flash(
+                    'Training location updated to ' . ($newLoc === 'home' ? 'Home Workout' : 'With Gym') . ', but your active workout plan could not be refreshed automatically. Your existing plan remains intact.',
+                    'warning'
+                );
+            }
+            redirect('profile');
+        } elseif (($_POST['action'] ?? '') === 'update_home_equipment' && $is_member) {
+            $memberUserId = (int) $user['user_id'];
+            $validation = validate_home_equipment_selection($_POST['home_equipment'] ?? []);
+            if (!$validation['valid']) {
+                flash($validation['error'] ?? 'Invalid home equipment selection.', 'danger');
+                redirect('profile');
+            }
+
+            try {
+                $saveRes = save_member_home_equipment($memberUserId, $validation['equipment']);
+            } catch (Throwable $e) {
+                error_log('update_home_equipment save failed for user ' . $memberUserId . ': ' . $e->getMessage());
+                flash('Could not save your home equipment preferences. Please try again.', 'danger');
+                redirect('profile');
+            }
+
+            if (!$saveRes['changed']) {
+                flash('No changes made to your home equipment preferences.', 'info');
+                redirect('profile');
+            }
+
+            $freshProfile = member_profile($memberUserId, true);
+            $curLoc = resolve_member_workout_location($freshProfile);
+
+            if ($curLoc === 'home') {
+                $refreshRes = refresh_self_guided_workout_plan($memberUserId, true, null);
+                if ($refreshRes['regenerated']) {
+                    $eqSummary = format_home_equipment_summary($saveRes['current']);
+                    $extraNote = !empty($refreshRes['reduced_plan'])
+                        ? ' A safe reduced routine was generated to match your available equipment without bypassing safety rules.'
+                        : '';
+                    flash(
+                        'Home equipment updated (' . $eqSummary . ')! Your personalized workout plan has been regenerated with exercises matched to your available equipment.' . $extraNote,
+                        'success'
+                    );
+                } elseif ($refreshRes['reason'] === 'trainer_managed') {
+                    flash('Home equipment preferences saved. Your trainer-assigned workout plan remains intact.', 'success');
+                } elseif ($refreshRes['reason'] === 'no_active_self_guided_plan') {
+                    flash('Home equipment preferences saved! They will be applied when your next workout plan is generated.', 'success');
+                } else {
+                    flash('Home equipment preferences saved, but your active workout plan could not be regenerated automatically. Your existing plan remains intact.', 'warning');
+                }
+            } else {
+                flash('Home equipment preferences saved for whenever you switch to Home Workout.', 'success');
             }
             redirect('profile');
         } elseif (isset($_POST['height_cm']) && $is_member) {
