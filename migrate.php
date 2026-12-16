@@ -14,11 +14,38 @@ if (!$isCli && (empty($secretKey) || !hash_equals($secretKey, $providedKey))) {
     exit("Access Denied: Migrations can only be executed via the CLI (e.g. 'php migrate.php') or with a valid MIGRATION_SECRET.\n");
 }
 
+// Stream headers immediately so reverse proxies / Cloudflare Workers don't time out waiting for first byte
+if (!$isCli) {
+    @set_time_limit(300);
+    header('Content-Type: text/html; charset=UTF-8');
+    header('X-Accel-Buffering: no');
+    if (function_exists('ob_implicit_flush')) {
+        ob_implicit_flush(true);
+    }
+}
+
 echo "<h1>Running Database Migrations...</h1>";
 echo "<ul>";
+if (!$isCli && function_exists('flush')) {
+    @flush();
+}
+
+$onlyTarget = strtolower(trim((string) ($_GET['only'] ?? '')));
 
 try {
     $pdo = db();
+
+    if ($onlyTarget === 'home_equipment') {
+        require_once __DIR__ . '/database/migrations/seed_global_exercises.php';
+        $seedExRes = seed_global_platform_exercises($pdo);
+        echo "<li><span style='color:green;'>Success:</span> Seeded global exercises catalog ({$seedExRes['inserted']} inserted, {$seedExRes['skipped']} already existed)</li>";
+
+        require_once __DIR__ . '/database/migrations/add_home_equipment_system.php';
+        $homeEqRes = migrate_home_equipment_system($pdo);
+        echo "<li><span style='color:green;'>Success:</span> Home equipment system migration applied ({$homeEqRes['exercises_inserted']} exercises inserted, {$homeEqRes['exercises_skipped']} skipped, {$homeEqRes['classifications_updated']} classifications fixed, {$homeEqRes['metadata_backfilled']} safety metadata backfilled)</li>";
+        echo "</ul><p><strong>Home Equipment migration complete!</strong></p>";
+        exit;
+    }
     
     $migrations = [
         "ALTER TABLE gyms ADD COLUMN logo_url VARCHAR(255) DEFAULT NULL",

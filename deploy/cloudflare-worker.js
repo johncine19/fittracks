@@ -11,9 +11,9 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
 
-    // 1. Health-check endpoint: Always proxy directly to Render (no timeout cut-off)
-    if (url.pathname === '/health.php') {
-      const targetUrl = new URL(BACKEND_ORIGIN + '/health.php' + url.search);
+    // 1. Health-check & migration endpoints: Always proxy directly to Render (no 12s cold-start cut-off)
+    if (url.pathname === '/health.php' || url.pathname === '/migrate.php') {
+      const targetUrl = new URL(BACKEND_ORIGIN + url.pathname + url.search);
       const newHeaders = new Headers(request.headers);
       newHeaders.set('Host', BACKEND_HOST);
 
