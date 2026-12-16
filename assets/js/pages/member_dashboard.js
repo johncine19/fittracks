@@ -465,6 +465,20 @@ let actAutoRefreshTimer = null;
         yesterdayObj.setDate(yesterdayObj.getDate() - 1);
         const yesterdayStr = actFormatDateYmd(yesterdayObj);
 
+        // Keep empty-state CTA contextual: if already on Today, offer Last 7 Days instead of a no-op
+        const emptyActionBtn = document.getElementById('act-empty-action-btn');
+        const emptyActionLabel = document.getElementById('act-empty-action-label');
+        if (emptyActionBtn && emptyActionLabel) {
+            const isViewingToday = (data.start_date === todayStr && data.end_date === todayStr);
+            if (isViewingToday) {
+                emptyActionBtn.setAttribute('onclick', "actSetQuickDate('week')");
+                emptyActionLabel.textContent = 'View Last 7 Days';
+            } else {
+                emptyActionBtn.setAttribute('onclick', "actSetQuickDate('today')");
+                emptyActionLabel.textContent = "Jump to Today's Activity";
+            }
+        }
+
         // Highlight preset pills if matching
         document.querySelectorAll('.act-preset-pill').forEach(pill => {
             const p = pill.getAttribute('data-preset');
