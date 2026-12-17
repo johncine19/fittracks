@@ -2166,7 +2166,7 @@ function profile_page(): void
                     <div class="settings-section-header">
                         <div>
                             <h2 class="settings-section-title">Theme Accent</h2>
-                            <p class="settings-section-desc">Choose the accent color for all platform admins in light and dark mode.</p>
+                            <p class="settings-section-desc">Choose the default accent color for platform admins and any portal without a custom gym brand color.</p>
                         </div>
                     </div>
                     <?php

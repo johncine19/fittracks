@@ -388,10 +388,10 @@ function gym_profile_page(): void
         $pendingGateEffectiveDate = $gym['eod_gate_effective_date'] ?? null;
 
         if ($canCustomBrand) {
-            $brandColor = trim((string) post('brand_color'));
-            if ($brandColor !== '' && !preg_match('/^#[0-9A-Fa-f]{6}$/', $brandColor)) {
-                $brandColor = null;
-            }
+            $brandColorRaw = trim((string) post('brand_color'));
+            $brandColor = ($brandColorRaw !== '' && preg_match('/^#[0-9A-Fa-f]{6}$/', $brandColorRaw))
+                ? strtolower($brandColorRaw)
+                : null;
             $publicDescription = trim((string) post('public_description'));
             $publicDescription = mb_substr($publicDescription, 0, 1000);
         } else {
@@ -1467,46 +1467,101 @@ function gym_profile_page(): void
                             </div>
 
                             <!-- Item 2: Accent Theme Color -->
-                            <div class="overview-doc-item is-accent-theme">
-                                <div class="overview-doc-left">
-                                    <div class="overview-doc-icon is-theme">
-                                        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 2a7 7 0 0 0 7 7c0 2-2 3-2 3s.5 1 .5 2a3.5 3.5 0 0 1-5 3.2"/></svg>
-                                    </div>
-                                    <div class="overview-doc-info">
-                                        <div class="overview-doc-name">Accent Color Theme</div>
-                                        <div class="overview-doc-status">
-                                            <?php if (!$canCustomBrand): ?>
+                            <?php if (!$canCustomBrand): ?>
+                                <div class="overview-doc-item is-accent-theme">
+                                    <div class="overview-doc-left">
+                                        <div class="overview-doc-icon is-theme">
+                                            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 2a7 7 0 0 0 7 7c0 2-2 3-2 3s.5 1 .5 2a3.5 3.5 0 0 1-5 3.2"/></svg>
+                                        </div>
+                                        <div class="overview-doc-info">
+                                            <div class="overview-doc-name">Accent Color Theme</div>
+                                            <div class="overview-doc-status">
                                                 <span style="color: var(--muted);">Unlocked on Starter Tier — personalize theme highlights</span>
-                                            <?php else: ?>
-                                                <span style="color: var(--teal, #10b981); font-weight: 600;">Theme: <code id="hex-label"><?= h($gym['brand_color'] ?? '#84cc16') ?></code></span>
-                                            <?php endif; ?>
+                                            </div>
                                         </div>
                                     </div>
-                                </div>
-                                <div class="overview-doc-right">
-                                    <?php if (!$canCustomBrand): ?>
+                                    <div class="overview-doc-right">
                                         <a href="index.php?page=gym_subscription" class="tier-pill" style="text-decoration: none; font-size: 11px; padding: 4px 10px;">
                                             Starter Plan
                                         </a>
-                                    <?php else: ?>
-                                        <div style="display: flex; align-items: center; gap: 8px;">
-                                            <input type="color" name="brand_color" id="brand_color_picker" value="<?= h($gym['brand_color'] ?? '#84cc16') ?>" style="width: 32px; height: 28px; padding: 0; cursor: pointer; border-radius: 6px; border: 1px solid var(--line); background: transparent; flex-shrink: 0;">
-                                            <div class="color-swatch-grid" style="margin: 0;">
-                                                <?php 
-                                                    $presets = ['#84cc16', '#7c5cfc', '#10b981', '#3b82f6', '#f97316', '#ec4899', '#14b8a6', '#f43f5e'];
-                                                    $currentColor = $gym['brand_color'] ?? '#84cc16';
-                                                    foreach ($presets as $hex):
-                                                        $isActive = strtolower($currentColor) === strtolower($hex);
-                                                ?>
-                                                    <div class="color-swatch <?= $isActive ? 'active' : '' ?>" 
-                                                         data-color="<?= h($hex) ?>" 
-                                                         style="background-color: <?= h($hex) ?>; width: 22px; height: 22px;"></div>
+                                    </div>
+                                </div>
+                            <?php else: ?>
+                                <?php
+                                $platformDefaultHex = strtolower(trim((string) get_setting('platform_admin_accent')));
+                                if (!preg_match('/^#[0-9a-f]{6}$/', $platformDefaultHex)) {
+                                    $platformDefaultHex = '#65a30d';
+                                }
+                                $rawGymBrand = strtolower(trim((string) ($gym['brand_color'] ?? '')));
+                                $hasCustomBrandColor = (preg_match('/^#[0-9a-f]{6}$/', $rawGymBrand) === 1);
+                                $effectivePreviewHex = $hasCustomBrandColor ? $rawGymBrand : $platformDefaultHex;
+                                $gymAccentPalette = [
+                                    'Citrus' => '#a3e635',
+                                    'Ember' => '#f3924c',
+                                    'Rose' => '#fb7185',
+                                    'Iris' => '#a78bfa',
+                                    'Azure' => '#60a5fa',
+                                    'Mint' => '#34d399',
+                                ];
+                                ?>
+                                <div class="gym-accent-card">
+                                    <div class="gym-accent-card-head">
+                                        <div>
+                                            <div class="overview-doc-name">Accent Color Theme</div>
+                                            <div class="field-hint" id="gymAccentModeLabel">
+                                                <?= $hasCustomBrandColor ? 'Custom gym accent active — applies to your gym portal in light and dark mode.' : 'Inheriting platform default accent until you pick a custom color.' ?>
+                                            </div>
+                                        </div>
+                                        <button type="button" id="gymAccentResetBtn" class="gym-accent-reset-btn" <?= $hasCustomBrandColor ? '' : 'hidden' ?>>
+                                            Restore default
+                                        </button>
+                                    </div>
+                                    <div class="gym-accent-editor" id="gymAccentEditor" data-platform-default="<?= h($platformDefaultHex) ?>" style="--preview-accent: <?= h($effectivePreviewHex) ?>;">
+                                        <input type="hidden" name="brand_color" id="brand_color_value" value="<?= h($hasCustomBrandColor ? $rawGymBrand : '') ?>">
+                                        <div class="gym-accent-controls">
+                                            <h4>Accent palette</h4>
+                                            <div class="gym-accent-palette" role="group" aria-label="Gym accent presets">
+                                                <?php foreach ($gymAccentPalette as $presetName => $presetHex): ?>
+                                                    <button
+                                                        type="button"
+                                                        class="gym-accent-preset-btn"
+                                                        data-color="<?= h($presetHex) ?>"
+                                                        aria-pressed="<?= ($effectivePreviewHex === $presetHex) ? 'true' : 'false' ?>"
+                                                        style="--swatch: <?= h($presetHex) ?>"
+                                                    >
+                                                        <span class="gym-accent-chip" aria-hidden="true"></span>
+                                                        <span><?= h($presetName) ?></span>
+                                                    </button>
+                                                <?php endforeach; ?>
+                                            </div>
+                                            <label class="gym-accent-custom" for="brand_color_picker">
+                                                <span>Custom color</span>
+                                                <output id="hex-label" for="brand_color_picker"><?= h(strtoupper($effectivePreviewHex)) ?></output>
+                                                <input id="brand_color_picker" type="color" value="<?= h($effectivePreviewHex) ?>">
+                                            </label>
+                                        </div>
+                                        <div class="gym-accent-preview">
+                                            <h4>Portal preview</h4>
+                                            <div class="gym-accent-samples">
+                                                <?php foreach (['Light', 'Dark'] as $mode): ?>
+                                                    <figure class="gym-accent-sample sample-<?= strtolower($mode) ?>">
+                                                        <figcaption><?= $mode ?> mode</figcaption>
+                                                        <div class="gym-sample-dashboard" aria-hidden="true">
+                                                            <strong><?= h($gym['name'] ?: 'FitTrack') ?></strong>
+                                                            <span>Activity</span>
+                                                            <div class="gym-sample-bars">
+                                                                <?php foreach ([34, 55, 46, 72, 60, 84, 100] as $barH): ?>
+                                                                    <i style="height: <?= $barH ?>%"></i>
+                                                                <?php endforeach; ?>
+                                                            </div>
+                                                        </div>
+                                                    </figure>
                                                 <?php endforeach; ?>
                                             </div>
                                         </div>
-                                    <?php endif; ?>
+                                    </div>
                                 </div>
-                            </div>
+                            <?php endif; ?>
 
                             <div class="public-branding-editor">
                                 <div class="public-branding-heading">

@@ -218,13 +218,19 @@ function render_header(string $title, ?array $user = null): void
         <link rel="stylesheet" href="assets/dropdown.css?v=<?= file_exists(__DIR__ . '/../assets/dropdown.css') ? filemtime(__DIR__ . '/../assets/dropdown.css') : 1 ?>">
         <?php
         $accentColor = null;
+        $usesPlatformAccent = false;
         if ($role === 'platform_admin') {
-            $savedAccent = get_setting('platform_admin_accent');
+            $usesPlatformAccent = true;
+        } elseif ($gym && !empty($gym['brand_color']) && gym_has_feature('custom_branding', $gym)) {
+            $accentColor = $gym['brand_color'];
+        } elseif ($user) {
+            $usesPlatformAccent = true;
+        }
+        if ($usesPlatformAccent) {
+            $savedAccent = (string) get_setting('platform_admin_accent');
             if (preg_match('/^#[0-9a-f]{6}$/iD', $savedAccent)) {
                 $accentColor = $savedAccent;
             }
-        } elseif ($gym && !empty($gym['brand_color']) && gym_has_feature('custom_branding', $gym)) {
-            $accentColor = $gym['brand_color'];
         }
         if ($accentColor !== null):
             $brandHex = ltrim((string)$accentColor, '#');
@@ -241,7 +247,7 @@ function render_header(string $title, ?array $user = null): void
                 :root, [data-theme="light"], [data-theme="dark"] {
                     --lime: <?= h($accentColor) ?> !important;
                     --lime-dark: color-mix(in srgb, var(--lime) 80%, black) !important;
-                    <?php if ($role === 'platform_admin'): ?>
+                    <?php if ($usesPlatformAccent): ?>
                     --accent: var(--lime);
                     --accent-hover: var(--lime-dark);
                     <?php endif; ?>

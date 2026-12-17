@@ -664,36 +664,55 @@
                 });
             }
 
+            const gymAccentEditor = document.getElementById('gymAccentEditor');
             const colorPicker = document.getElementById('brand_color_picker');
+            const colorHidden = document.getElementById('brand_color_value');
             const hexLabel = document.getElementById('hex-label');
             const accentChip = document.getElementById('live-accent-chip');
-            const swatches = document.querySelectorAll('.color-swatch');
+            const accentResetBtn = document.getElementById('gymAccentResetBtn');
+            const accentModeLabel = document.getElementById('gymAccentModeLabel');
+            const presetBtns = document.querySelectorAll('.gym-accent-preset-btn');
 
-            function applyColor(hex) {
-                if (colorPicker) colorPicker.value = hex;
-                if (hexLabel) hexLabel.textContent = hex.toUpperCase();
-                if (accentChip) accentChip.style.backgroundColor = hex;
-                swatches.forEach(s => {
-                    if (s.dataset.color.toLowerCase() === hex.toLowerCase()) {
-                        s.classList.add('active');
-                    } else {
-                        s.classList.remove('active');
-                    }
+            function applyColor(hex, isCustom = true) {
+                const norm = String(hex || '').toLowerCase();
+                if (colorPicker && /^#[0-9a-f]{6}$/.test(norm)) colorPicker.value = norm;
+                if (colorHidden) colorHidden.value = isCustom ? norm : '';
+                if (gymAccentEditor && /^#[0-9a-f]{6}$/.test(norm)) {
+                    gymAccentEditor.style.setProperty('--preview-accent', norm);
+                }
+                if (hexLabel) hexLabel.textContent = norm.toUpperCase();
+                if (accentChip) accentChip.style.backgroundColor = norm;
+                presetBtns.forEach(btn => {
+                    const matched = (btn.dataset.color || '').toLowerCase() === norm;
+                    btn.setAttribute('aria-pressed', matched ? 'true' : 'false');
                 });
+                if (accentResetBtn) accentResetBtn.hidden = !isCustom;
+                if (accentModeLabel) {
+                    accentModeLabel.textContent = isCustom
+                        ? 'Custom gym accent active — applies to your gym portal in light and dark mode.'
+                        : 'Inheriting platform default accent until you pick a custom color.';
+                }
                 markDirty();
             }
 
             if (colorPicker) {
                 colorPicker.addEventListener('input', function() {
-                    applyColor(this.value);
+                    applyColor(this.value, true);
                 });
             }
 
-            swatches.forEach(swatch => {
-                swatch.addEventListener('click', function() {
-                    applyColor(this.dataset.color);
+            presetBtns.forEach(btn => {
+                btn.addEventListener('click', function() {
+                    applyColor(this.dataset.color, true);
                 });
             });
+
+            if (accentResetBtn && gymAccentEditor) {
+                accentResetBtn.addEventListener('click', function() {
+                    const defHex = gymAccentEditor.dataset.platformDefault || '#65a30d';
+                    applyColor(defHex, false);
+                });
+            }
 
             // Synchronize Facebook / Social Page inputs across General Info & Documents Modal
             const fbGeneralInput = document.getElementById('fb_page_url');

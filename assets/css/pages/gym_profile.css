@@ -1937,3 +1937,233 @@
             }
 
         }
+
+
+/* ── Gym Owner Theme Accent Editor & Live Portal Preview ── */
+.gym-accent-card {
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--panel);
+    overflow: hidden;
+}
+
+.gym-accent-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 14px 18px;
+    border-bottom: 1px solid var(--line);
+    background: var(--panel-soft);
+}
+
+.gym-accent-reset-btn {
+    padding: 6px 12px;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+    background: var(--panel);
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+}
+
+.gym-accent-reset-btn:hover {
+    color: var(--ink);
+    border-color: var(--ink);
+    background: var(--panel-soft);
+}
+
+.gym-accent-editor {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr));
+    background: var(--panel);
+}
+
+.gym-accent-controls,
+.gym-accent-preview {
+    padding: clamp(16px, 2.5vw, 24px);
+    min-width: 0;
+}
+
+.gym-accent-editor h4 {
+    margin: 0 0 14px;
+    color: var(--ink);
+    font-size: 14.5px;
+    font-weight: 800;
+}
+
+.gym-accent-palette {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+}
+
+.gym-accent-preset-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    padding: 9px 8px;
+    border-radius: 10px;
+    color: var(--ink);
+    background: var(--panel-soft);
+    border: 1px solid var(--line);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.gym-accent-chip {
+    width: 15px;
+    height: 15px;
+    border-radius: 50%;
+    background: var(--swatch);
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.gym-accent-preset-btn:hover,
+.gym-accent-preset-btn[aria-pressed="true"] {
+    border-color: var(--swatch);
+    background: color-mix(in srgb, var(--swatch) 14%, var(--panel));
+}
+
+.gym-accent-preset-btn[aria-pressed="true"] .gym-accent-chip::after {
+    content: '✓';
+    display: block;
+    color: #101520;
+    line-height: 15px;
+    font-size: 10.5px;
+    font-weight: 800;
+}
+
+.gym-accent-custom {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 16px;
+    border-top: 1px solid var(--line);
+    padding-top: 14px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--ink);
+    cursor: pointer;
+}
+
+.gym-accent-custom output {
+    margin-left: auto;
+    color: var(--muted);
+    font: 12px ui-monospace, monospace;
+}
+
+.gym-accent-custom input[type="color"] {
+    width: 42px;
+    min-height: 32px;
+    height: 32px;
+    padding: 2px;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+    background: var(--panel);
+    cursor: pointer;
+}
+
+.gym-accent-preview {
+    background-color: var(--panel-soft);
+    background-image: radial-gradient(var(--line) 1px, transparent 1px);
+    background-size: 9px 9px;
+    border-left: 1px solid var(--line);
+}
+
+.gym-accent-samples {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+}
+
+.gym-accent-sample {
+    --sample-color: var(--preview-accent, #65a30d);
+    color: #182233;
+    background: #f8fafc;
+    border: 1px solid #cbd5e1;
+    border-radius: 10px;
+    overflow: hidden;
+    margin: 0;
+}
+
+.gym-accent-sample.sample-dark {
+    color: #edf1f7;
+    background: #111620;
+    border-color: #343c49;
+}
+
+.gym-accent-sample figcaption {
+    border-bottom: 1px solid color-mix(in srgb, currentColor 15%, transparent);
+    padding: 8px 12px;
+    font-size: 11px;
+    font-weight: 600;
+}
+
+.gym-sample-dashboard {
+    padding: 12px;
+}
+
+.gym-sample-dashboard strong {
+    display: block;
+    font-size: 14px;
+    letter-spacing: -0.03em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.gym-sample-dashboard strong::before {
+    content: '';
+    display: inline-block;
+    width: 4px;
+    height: 11px;
+    margin-right: 5px;
+    background: var(--sample-color);
+    transform: skew(-15deg);
+    vertical-align: -1px;
+}
+
+.gym-sample-dashboard span {
+    display: block;
+    margin: 10px 0 5px;
+    font-size: 10px;
+    opacity: 0.8;
+}
+
+.gym-sample-bars {
+    display: flex;
+    align-items: flex-end;
+    height: 38px;
+    gap: 4px;
+}
+
+.gym-sample-bars i {
+    flex: 1;
+    border-radius: 2px 2px 0 0;
+    background: var(--sample-color);
+    opacity: 0.55;
+}
+
+.gym-sample-bars i:last-child {
+    opacity: 1;
+}
+
+@media (max-width: 640px) {
+    .gym-accent-preview {
+        border-left: none;
+        border-top: 1px solid var(--line);
+    }
+    .gym-accent-palette {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
