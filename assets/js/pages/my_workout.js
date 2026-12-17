@@ -296,39 +296,63 @@ let selectedDate = FT_WORKOUT_CONFIG.initialSelectedDate || '';
                                     padding: 10px 12px;
                                     margin: 0;
                                 }
-                                .btn-guide-safety {
-                                    display: inline-flex;
+                                button.btn-guide-safety {
+                                    display: inline-flex !important;
                                     align-items: center;
                                     gap: 4px;
-                                    border: 1px solid var(--line, rgba(148,163,184,0.28));
-                                    background: var(--panel-soft, rgba(148,163,184,0.08));
-                                    color: var(--ink);
-                                    font-size: 11px;
-                                    font-weight: 700;
-                                    padding: 2px 8px;
-                                    border-radius: 999px;
+                                    border: 1px solid var(--line, rgba(148,163,184,0.28)) !important;
+                                    background: var(--panel-soft, rgba(148,163,184,0.08)) !important;
+                                    color: var(--ink) !important;
+                                    font-size: 11px !important;
+                                    font-weight: 700 !important;
+                                    line-height: 1.2 !important;
+                                    min-height: 0 !important;
+                                    height: auto !important;
+                                    padding: 4px 9px !important;
+                                    border-radius: 999px !important;
+                                    box-shadow: none !important;
+                                    transform: none !important;
                                     cursor: pointer;
-                                    transition: border-color 0.15s ease, color 0.15s ease;
+                                    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
                                 }
-                                .btn-guide-safety:hover {
-                                    border-color: var(--lime, #84cc16);
-                                    color: var(--lime-dark, #65a30d);
+                                button.btn-guide-safety:hover,
+                                button.btn-guide-safety:focus-visible {
+                                    background: rgba(132, 204, 22, 0.12) !important;
+                                    border-color: rgba(101, 163, 13, 0.55) !important;
+                                    color: var(--lime-dark, #4d7c0f) !important;
+                                    box-shadow: none !important;
+                                    transform: none !important;
                                 }
                                 .workout-phase-toolbar {
                                     display: flex;
                                     justify-content: flex-end;
                                     margin-bottom: 6px;
                                 }
-                                .btn-toggle-all-phases {
-                                    border: 0;
-                                    background: transparent;
-                                    color: var(--lime-dark, #65a30d);
-                                    font-size: 11.5px;
-                                    font-weight: 700;
+                                button.btn-toggle-all-phases {
+                                    border: 1px solid transparent !important;
+                                    background: transparent !important;
+                                    color: var(--lime-dark, #65a30d) !important;
+                                    font-size: 11.5px !important;
+                                    font-weight: 700 !important;
+                                    line-height: 1.2 !important;
+                                    min-height: 0 !important;
+                                    height: auto !important;
+                                    padding: 4px 8px !important;
+                                    border-radius: 8px !important;
+                                    box-shadow: none !important;
+                                    transform: none !important;
                                     cursor: pointer;
-                                    padding: 2px 4px;
+                                    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
                                 }
-                                .btn-toggle-all-phases:hover { text-decoration: underline; }
+                                button.btn-toggle-all-phases:hover,
+                                button.btn-toggle-all-phases:focus-visible {
+                                    background: rgba(132, 204, 22, 0.10) !important;
+                                    border-color: rgba(101, 163, 13, 0.28) !important;
+                                    color: var(--lime-dark, #4d7c0f) !important;
+                                    box-shadow: none !important;
+                                    transform: none !important;
+                                    text-decoration: none;
+                                }
                             </style>
                             ${!singlePhaseOnly ? `
                                 <div class="workout-phase-toolbar">
