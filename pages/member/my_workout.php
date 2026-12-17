@@ -1346,10 +1346,10 @@ function my_workout_page(): void
                     </div>
 
                     <div style="font-size:12px; color:var(--muted); line-height:1.45;">
-                        <strong style="color:var(--ink);">References:</strong><br>
-                        • <em>ACSM's Guidelines for Exercise Testing and Prescription</em> (11th ed.) &amp; <em>ACSM Position Stand: Progression Models in Resistance Training</em> (2009)<br>
-                        • <em>NSCA Essentials of Strength Training and Conditioning</em> (4th ed., Haff &amp; Triplett)<br>
-                        • Zourdos et al. (2016), <em>RPE / Repetitions in Reserve Autoregulation</em> (JSCR)
+                        <strong style="color:var(--ink);">References (2021–2025):</strong><br>
+                        • <em>ACSM's Guidelines for Exercise Testing and Prescription</em> (11th ed., 2021; 12th ed., 2025)<br>
+                        • Currier et al. (2023), <em>Resistance Training Prescription for Muscle Strength and Hypertrophy in Healthy Adults: Bayesian Network Meta-Analysis</em> (<em>Br J Sports Med</em>)<br>
+                        • Pelland et al. (2024), <em>Proximity-to-Failure, Strength &amp; Hypertrophy Dose-Response</em> &amp; Refalo et al. (2023), <em>RIR / Proximity-to-Failure Meta-Analysis</em> (<em>Sports Medicine</em>)
                     </div>
                 </div>
             `,
