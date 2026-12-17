@@ -42,12 +42,12 @@ ALTER TABLE `member_profiles`
 -- 4. Seed the 6 collectible fitness tier frames (idempotent upsert)
 INSERT INTO `profile_frames` (`slug`, `name`, `tier_number`, `required_exercises`, `asset_path`, `accent_color`, `description`, `sort_order`)
 VALUES
-    ('newbie', 'Newbie', 1, 0, 'assets/images/profile_frames/newbie.svg', '#94a3b8', 'Minimal neutral gray frame for starting your fitness journey.', 1),
-    ('iron_recruit', 'Iron Recruit', 2, 5, 'assets/images/profile_frames/iron_recruit.svg', '#cbd5e1', 'Industrial metallic iron frame earned at 5 completed exercises.', 2),
-    ('bronze_beast', 'Bronze Beast', 3, 25, 'assets/images/profile_frames/bronze_beast.svg', '#cd7f32', 'Athletic burnished bronze frame earned at 25 completed exercises.', 3),
-    ('silver_spartan', 'Silver Spartan', 4, 75, 'assets/images/profile_frames/silver_spartan.svg', '#e2e8f0', 'Premium silver armor-inspired frame earned at 75 completed exercises.', 4),
-    ('gold_gladiator', 'Gold Gladiator', 5, 175, 'assets/images/profile_frames/gold_gladiator.svg', '#eab308', 'Ornamental gold championship frame earned at 175 completed exercises.', 5),
-    ('apex_legend', 'Apex Legend', 6, 350, 'assets/images/profile_frames/apex_legend.svg', '#34d399', 'Elite emerald frame with radiant accents earned at 350 completed exercises.', 6)
+    ('newbie', 'Newbie', 1, 0, 'assets/images/profile_frames/newbie.webp', '#94a3b8', 'Minimal neutral gray frame for starting your fitness journey.', 1),
+    ('iron_recruit', 'Iron Recruit', 2, 5, 'assets/images/profile_frames/iron_recruit.webp', '#cbd5e1', 'Industrial metallic iron frame earned at 5 completed exercises.', 2),
+    ('bronze_beast', 'Bronze Beast', 3, 25, 'assets/images/profile_frames/bronze_beast.webp', '#cd7f32', 'Athletic burnished bronze frame earned at 25 completed exercises.', 3),
+    ('silver_spartan', 'Silver Spartan', 4, 75, 'assets/images/profile_frames/silver_spartan.webp', '#e2e8f0', 'Premium silver armor-inspired frame earned at 75 completed exercises.', 4),
+    ('gold_gladiator', 'Gold Gladiator', 5, 175, 'assets/images/profile_frames/gold_gladiator.webp', '#eab308', 'Ornamental gold championship frame earned at 175 completed exercises.', 5),
+    ('apex_legend', 'Apex Legend', 6, 350, 'assets/images/profile_frames/apex_legend.webp', '#34d399', 'Elite emerald frame with radiant accents earned at 350 completed exercises.', 6)
 ON DUPLICATE KEY UPDATE
     `name` = VALUES(`name`),
     `required_exercises` = VALUES(`required_exercises`),

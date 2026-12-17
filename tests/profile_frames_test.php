@@ -65,16 +65,17 @@ try {
     }
     pf_assert($boundOk, 'Test 1: All 11 tier boundaries (0, 4, 5, 24, 25, 74, 75, 174, 175, 349, 350) map to exact tiers', $boundDetail);
 
-    // Test 2: All 6 SVG assets exist on disk and are lightweight valid SVGs
+    // Test 2: All 6 WebP frame assets exist on disk and are valid lightweight WebP images
     $allFrames = get_all_profile_frames($pdo, true);
     $assetsOk = (count($allFrames) === 6);
     foreach ($allFrames as $f) {
         $abs = dirname(__DIR__) . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $f['asset_path']);
-        if (!is_file($abs) || filesize($abs) < 100 || filesize($abs) > 15000 || !str_contains((string) file_get_contents($abs), '<svg')) {
+        $info = is_file($abs) ? @getimagesize($abs) : false;
+        if (!is_file($abs) || filesize($abs) < 500 || filesize($abs) > 30000 || !$info || ($info[2] ?? 0) !== IMAGETYPE_WEBP) {
             $assetsOk = false;
         }
     }
-    pf_assert($assetsOk, 'Test 2: All 6 seeded profile frames have valid, lightweight local SVG assets');
+    pf_assert($assetsOk, 'Test 2: All 6 seeded profile frames have valid, lightweight local WebP assets');
 
     $frameByTier = [];
     foreach ($allFrames as $f) {
@@ -156,8 +157,8 @@ try {
     $htmlPhoto = render_avatar(['user_id' => $memberId, 'first_name' => 'Frame', 'last_name' => 'Tester', 'role' => 'member', 'profile_picture' => 'test_pic.jpg'], 'large');
     pf_assert(
         $persisted !== null && $persisted['slug'] === 'bronze_beast'
-        && str_contains($htmlInitials, 'ft-framed-avatar') && str_contains($htmlInitials, 'bronze_beast.svg')
-        && str_contains($htmlPhoto, 'ft-framed-avatar') && str_contains($htmlPhoto, 'bronze_beast.svg'),
+        && str_contains($htmlInitials, 'ft-framed-avatar') && str_contains($htmlInitials, 'bronze_beast.webp')
+        && str_contains($htmlPhoto, 'ft-framed-avatar') && str_contains($htmlPhoto, 'bronze_beast.webp'),
         'Test 10: Equipped frame persists across cache clear/re-login and renders cleanly on both initials and photo avatars'
     );
 
