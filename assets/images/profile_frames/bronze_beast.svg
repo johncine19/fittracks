@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" fill="none">
+  <defs>
+    <linearGradient id="brMain" x1="16" y1="12" x2="104" y2="108" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#f6c794"/>
+      <stop offset="40%" stop-color="#cd7f32"/>
+      <stop offset="80%" stop-color="#9a5520"/>
+      <stop offset="100%" stop-color="#d99352"/>
+    </linearGradient>
+    <linearGradient id="brGem" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#fde6c8"/>
+      <stop offset="100%" stop-color="#a85d24"/>
+    </linearGradient>
+  </defs>
+  <circle cx="60" cy="60" r="50.5" stroke="#cd7f32" stroke-opacity="0.38" stroke-width="1.4"/>
+  <circle cx="60" cy="60" r="46.5" stroke="url(#brMain)" stroke-width="5"/>
+  <circle cx="60" cy="60" r="43.2" stroke="#5c2d0c" stroke-opacity="0.6" stroke-width="1"/>
+  <polygon points="60,3.5 66.5,11 60,18.5 53.5,11" fill="url(#brGem)" stroke="#5c2d0c" stroke-width="0.9"/>
+  <polygon points="116.5,60 109,66.5 101.5,60 109,53.5" fill="url(#brGem)" stroke="#5c2d0c" stroke-width="0.9"/>
+  <polygon points="60,116.5 53.5,109 60,101.5 66.5,109" fill="url(#brGem)" stroke="#5c2d0c" stroke-width="0.9"/>
+  <polygon points="3.5,60 11,53.5 18.5,60 11,66.5" fill="url(#brGem)" stroke="#5c2d0c" stroke-width="0.9"/>
+</svg>

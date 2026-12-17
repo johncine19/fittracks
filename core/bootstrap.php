@@ -52,6 +52,7 @@ require_once __DIR__ . '/xendit.php';
 require_once __DIR__ . '/verification_policy.php';
 require_once __DIR__ . '/didit.php';
 require_once __DIR__ . '/document_ocr.php';
+require_once __DIR__ . '/profile_frames_service.php';
 
 require_once __DIR__ . '/seeds.php';
 $seedLockFile = __DIR__ . '/../storage/.seeded.lock';

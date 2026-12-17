@@ -358,6 +358,24 @@ function member_dashboard(PDO $pdo, array $user): void
     $tier = (int) (($dashCounts['fitness_tier'] ?? 0) ?: 1);
     $tierName = get_fitness_tier_name($tier);
 
+    $memberHasGym = (int) (get_user_gym_id($user) ?? 0) > 0;
+    $completedWorkoutDays = 0;
+    $homeEquipCount = 0;
+    $memberWorkoutLoc = 'home';
+    if (!$memberHasGym) {
+        try {
+            $completedWorkoutDays = (int) scalar('SELECT COUNT(DISTINCT completed_date) FROM exercise_completions WHERE user_id = ?', [$uid]);
+        } catch (Throwable) {
+            $completedWorkoutDays = 0;
+        }
+        if (function_exists('get_member_home_equipment')) {
+            $homeEquipCount = count(get_member_home_equipment($uid, $pdo));
+        }
+        if (function_exists('resolve_member_workout_location')) {
+            $memberWorkoutLoc = resolve_member_workout_location(member_profile($uid) ?? []);
+        }
+    }
+
     $today = date('Y-m-d');
     $actInitialData = get_dashboard_attendance_activity_data($user, ['start_date' => $today, 'end_date' => $today, 'range' => 'day']);
 
@@ -842,7 +860,9 @@ function member_dashboard(PDO $pdo, array $user): void
 
     // Welcome Banner
     echo '<div class="member-welcome-banner live-animated-banner skeleton-content sk-display-flex animate-fade-in">';
-    echo '<div class="member-welcome-left">';
+    echo '<div class="member-welcome-left" style="display:flex; align-items:center; gap:16px;">';
+    echo '<a href="index.php?page=profile&amp;tab=frames" title="Customize your profile frame" style="text-decoration:none; flex-shrink:0;">' . render_avatar($user, 'large') . '</a>';
+    echo '<div style="min-width:0;">';
     echo '<div class="member-welcome-title-row">';
     echo '<h2 class="member-welcome-title">Welcome back, ' . h($user['first_name']) . '!</h2>';
     echo '<span class="member-tier-pill">';
@@ -851,7 +871,7 @@ function member_dashboard(PDO $pdo, array $user): void
     echo '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>';
     echo '</a></span></div>';
     echo '<p class="member-welcome-desc">Let\'s crush today\'s fitness goals. Here\'s your progress at a glance.</p>';
-    echo '</div>';
+    echo '</div></div>';
     
     // Engagement Score Widget (clicks to switch to Missions tab)
     echo '<div class="member-hero-score score-theme-' . $catSlug . '" onclick="switchMemberDashboardTab(\'missions\')" title="Click to view missions and gym leaderboard">';
@@ -940,25 +960,47 @@ function member_dashboard(PDO $pdo, array $user): void
     <div id="panel-today" class="member-tab-panel active">
         <!-- Key Stats Metrics Grid -->
         <div class="member-stats-grid skeleton-content sk-display-grid animate-fade-in delay-1">
-            <!-- Attendance Records Card -->
-            <a href="index.php?page=qr_attendance" class="member-stat-card stat-card-attendance" title="View attendance records and scan QR">
-                <div>
-                    <div class="member-stat-top">
-                        <span class="member-stat-label">Attendance Records</span>
-                        <div class="member-stat-icon-wrap icon-accent-attendance">
-                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/><path d="m9 16 2 2 4-4"/></svg>
+            <?php if ($memberHasGym): ?>
+                <!-- Attendance Records Card -->
+                <a href="index.php?page=qr_attendance" class="member-stat-card stat-card-attendance" title="View attendance records and scan QR">
+                    <div>
+                        <div class="member-stat-top">
+                            <span class="member-stat-label">Attendance Records</span>
+                            <div class="member-stat-icon-wrap icon-accent-attendance">
+                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/><path d="m9 16 2 2 4-4"/></svg>
+                            </div>
+                        </div>
+                        <div class="member-stat-mid">
+                            <span class="member-stat-num"><?= (int)$attendance ?></span>
+                            <span class="member-stat-unit">check-ins</span>
                         </div>
                     </div>
-                    <div class="member-stat-mid">
-                        <span class="member-stat-num"><?= (int)$attendance ?></span>
-                        <span class="member-stat-unit">check-ins</span>
+                    <div class="member-stat-bot">
+                        <span class="member-stat-hint"><?= (int)$attendance > 0 ? 'Gym visits tracked' : 'No gym visits logged' ?></span>
+                        <span class="member-stat-cta"><span>Scan QR</span> <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"/></svg></span>
                     </div>
-                </div>
-                <div class="member-stat-bot">
-                    <span class="member-stat-hint"><?= (int)$attendance > 0 ? 'Gym visits tracked' : 'No gym visits logged' ?></span>
-                    <span class="member-stat-cta"><span>Scan QR</span> <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"/></svg></span>
-                </div>
-            </a>
+                </a>
+            <?php else: ?>
+                <!-- Workout Sessions Card (Self-Guided / No Gym) -->
+                <a href="index.php?page=my_workout" class="member-stat-card stat-card-attendance" title="Open your personalized workout plan">
+                    <div>
+                        <div class="member-stat-top">
+                            <span class="member-stat-label">Workout Sessions</span>
+                            <div class="member-stat-icon-wrap icon-accent-attendance">
+                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 6.5h11"/><path d="M6.5 17.5h11"/><path d="M3 10v4"/><path d="M21 10v4"/><path d="M6 8v8"/><path d="M18 8v8"/></svg>
+                            </div>
+                        </div>
+                        <div class="member-stat-mid">
+                            <span class="member-stat-num"><?= (int)$completedWorkoutDays ?></span>
+                            <span class="member-stat-unit">sessions</span>
+                        </div>
+                    </div>
+                    <div class="member-stat-bot">
+                        <span class="member-stat-hint"><?= (int)$completedWorkoutDays > 0 ? 'Workouts completed' : 'Ready for your first session' ?></span>
+                        <span class="member-stat-cta"><span>Workouts</span> <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"/></svg></span>
+                    </div>
+                </a>
+            <?php endif; ?>
 
             <!-- Progress Logs Card -->
             <a href="index.php?page=progress" class="member-stat-card stat-card-progress" title="View progress logs and body measurements">
@@ -980,25 +1022,67 @@ function member_dashboard(PDO $pdo, array $user): void
                 </div>
             </a>
 
-            <!-- Class Bookings Card -->
-            <a href="index.php?page=book_classes" class="member-stat-card stat-card-classes" title="Browse and book fitness classes">
-                <div>
-                    <div class="member-stat-top">
-                        <span class="member-stat-label">Class Bookings</span>
-                        <div class="member-stat-icon-wrap icon-accent-classes">
-                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/><path d="M8 2v4"/><path d="M16 2v4"/><circle cx="12" cy="15" r="2"/></svg>
+            <?php if ($memberHasGym): ?>
+                <!-- Class Bookings Card -->
+                <a href="index.php?page=book_classes" class="member-stat-card stat-card-classes" title="Browse and book fitness classes">
+                    <div>
+                        <div class="member-stat-top">
+                            <span class="member-stat-label">Class Bookings</span>
+                            <div class="member-stat-icon-wrap icon-accent-classes">
+                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/><path d="M8 2v4"/><path d="M16 2v4"/><circle cx="12" cy="15" r="2"/></svg>
+                            </div>
+                        </div>
+                        <div class="member-stat-mid">
+                            <span class="member-stat-num"><?= (int)$classBookings ?></span>
+                            <span class="member-stat-unit">booked</span>
                         </div>
                     </div>
-                    <div class="member-stat-mid">
-                        <span class="member-stat-num"><?= (int)$classBookings ?></span>
-                        <span class="member-stat-unit">booked</span>
+                    <div class="member-stat-bot">
+                        <span class="member-stat-hint"><?= (int)$classBookings > 0 ? 'Active bookings' : 'Join group classes' ?></span>
+                        <span class="member-stat-cta"><span>Browse</span> <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"/></svg></span>
                     </div>
-                </div>
-                <div class="member-stat-bot">
-                    <span class="member-stat-hint"><?= (int)$classBookings > 0 ? 'Active bookings' : 'Join group classes' ?></span>
-                    <span class="member-stat-cta"><span>Browse</span> <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"/></svg></span>
-                </div>
-            </a>
+                </a>
+            <?php elseif ($memberWorkoutLoc === 'home'): ?>
+                <!-- Home Equipment Card (Self-Guided Home Member) -->
+                <a href="index.php?page=profile#profile-home-equipment-section" class="member-stat-card stat-card-classes" title="Manage your available home equipment">
+                    <div>
+                        <div class="member-stat-top">
+                            <span class="member-stat-label">Home Equipment</span>
+                            <div class="member-stat-icon-wrap icon-accent-classes">
+                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+                            </div>
+                        </div>
+                        <div class="member-stat-mid">
+                            <span class="member-stat-num"><?= (int)$homeEquipCount ?></span>
+                            <span class="member-stat-unit"><?= $homeEquipCount > 0 ? 'items' : 'bodyweight' ?></span>
+                        </div>
+                    </div>
+                    <div class="member-stat-bot">
+                        <span class="member-stat-hint"><?= $homeEquipCount > 0 ? 'Equipment configured' : 'Bodyweight-only workouts' ?></span>
+                        <span class="member-stat-cta"><span>Edit Gear</span> <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"/></svg></span>
+                    </div>
+                </a>
+            <?php else: ?>
+                <!-- Select Gym Card (Gym-preferring Member Without a Gym) -->
+                <a href="index.php?page=select_gym" class="member-stat-card stat-card-classes" title="Browse and join a partner gym">
+                    <div>
+                        <div class="member-stat-top">
+                            <span class="member-stat-label">Gym Membership</span>
+                            <div class="member-stat-icon-wrap icon-accent-classes">
+                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+                            </div>
+                        </div>
+                        <div class="member-stat-mid">
+                            <span class="member-stat-num">0</span>
+                            <span class="member-stat-unit">selected</span>
+                        </div>
+                    </div>
+                    <div class="member-stat-bot">
+                        <span class="member-stat-hint">Join a partner facility</span>
+                        <span class="member-stat-cta"><span>Select Gym</span> <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"/></svg></span>
+                    </div>
+                </a>
+            <?php endif; ?>
         </div>
 
         <!-- Activity Overview + Daily Calorie Cards -->
@@ -1558,9 +1642,12 @@ function member_dashboard(PDO $pdo, array $user): void
     <div id="panel-missions" class="member-tab-panel">
         <?php
         $gymId = $user['gym_id'] ?? scalar('SELECT gym_id FROM gym_members WHERE user_id = ? LIMIT 1', [$user['user_id']]);
-        $stmtLeaders = $pdo->prepare('SELECT u.user_id, u.first_name, u.last_name, u.engagement_score, COALESCE(mp.fitness_tier, 1) AS fitness_tier FROM users u JOIN gym_members gm ON u.user_id = gm.user_id LEFT JOIN member_profiles mp ON u.user_id = mp.user_id WHERE u.role = "member" AND gm.gym_id = ? AND u.status = "active" ORDER BY u.engagement_score DESC LIMIT 5');
+        $stmtLeaders = $pdo->prepare('SELECT u.user_id, u.first_name, u.last_name, u.profile_picture, u.role, u.engagement_score, COALESCE(mp.fitness_tier, 1) AS fitness_tier FROM users u JOIN gym_members gm ON u.user_id = gm.user_id LEFT JOIN member_profiles mp ON u.user_id = mp.user_id WHERE u.role = "member" AND gm.gym_id = ? AND u.status = "active" ORDER BY u.engagement_score DESC LIMIT 5');
         $stmtLeaders->execute([$gymId]);
         $topLeaders = $stmtLeaders->fetchAll(PDO::FETCH_ASSOC);
+        if (!empty($topLeaders) && function_exists('preload_equipped_frames_for_users')) {
+            preload_equipped_frames_for_users(array_column($topLeaders, 'user_id'), $pdo);
+        }
 
         $stmtBadges = $pdo->prepare('SELECT badge_type, unlocked_at FROM member_badges WHERE user_id = ? ORDER BY unlocked_at DESC');
         $stmtBadges->execute([$user['user_id']]);
@@ -1588,6 +1675,7 @@ function member_dashboard(PDO $pdo, array $user): void
                         echo '<div style="display: flex; align-items: center; justify-content: space-between; padding: 11px 14px; background: '.$bg.'; border: '.$border.'; border-radius: 10px; margin-bottom: 8px; transition: all 0.2s ease; gap: 10px;">';
                         echo '<div style="display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1;">';
                         echo '<span style="font-weight: 800; color: '.($rank <= 3 ? 'var(--lime)' : 'var(--muted)').'; width: 22px; font-size: 13px; flex-shrink: 0;">#'.$rank.'</span>';
+                        echo render_avatar($leader, 'small');
                         echo '<div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0;">';
                         echo '<span style="font-weight: 600; color: var(--ink); font-size: 13.5px; white-space: nowrap;">'.h($leader['first_name'].' '.mb_substr($leader['last_name'], 0, 1)).'. '.($isMe ? '<small style="color:var(--lime);font-size:11px;font-weight:700;">(You)</small>' : '').'</span>';
                         echo '<span class="leader-tier-badge leader-tier-'.$tierNum.'" title="Fitness Tier '.$tierNum.': '.h($tierLabel).'">';

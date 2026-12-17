@@ -32,10 +32,12 @@ function resolve_member_workout_location(?array $profile): string
 }
 
 /**
- * Canonical Home Equipment checklist options (standardized identifier => display label).
+ * Built-in core Home Equipment checklist options (standardized identifier => display label).
  * Note: 'none' is a UI selection sentinel represented in DB by zero rows in `member_home_equipment`.
+ *
+ * @return array<string, string>
  */
-function home_equipment_catalog(): array
+function home_equipment_core_catalog(): array
 {
     return [
         'none'             => 'No Equipment / Bodyweight Only',
@@ -51,6 +53,184 @@ function home_equipment_catalog(): array
         'stationary_bike'  => 'Stationary Bike',
         'treadmill'        => 'Treadmill',
     ];
+}
+
+/**
+ * Normalizes any equipment name into a canonical snake_case identifier (<= 40 chars).
+ */
+function canonicalize_home_equipment_key(string $rawName): string
+{
+    $s = strtolower(trim($rawName));
+    $s = preg_replace('/[^a-z0-9]+/', '_', $s) ?? $s;
+    $s = trim($s, '_');
+    if (strlen($s) > 40) {
+        $s = rtrim(substr($s, 0, 40), '_');
+    }
+    return $s;
+}
+
+/**
+ * Ensures the dynamic `home_equipment_catalog` table exists (TiDB & MySQL safe).
+ */
+function ensure_home_equipment_catalog_table(PDO $pdo): bool
+{
+    static $checked = null;
+    if ($checked !== null) {
+        return $checked;
+    }
+    try {
+        $stmt = $pdo->prepare("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'home_equipment_catalog'");
+        $stmt->execute();
+        if ((int) $stmt->fetchColumn() === 0) {
+            $pdo->exec("
+                CREATE TABLE IF NOT EXISTS home_equipment_catalog (
+                    equipment_key VARCHAR(40) NOT NULL PRIMARY KEY,
+                    display_name VARCHAR(80) NOT NULL,
+                    aliases_json TEXT DEFAULT NULL,
+                    is_active TINYINT(1) NOT NULL DEFAULT 1,
+                    activated_by INT UNSIGNED DEFAULT NULL,
+                    activated_at TIMESTAMP NULL DEFAULT NULL,
+                    deactivated_at TIMESTAMP NULL DEFAULT NULL,
+                    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                    UNIQUE KEY uq_home_eq_cat_display (display_name),
+                    INDEX idx_home_eq_cat_active (is_active)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+            ");
+        }
+        $checked = true;
+    } catch (Throwable) {
+        $checked = false;
+    }
+    return $checked;
+}
+
+/**
+ * Internal cache holder for active dynamic home equipment rows.
+ */
+function _home_equipment_dynamic_cache(?array $set = null, bool $clear = false): ?array
+{
+    static $cache = null;
+    if ($clear) {
+        $cache = null;
+        return null;
+    }
+    if ($set !== null) {
+        $cache = $set;
+    }
+    return $cache;
+}
+
+function home_equipment_clear_catalog_cache(): void
+{
+    _home_equipment_dynamic_cache(null, true);
+}
+
+/**
+ * Returns active dynamically-approved home equipment rows from `home_equipment_catalog`.
+ *
+ * @return array<string, array{equipment_key:string, display_name:string, aliases:string[], activated_by:?int, activated_at:?string}>
+ */
+function home_equipment_dynamic_rows(?PDO $pdo = null, bool $forceRefresh = false): array
+{
+    if (!$forceRefresh) {
+        $cached = _home_equipment_dynamic_cache();
+        if ($cached !== null) {
+            return $cached;
+        }
+    }
+
+    $rows = [];
+    try {
+        $pdo = $pdo ?? (function_exists('db') ? db() : null);
+        if (!$pdo instanceof PDO || !ensure_home_equipment_catalog_table($pdo)) {
+            return [];
+        }
+        $stmt = $pdo->query("
+            SELECT equipment_key, display_name, aliases_json, activated_by, activated_at
+            FROM home_equipment_catalog
+            WHERE is_active = 1
+            ORDER BY display_name ASC
+        ");
+        $core = home_equipment_core_catalog();
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $r) {
+            $k = canonicalize_home_equipment_key((string) ($r['equipment_key'] ?? ''));
+            $lbl = trim((string) ($r['display_name'] ?? ''));
+            if ($k === '' || $k === 'none' || $lbl === '' || isset($core[$k])) {
+                continue;
+            }
+            $aliases = [];
+            if (!empty($r['aliases_json'])) {
+                $decoded = json_decode((string) $r['aliases_json'], true);
+                if (is_array($decoded)) {
+                    foreach ($decoded as $a) {
+                        $aNorm = strtolower(trim((string) $a));
+                        if ($aNorm !== '') {
+                            $aliases[$aNorm] = true;
+                        }
+                    }
+                }
+            }
+            $lblLower = strtolower(preg_replace('/\s+/', ' ', $lbl) ?? $lbl);
+            $aliases[$lblLower] = true;
+            $aliases[str_replace('_', ' ', $k)] = true;
+            $aliases[$k] = true;
+            // Basic singular/plural normalization
+            if (str_ends_with($lblLower, 's') && strlen($lblLower) > 3) {
+                $aliases[substr($lblLower, 0, -1)] = true;
+            } else {
+                $aliases[$lblLower . 's'] = true;
+            }
+
+            $rows[$k] = [
+                'equipment_key' => $k,
+                'display_name'  => $lbl,
+                'aliases'       => array_keys($aliases),
+                'activated_by'  => isset($r['activated_by']) ? (int) $r['activated_by'] : null,
+                'activated_at'  => $r['activated_at'] ?? null,
+            ];
+        }
+    } catch (Throwable) {
+        return [];
+    }
+
+    _home_equipment_dynamic_cache($rows);
+    return $rows;
+}
+
+/**
+ * Matches a normalized lowercase equipment token against active dynamically-approved equipment.
+ */
+function home_equipment_match_dynamic_token(string $normalizedToken): ?string
+{
+    $t = strtolower(trim(preg_replace('/\s+/', ' ', $normalizedToken) ?? $normalizedToken));
+    if ($t === '') {
+        return null;
+    }
+    $tUnderscore = canonicalize_home_equipment_key($t);
+    foreach (home_equipment_dynamic_rows() as $key => $info) {
+        if ($key === $tUnderscore || in_array($t, $info['aliases'], true)) {
+            return $key;
+        }
+    }
+    return null;
+}
+
+/**
+ * Canonical Home Equipment checklist options (standardized identifier => display label).
+ * Merges the 12 core built-in options with all active admin-approved equipment in `home_equipment_catalog`.
+ *
+ * @return array<string, string>
+ */
+function home_equipment_catalog(?PDO $pdo = null, bool $forceRefresh = false): array
+{
+    $catalog = home_equipment_core_catalog();
+    foreach (home_equipment_dynamic_rows($pdo, $forceRefresh) as $key => $info) {
+        if (!isset($catalog[$key])) {
+            $catalog[$key] = $info['display_name'];
+        }
+    }
+    return $catalog;
 }
 
 /**
@@ -317,7 +497,21 @@ function render_home_equipment_thumb(string $eqKey, string $eqLabel = ''): strin
         return '<span class="heq-thumb heq-thumb-fallback-wrap" aria-hidden="true">' . $fallbackSvg . '</span>';
     }
 
-    $assetRelPath = 'assets/images/home_equipment/' . $key . '.webp';
+    $candidates = [
+        'assets/uploads/home_equipment/' . $key . '.webp',
+        'assets/images/home_equipment/' . $key . '.webp',
+    ];
+    $assetRelPath = null;
+    foreach ($candidates as $rel) {
+        $abs = dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $rel);
+        if (is_file($abs)) {
+            $assetRelPath = $rel . '?v=' . (@filemtime($abs) ?: 1);
+            break;
+        }
+    }
+    if ($assetRelPath === null) {
+        return '<span class="heq-thumb heq-thumb-fallback-wrap" aria-hidden="true">' . $fallbackSvg . '</span>';
+    }
     return '<span class="heq-thumb" aria-hidden="true">'
         . '<img class="heq-thumb-img" src="' . h($assetRelPath) . '" alt="" width="48" height="48" loading="lazy" decoding="async" '
         . 'onerror="this.style.display=\'none\'; if (this.nextElementSibling) this.nextElementSibling.style.display=\'inline-flex\';">'
@@ -333,7 +527,7 @@ function render_home_equipment_thumb(string $eqKey, string $eqLabel = ''): strin
  */
 function home_equipment_synonym_map(): array
 {
-    return [
+    $map = [
         'none' => [
             'none', 'no equipment', 'bodyweight', 'body weight', 'bodyweight only',
             'nothing', 'zero equipment', 'calisthenics', 'floor only',
@@ -382,6 +576,12 @@ function home_equipment_synonym_map(): array
             'treadmill', 'tredmill', 'treadmil', 'running machine', 'walking pad', 'walkpad', 'jogging machine',
         ],
     ];
+    foreach (home_equipment_dynamic_rows() as $dynKey => $info) {
+        if (!isset($map[$dynKey])) {
+            $map[$dynKey] = $info['aliases'];
+        }
+    }
+    return $map;
 }
 
 /**
@@ -604,6 +804,809 @@ function get_member_home_equipment_requests(int $userId, ?PDO $pdo = null): arra
     } catch (Throwable) {
         return [];
     }
+}
+
+/**
+ * Normalizes a single equipment token against core home equipment, active dynamic home equipment,
+ * and an optional candidate equipment key/aliases being evaluated for activation.
+ */
+function _resolve_home_readiness_token(string $rawToken, string $candidateKey = '', array $candidateAliases = []): ?string
+{
+    $t = strtolower(trim(preg_replace('/\s+/', ' ', $rawToken) ?? $rawToken));
+    if ($t === '') {
+        return null;
+    }
+
+    // Core built-in home equipment + bodyweight
+    $coreMatch = match ($t) {
+        'bodyweight', 'body weight', 'none', 'no equipment', 'wall' => '__bodyweight__',
+        'dumbbell', 'dumbbells', 'db' => 'dumbbells',
+        'resistance band', 'resistance bands', 'band', 'bands', 'loop band', 'loop bands' => 'resistance_bands',
+        'kettlebell', 'kettlebells', 'kb' => 'kettlebell',
+        'pull-up bar', 'pull up bar', 'pullup bar', 'chin-up bar', 'chin up bar' => 'pull_up_bar',
+        'weight bench', 'bench', 'flat bench', 'incline bench', 'decline bench', 'adjustable bench' => 'weight_bench',
+        'barbell', 'barbells', 'olympic barbell', 'standard barbell' => 'barbell',
+        'weight plate', 'weight plates', 'plate', 'plates', 'bumper plate', 'bumper plates' => 'weight_plates',
+        'jump rope', 'jumping rope', 'skipping rope' => 'jump_rope',
+        'exercise mat', 'yoga mat', 'fitness mat', 'mat' => 'exercise_mat',
+        'stationary bike', 'exercise bike', 'spin bike', 'indoor bike' => 'stationary_bike',
+        'treadmill' => 'treadmill',
+        default => null,
+    };
+    if ($coreMatch !== null) {
+        return $coreMatch;
+    }
+
+    // Candidate equipment being evaluated for readiness/activation
+    if ($candidateKey !== '') {
+        $tKey = canonicalize_home_equipment_key($t);
+        if ($tKey === $candidateKey || in_array($t, $candidateAliases, true)) {
+            return $candidateKey;
+        }
+    }
+
+    // Active dynamically-approved home equipment
+    return home_equipment_match_dynamic_token($t);
+}
+
+/**
+ * Evaluates whether a single `exercises` row is strictly eligible to count toward
+ * Home Equipment catalog readiness for `$targetKey`.
+ *
+ * Checks:
+ *  - Global platform catalog (`gym_id = 0`)
+ *  - Valid non-empty name, category, muscle_group, difficulty (1..3)
+ *  - Valid execution instructions (`description` >= 15 chars), `safety_notes`, and `reference_source`
+ *  - Valid normalized home-eligible equipment requirement that explicitly includes `$targetKey`
+ *    and contains no unknown/gym-only/outdoor tokens in that requirement option
+ *
+ * @return array{eligible:bool, matches_equipment:bool, reasons:string[]}
+ */
+function evaluate_exercise_home_equipment_readiness(array $ex, string $targetKey, array $targetAliases = []): array
+{
+    $reasons = [];
+    $isGlobal = ((int) ($ex['gym_id'] ?? -1) === 0);
+    if (!$isGlobal) {
+        $reasons[] = 'not_global';
+    }
+
+    $equipRaw = trim((string) ($ex['equipment'] ?? ''));
+    $matchesEquipment = false;
+    $hasValidHomeOptionWithTarget = false;
+
+    if ($equipRaw !== '') {
+        $alternatives = preg_split('/\s*\/\s*/', $equipRaw) ?: [$equipRaw];
+        foreach ($alternatives as $alt) {
+            $alt = trim($alt);
+            if ($alt === '') {
+                continue;
+            }
+            $parts = preg_split('/\s*(?:,|\+|&)\s*/', $alt) ?: [$alt];
+            $optValid = true;
+            $optIncludesTarget = false;
+            $hasAnyToken = false;
+
+            foreach ($parts as $part) {
+                $part = trim($part);
+                if ($part === '' || preg_match('/\(\s*optional\s*\)/i', $part)) {
+                    continue;
+                }
+                $hasAnyToken = true;
+                $tokKey = _resolve_home_readiness_token($part, $targetKey, $targetAliases);
+                if ($tokKey === $targetKey) {
+                    $matchesEquipment = true;
+                    $optIncludesTarget = true;
+                }
+                if ($tokKey === null) {
+                    $optValid = false;
+                }
+            }
+
+            if ($optValid && $hasAnyToken && $optIncludesTarget) {
+                $hasValidHomeOptionWithTarget = true;
+            }
+        }
+    }
+
+    if (!$matchesEquipment) {
+        return ['eligible' => false, 'matches_equipment' => false, 'reasons' => ['equipment_mismatch']];
+    }
+    if (!$hasValidHomeOptionWithTarget) {
+        $reasons[] = 'invalid_or_gym_only_equipment_combo';
+    }
+
+    // Valid name
+    if (trim((string) ($ex['name'] ?? '')) === '') {
+        $reasons[] = 'missing_name';
+    }
+
+    // Valid category
+    $validCategories = ['strength', 'core', 'cardio', 'flexibility', 'mobility', 'functional', 'stretching'];
+    $cat = strtolower(trim((string) ($ex['category'] ?? '')));
+    if (!in_array($cat, $validCategories, true)) {
+        $reasons[] = 'invalid_category';
+    }
+
+    // Valid muscle group
+    if (trim((string) ($ex['muscle_group'] ?? '')) === '') {
+        $reasons[] = 'missing_muscle_group';
+    }
+
+    // Valid difficulty level
+    $diff = (int) ($ex['difficulty_level'] ?? 0);
+    if ($diff < 1 || $diff > 3) {
+        $reasons[] = 'invalid_difficulty';
+    }
+
+    // Execution instructions, safety notes, and credible reference source
+    if (strlen(trim((string) ($ex['description'] ?? ''))) < 15) {
+        $reasons[] = 'incomplete_instructions';
+    }
+    if (trim((string) ($ex['safety_notes'] ?? '')) === '') {
+        $reasons[] = 'missing_safety_notes';
+    }
+    if (trim((string) ($ex['reference_source'] ?? '')) === '') {
+        $reasons[] = 'missing_reference_source';
+    }
+
+    // Validate explicit classification overrides (if provided) and resolved pattern/phase
+    $rawPattern = isset($ex['movement_pattern']) ? (string) $ex['movement_pattern'] : null;
+    $rawPhase = isset($ex['workout_phase']) ? (string) $ex['workout_phase'] : null;
+    $classVal = validate_exercise_classification($rawPattern, $rawPhase);
+    if (!$classVal['valid']) {
+        $reasons[] = 'invalid_classification_override';
+    } elseif (function_exists('classify_exercise_role')) {
+        $resolved = classify_exercise_role($ex);
+        $validPatterns = exercise_movement_pattern_options();
+        $validPhases = exercise_workout_phase_options();
+        if (!isset($validPatterns[$resolved['pattern'] ?? '']) || !isset($validPhases[$resolved['phase'] ?? ''])) {
+            $reasons[] = 'unresolved_classification';
+        }
+    }
+
+    return [
+        'eligible' => empty($reasons),
+        'matches_equipment' => true,
+        'reasons' => $reasons,
+    ];
+}
+
+/**
+ * Computes catalog readiness for a requested or active home equipment item.
+ *
+ * @return array{equipment_key:string, display_name:string, eligible_count:int, eligible_ids:int[], incomplete_count:int, status:string, already_supported:bool}
+ */
+function get_home_equipment_readiness(string $displayNameOrKey, ?PDO $pdo = null): array
+{
+    $pdo = $pdo ?? db();
+    $displayName = trim($displayNameOrKey);
+    $normLower = strtolower(preg_replace('/\s+/', ' ', $displayName) ?? $displayName);
+    $canonicalKey = canonicalize_home_equipment_key($displayName);
+
+    $aliases = [$normLower, str_replace('_', ' ', $canonicalKey), $canonicalKey];
+    if (str_ends_with($normLower, 's') && strlen($normLower) > 3) {
+        $aliases[] = substr($normLower, 0, -1);
+    } else {
+        $aliases[] = $normLower . 's';
+    }
+    $aliases = array_values(array_unique(array_filter($aliases)));
+
+    $catalog = home_equipment_catalog($pdo);
+    $alreadySupported = ($canonicalKey !== '' && isset($catalog[$canonicalKey]));
+
+    $eligibleIds = [];
+    $incompleteCount = 0;
+
+    if ($canonicalKey !== '' && $canonicalKey !== 'none') {
+        $rows = $pdo->query("
+            SELECT exercise_id, gym_id, name, category, muscle_group, equipment, description,
+                   safety_notes, contraindications, reference_source, difficulty_level,
+                   movement_pattern, workout_phase, requires_equipment_familiarization
+            FROM exercises
+            WHERE gym_id = 0 AND equipment IS NOT NULL AND TRIM(equipment) != ''
+        ")->fetchAll(PDO::FETCH_ASSOC);
+
+        foreach ($rows as $row) {
+            $eval = evaluate_exercise_home_equipment_readiness($row, $canonicalKey, $aliases);
+            if ($eval['eligible']) {
+                $eligibleIds[] = (int) $row['exercise_id'];
+            } elseif ($eval['matches_equipment']) {
+                $incompleteCount++;
+            }
+        }
+    }
+
+    $count = count($eligibleIds);
+    $status = $count >= 3 ? 'ready' : ($count >= 1 ? 'limited' : 'blocked');
+
+    return [
+        'equipment_key'     => $canonicalKey,
+        'display_name'      => $displayName !== '' ? ucwords($normLower) : '',
+        'eligible_count'    => $count,
+        'eligible_ids'      => $eligibleIds,
+        'incomplete_count'  => $incompleteCount,
+        'status'            => $status,
+        'already_supported' => $alreadySupported,
+    ];
+}
+
+/**
+ * Server-side activation workflow when Platform Admin marks a home equipment request as Added.
+ *
+ * Enforces:
+ *  1. Revalidates >= 1 eligible global home exercise immediately before activation.
+ *  2. Prevents duplicate equipment entries and normalizes canonical key & aliases.
+ *  3. Registers/activates equipment in `home_equipment_catalog`.
+ *  4. Updates `home_equipment_requests.status = 'added'` ONLY after catalog activation succeeds.
+ *  5. Logs audit entry via `audit_log()`.
+ *  6. Notifies all members who previously requested the equipment (without auto-selecting it).
+ *
+ * @return array{ok:bool, error:?string, equipment_key?:string, display_name?:string, eligible_count?:int, limited_coverage?:bool, notified_users?:int}
+ */
+function activate_home_equipment_request(string $normalizedName, int $adminUserId, ?PDO $pdo = null): array
+{
+    $pdo = $pdo ?? db();
+    $norm = strtolower(trim(preg_replace('/\s+/', ' ', $normalizedName) ?? $normalizedName));
+    if ($norm === '' || !ensure_home_equipment_requests_table($pdo) || !ensure_home_equipment_catalog_table($pdo)) {
+        return ['ok' => false, 'error' => 'Invalid equipment request or catalog tables unavailable.'];
+    }
+
+    // Fetch display name and requesting users
+    $reqStmt = $pdo->prepare('
+        SELECT DISTINCT user_id, requested_name
+        FROM home_equipment_requests
+        WHERE normalized_name = ?
+    ');
+    $reqStmt->execute([$norm]);
+    $reqRows = $reqStmt->fetchAll(PDO::FETCH_ASSOC);
+    if (empty($reqRows)) {
+        return ['ok' => false, 'error' => 'Equipment request not found.'];
+    }
+
+    $displayName = trim((string) ($reqRows[0]['requested_name'] ?? ucwords($norm)));
+    if ($displayName === '') {
+        $displayName = ucwords($norm);
+    }
+
+    // Prevent duplicate against existing core/active synonyms
+    $synMatch = resolve_home_equipment_query($displayName);
+    if ($synMatch['matched'] && !empty($synMatch['key']) && $synMatch['key'] !== 'none') {
+        $canonicalKey = (string) $synMatch['key'];
+        $displayName = (string) ($synMatch['label'] ?? $displayName);
+    } else {
+        $canonicalKey = canonicalize_home_equipment_key($displayName);
+    }
+
+    if ($canonicalKey === '' || $canonicalKey === 'none') {
+        return ['ok' => false, 'error' => 'Could not derive a valid canonical equipment identifier.'];
+    }
+
+    // Revalidate exercise catalog readiness immediately before activation
+    $readiness = get_home_equipment_readiness($displayName, $pdo);
+    if ($readiness['eligible_count'] < 1) {
+        $hint = $readiness['incomplete_count'] > 0
+            ? " ({$readiness['incomplete_count']} matching global exercise(s) are missing required instructions, safety notes, reference source, or valid home equipment classification.)"
+            : '';
+        return [
+            'ok' => false,
+            'error' => "Cannot mark \"{$displayName}\" as Added: at least 1 eligible global home exercise with complete instructions, safety notes, and reference source is required.{$hint}",
+        ];
+    }
+
+    $aliases = [$norm, strtolower($displayName), str_replace('_', ' ', $canonicalKey), $canonicalKey];
+    if (str_ends_with($norm, 's') && strlen($norm) > 3) {
+        $aliases[] = substr($norm, 0, -1);
+    } else {
+        $aliases[] = $norm . 's';
+    }
+    $aliasesJson = json_encode(array_values(array_unique(array_filter($aliases))));
+
+    $coreCatalog = home_equipment_core_catalog();
+    $startedTx = false;
+    try {
+        if (!$pdo->inTransaction()) {
+            $pdo->beginTransaction();
+            $startedTx = true;
+        }
+
+        // Register/activate in dynamic catalog if not already a core built-in item
+        if (!isset($coreCatalog[$canonicalKey])) {
+            $upsert = $pdo->prepare('
+                INSERT INTO home_equipment_catalog (equipment_key, display_name, aliases_json, is_active, activated_by, activated_at, deactivated_at)
+                VALUES (?, ?, ?, 1, ?, CURRENT_TIMESTAMP, NULL)
+                ON DUPLICATE KEY UPDATE
+                    display_name = VALUES(display_name),
+                    aliases_json = VALUES(aliases_json),
+                    is_active = 1,
+                    activated_by = VALUES(activated_by),
+                    activated_at = CURRENT_TIMESTAMP,
+                    deactivated_at = NULL
+            ');
+            $upsert->execute([$canonicalKey, $displayName, $aliasesJson, $adminUserId]);
+        }
+
+        // Update request status ONLY after catalog activation succeeded
+        $pdo->prepare('
+            UPDATE home_equipment_requests
+            SET status = "added", updated_at = CURRENT_TIMESTAMP
+            WHERE normalized_name = ?
+        ')->execute([$norm]);
+
+        if ($startedTx) {
+            $pdo->commit();
+        }
+    } catch (Throwable $e) {
+        if ($startedTx && $pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        return ['ok' => false, 'error' => 'Failed to activate equipment in catalog: ' . $e->getMessage()];
+    }
+
+    home_equipment_clear_catalog_cache();
+
+    // Audit log
+    if (function_exists('audit_log')) {
+        audit_log(
+            $adminUserId,
+            'activate',
+            'home_equipment_catalog',
+            $canonicalKey,
+            json_encode([
+                'display_name'   => $displayName,
+                'normalized_name'=> $norm,
+                'eligible_count' => $readiness['eligible_count'],
+                'activated_at'   => date('c'),
+            ])
+        );
+    }
+
+    // Notify requesting members (never silently auto-select on their behalf)
+    $notifiedUsers = 0;
+    $userIds = array_values(array_unique(array_map(static fn(array $r): int => (int) $r['user_id'], $reqRows)));
+    if (function_exists('notify_user')) {
+        foreach ($userIds as $uid) {
+            if ($uid <= 0) {
+                continue;
+            }
+            notify_user(
+                $uid,
+                'system',
+                'New Home Equipment Now Available!',
+                "{$displayName} is now supported in FitTrack! Visit Profile -> Home Equipment to confirm and select it so your self-guided workout plan can include {$displayName} exercises."
+            );
+            $notifiedUsers++;
+        }
+    }
+
+    return [
+        'ok'               => true,
+        'error'            => null,
+        'equipment_key'    => $canonicalKey,
+        'display_name'     => $displayName,
+        'eligible_count'   => $readiness['eligible_count'],
+        'limited_coverage' => ($readiness['eligible_count'] <= 2),
+        'notified_users'   => $notifiedUsers,
+    ];
+}
+
+/**
+ * Post-activation catalog integrity check:
+ * After deleting or reclassifying a global exercise, checks all active dynamically-approved
+ * equipment in `home_equipment_catalog`. If any item now has 0 eligible global exercises,
+ * safely deactivates it (`is_active = 0`), reverts its request status to `reviewed`,
+ * audit-logs the change, and preserves all historical workout logs.
+ *
+ * @return string[] Display names of any deactivated equipment items
+ */
+function reconcile_dynamic_home_equipment_integrity(int $adminUserId, ?PDO $pdo = null): array
+{
+    $pdo = $pdo ?? db();
+    if (!ensure_home_equipment_catalog_table($pdo)) {
+        return [];
+    }
+
+    $deactivated = [];
+    $activeDyn = home_equipment_dynamic_rows($pdo, true);
+    foreach ($activeDyn as $eqKey => $info) {
+        $readiness = get_home_equipment_readiness($info['display_name'], $pdo);
+        if ($readiness['eligible_count'] < 1) {
+            $pdo->prepare('
+                UPDATE home_equipment_catalog
+                SET is_active = 0, deactivated_at = CURRENT_TIMESTAMP
+                WHERE equipment_key = ?
+            ')->execute([$eqKey]);
+
+            if (ensure_home_equipment_requests_table($pdo)) {
+                $normDisp = strtolower(trim(preg_replace('/\s+/', ' ', $info['display_name']) ?? $info['display_name']));
+                $pdo->prepare('
+                    UPDATE home_equipment_requests
+                    SET status = "reviewed", updated_at = CURRENT_TIMESTAMP
+                    WHERE status = "added" AND (normalized_name = ? OR normalized_name = ?)
+                ')->execute([$normDisp, str_replace('_', ' ', $eqKey)]);
+            }
+
+            if (function_exists('audit_log')) {
+                audit_log(
+                    $adminUserId,
+                    'deactivate',
+                    'home_equipment_catalog',
+                    $eqKey,
+                    json_encode([
+                        'display_name' => $info['display_name'],
+                        'reason'       => 'zero_eligible_global_exercises_remaining',
+                    ])
+                );
+            }
+            $deactivated[] = $info['display_name'];
+        }
+    }
+
+    if (!empty($deactivated)) {
+        home_equipment_clear_catalog_cache();
+    }
+
+    return $deactivated;
+}
+
+/**
+ * Canonical movement-pattern identifiers matching `classify_exercise_role()` in workouts.php.
+ *
+ * @return array<string, string>
+ */
+function exercise_movement_pattern_options(): array
+{
+    return [
+        'knee_dominant' => 'Knee-Dominant',
+        'hip_dominant'  => 'Hip-Dominant',
+        'upper_push'    => 'Upper Push',
+        'upper_pull'    => 'Upper Pull',
+        'core'          => 'Core',
+        'isolation'     => 'Isolation',
+        'cardio'        => 'Cardio',
+        'warmup'        => 'Warm-Up / Mobility',
+        'cooldown'      => 'Cooldown / Static Stretch',
+    ];
+}
+
+/**
+ * Canonical workout phases matching `classify_exercise_role()` in workouts.php.
+ *
+ * @return array<string, string>
+ */
+function exercise_workout_phase_options(): array
+{
+    return [
+        'Warm-Up'               => 'Warm-Up',
+        'Main Workout'          => 'Main Workout',
+        'Cardio & Conditioning' => 'Cardio & Conditioning',
+        'Cooldown & Stretch'    => 'Cooldown & Stretch',
+    ];
+}
+
+/**
+ * Validates optional explicit `movement_pattern` and `workout_phase` overrides
+ * and prevents incompatible combinations (e.g. Knee-Dominant + Cooldown & Stretch).
+ *
+ * @return array{valid:bool, movement_pattern:?string, workout_phase:?string, error:?string}
+ */
+function validate_exercise_classification(?string $rawPattern, ?string $rawPhase): array
+{
+    $p = strtolower(trim((string) ($rawPattern ?? '')));
+    $ph = trim((string) ($rawPhase ?? ''));
+
+    $patternOpts = exercise_movement_pattern_options();
+    $phaseOpts = exercise_workout_phase_options();
+
+    $normPattern = ($p === '' || $p === 'auto') ? null : $p;
+    $normPhase = ($ph === '' || strtolower($ph) === 'auto') ? null : $ph;
+
+    if ($normPattern !== null && !isset($patternOpts[$normPattern])) {
+        return ['valid' => false, 'movement_pattern' => null, 'workout_phase' => null, 'error' => 'Invalid movement pattern selected.'];
+    }
+    if ($normPhase !== null && !isset($phaseOpts[$normPhase])) {
+        return ['valid' => false, 'movement_pattern' => null, 'workout_phase' => null, 'error' => 'Invalid workout phase selected.'];
+    }
+
+    // Compatible phases per movement pattern
+    $allowedPhasesByPattern = [
+        'warmup'        => ['Warm-Up'],
+        'cooldown'      => ['Cooldown & Stretch'],
+        'cardio'        => ['Cardio & Conditioning', 'Warm-Up'],
+        'knee_dominant' => ['Main Workout'],
+        'hip_dominant'  => ['Main Workout'],
+        'upper_push'    => ['Main Workout'],
+        'upper_pull'    => ['Main Workout'],
+        'core'          => ['Main Workout', 'Warm-Up'],
+        'isolation'     => ['Main Workout'],
+    ];
+
+    if ($normPattern !== null && $normPhase !== null) {
+        $allowedPhases = $allowedPhasesByPattern[$normPattern] ?? ['Main Workout'];
+        if (!in_array($normPhase, $allowedPhases, true)) {
+            $pLabel = $patternOpts[$normPattern];
+            return [
+                'valid'            => false,
+                'movement_pattern' => null,
+                'workout_phase'    => null,
+                'error'            => "Incompatible classification: {$pLabel} cannot be assigned to {$normPhase}.",
+            ];
+        }
+    }
+
+    return [
+        'valid'            => true,
+        'movement_pattern' => $normPattern,
+        'workout_phase'    => $normPhase,
+        'error'            => null,
+    ];
+}
+
+/**
+ * Ensures the separate `member_equipment_familiarization` table exists (TiDB & MySQL safe).
+ */
+function ensure_member_equipment_familiarization_table(PDO $pdo): bool
+{
+    static $checked = null;
+    if ($checked !== null) {
+        return $checked;
+    }
+    try {
+        $stmt = $pdo->prepare("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'member_equipment_familiarization'");
+        $stmt->execute();
+        if ((int) $stmt->fetchColumn() === 0) {
+            $pdo->exec("
+                CREATE TABLE IF NOT EXISTS member_equipment_familiarization (
+                    user_id INT UNSIGNED NOT NULL,
+                    equipment_key VARCHAR(40) NOT NULL,
+                    confirmed_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    PRIMARY KEY (user_id, equipment_key),
+                    INDEX idx_mem_eq_fam_key (equipment_key)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+            ");
+        }
+        $checked = true;
+    } catch (Throwable) {
+        $checked = false;
+    }
+    return $checked;
+}
+
+/**
+ * Returns canonical equipment keys for which the member has explicitly confirmed prior
+ * safe-operation instruction. Missing confirmation is treated as unconfirmed.
+ *
+ * @return string[]
+ */
+function get_member_equipment_familiarization(int $userId, ?PDO $pdo = null): array
+{
+    $pdo = $pdo ?? db();
+    if ($userId <= 0 || !ensure_member_equipment_familiarization_table($pdo)) {
+        return [];
+    }
+    try {
+        $stmt = $pdo->prepare('SELECT equipment_key FROM member_equipment_familiarization WHERE user_id = ? ORDER BY equipment_key ASC');
+        $stmt->execute([$userId]);
+        $rows = $stmt->fetchAll(PDO::FETCH_COLUMN);
+        $allowed = array_flip(home_equipment_allowed_keys());
+        $confirmed = [];
+        foreach ($rows as $k) {
+            $norm = strtolower(trim((string) $k));
+            if ($norm !== '' && isset($allowed[$norm])) {
+                $confirmed[] = $norm;
+            }
+        }
+        return array_values(array_unique($confirmed));
+    } catch (Throwable) {
+        return [];
+    }
+}
+
+/**
+ * Persists a member's equipment familiarization confirmations separately from equipment ownership.
+ *
+ * @return array{ok:bool, changed:bool, confirmed:string[], error:?string}
+ */
+function save_member_equipment_familiarization(int $userId, mixed $rawInput, ?PDO $pdo = null): array
+{
+    $pdo = $pdo ?? db();
+    if ($userId <= 0 || !ensure_member_equipment_familiarization_table($pdo)) {
+        return ['ok' => false, 'changed' => false, 'confirmed' => [], 'error' => 'Familiarization storage unavailable.'];
+    }
+
+    $allowed = array_flip(home_equipment_allowed_keys());
+    $items = is_array($rawInput) ? $rawInput : ($rawInput !== null && $rawInput !== '' ? [$rawInput] : []);
+    $next = [];
+    foreach ($items as $item) {
+        if (!is_scalar($item)) {
+            return ['ok' => false, 'changed' => false, 'confirmed' => [], 'error' => 'Invalid familiarization format.'];
+        }
+        $k = strtolower(trim((string) $item));
+        if ($k === '' || $k === 'none') {
+            continue;
+        }
+        if (!isset($allowed[$k])) {
+            return ['ok' => false, 'changed' => false, 'confirmed' => [], 'error' => 'Unsupported equipment key for familiarization: ' . $k];
+        }
+        $next[$k] = true;
+    }
+    $nextList = array_keys($next);
+    sort($nextList);
+
+    $prevList = get_member_equipment_familiarization($userId, $pdo);
+    sort($prevList);
+    $changed = ($prevList !== $nextList);
+
+    if (!$changed) {
+        return ['ok' => true, 'changed' => false, 'confirmed' => $nextList, 'error' => null];
+    }
+
+    $startedTx = false;
+    try {
+        if (!$pdo->inTransaction()) {
+            $pdo->beginTransaction();
+            $startedTx = true;
+        }
+        $pdo->prepare('DELETE FROM member_equipment_familiarization WHERE user_id = ?')->execute([$userId]);
+        if (!empty($nextList)) {
+            $ins = $pdo->prepare('INSERT INTO member_equipment_familiarization (user_id, equipment_key) VALUES (?, ?)');
+            foreach ($nextList as $k) {
+                $ins->execute([$userId, $k]);
+            }
+        }
+        if ($startedTx) {
+            $pdo->commit();
+        }
+        return ['ok' => true, 'changed' => true, 'confirmed' => $nextList, 'error' => null];
+    } catch (Throwable $e) {
+        if ($startedTx && $pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        return ['ok' => false, 'changed' => false, 'confirmed' => $prevList, 'error' => 'Failed to save familiarization preferences.'];
+    }
+}
+
+/**
+ * Returns canonical home equipment keys that currently have at least one global exercise
+ * marked `requires_equipment_familiarization = 1`.
+ *
+ * @return string[]
+ */
+function get_equipment_keys_requiring_familiarization(?PDO $pdo = null): array
+{
+    $pdo = $pdo ?? db();
+    $keys = [];
+    try {
+        $rows = $pdo->query("
+            SELECT equipment
+            FROM exercises
+            WHERE gym_id = 0 AND requires_equipment_familiarization = 1
+              AND equipment IS NOT NULL AND TRIM(equipment) != ''
+        ")->fetchAll(PDO::FETCH_COLUMN);
+        foreach ($rows as $eqRaw) {
+            $alts = preg_split('/\s*\/\s*/', (string) $eqRaw) ?: [(string) $eqRaw];
+            foreach ($alts as $alt) {
+                $parts = preg_split('/\s*(?:,|\+|&)\s*/', trim($alt)) ?: [trim($alt)];
+                foreach ($parts as $part) {
+                    $tok = _resolve_home_readiness_token($part);
+                    if ($tok !== null && $tok !== '__bodyweight__') {
+                        $keys[$tok] = true;
+                    }
+                }
+            }
+        }
+    } catch (Throwable) {
+        return [];
+    }
+    return array_keys($keys);
+}
+
+/**
+ * Saves an admin-uploaded thumbnail for a Home Equipment item into `assets/uploads/home_equipment/<key>.webp`,
+ * resizing/centering it into a clean 160x160 WebP (or storing PNG/WebP safely if GD is limited).
+ *
+ * @return array{ok:bool, error:?string, path?:string}
+ */
+function save_home_equipment_thumbnail(string $equipmentKey, array $file): array
+{
+    $key = canonicalize_home_equipment_key($equipmentKey);
+    $catalog = home_equipment_catalog();
+    if ($key === '' || $key === 'none' || !isset($catalog[$key])) {
+        return ['ok' => false, 'error' => 'Equipment must be active in the catalog before uploading a thumbnail.'];
+    }
+    if (($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK || empty($file['tmp_name'])) {
+        return ['ok' => false, 'error' => 'Please select a valid image file.'];
+    }
+    if ((int) ($file['size'] ?? 0) > 5 * 1024 * 1024) {
+        return ['ok' => false, 'error' => 'Thumbnail image must be 5 MB or smaller.'];
+    }
+
+    $tmp = (string) $file['tmp_name'];
+    $info = @getimagesize($tmp);
+    if (!$info || empty($info['mime'])) {
+        return ['ok' => false, 'error' => 'Uploaded file is not a valid image.'];
+    }
+    $mime = strtolower((string) $info['mime']);
+    if (!in_array($mime, ['image/png', 'image/jpeg', 'image/webp'], true)) {
+        return ['ok' => false, 'error' => 'Only PNG, JPG, or WebP images are supported.'];
+    }
+
+    $uploadDir = dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'assets' . DIRECTORY_SEPARATOR . 'uploads' . DIRECTORY_SEPARATOR . 'home_equipment';
+    if (!is_dir($uploadDir) && !@mkdir($uploadDir, 0775, true)) {
+        return ['ok' => false, 'error' => 'Could not create thumbnail upload directory.'];
+    }
+
+    $destAbs = $uploadDir . DIRECTORY_SEPARATOR . $key . '.webp';
+    $src = match ($mime) {
+        'image/png'  => @imagecreatefrompng($tmp),
+        'image/jpeg' => @imagecreatefromjpeg($tmp),
+        'image/webp' => function_exists('imagecreatefromwebp') ? @imagecreatefromwebp($tmp) : false,
+        default      => false,
+    };
+
+    if (!$src) {
+        return ['ok' => false, 'error' => 'Failed to decode uploaded image.'];
+    }
+
+    $sw = imagesx($src);
+    $sh = imagesy($src);
+    $size = 160;
+    $dst = imagecreatetruecolor($size, $size);
+    imagealphablending($dst, false);
+    imagesavealpha($dst, true);
+    $trans = imagecolorallocatealpha($dst, 0, 0, 0, 127);
+    imagefill($dst, 0, 0, $trans);
+
+    $scale = min(($size * 0.88) / max(1, $sw), ($size * 0.88) / max(1, $sh));
+    $nw = max(1, (int) round($sw * $scale));
+    $nh = max(1, (int) round($sh * $scale));
+    $dx = (int) floor(($size - $nw) / 2);
+    $dy = (int) floor(($size - $nh) / 2);
+
+    imagecopyresampled($dst, $src, $dx, $dy, 0, 0, $nw, $nh, $sw, $sh);
+    $saved = function_exists('imagewebp') ? @imagewebp($dst, $destAbs, 88) : false;
+    imagedestroy($src);
+    imagedestroy($dst);
+
+    if (!$saved) {
+        return ['ok' => false, 'error' => 'Could not save WebP thumbnail on server.'];
+    }
+
+    return ['ok' => true, 'error' => null, 'path' => 'assets/uploads/home_equipment/' . $key . '.webp'];
+}
+
+/**
+ * Explicitly deactivates a dynamically-added Home Equipment item and reverts its request to `reviewed`.
+ *
+ * @return array{ok:bool, error:?string}
+ */
+function deactivate_home_equipment_item(string $normalizedName, int $adminUserId, ?PDO $pdo = null): array
+{
+    $pdo = $pdo ?? db();
+    $norm = strtolower(trim(preg_replace('/\s+/', ' ', $normalizedName) ?? $normalizedName));
+    $key = canonicalize_home_equipment_key($norm);
+    $core = home_equipment_core_catalog();
+    if ($key === '' || isset($core[$key])) {
+        return ['ok' => false, 'error' => 'Core built-in equipment cannot be deactivated here.'];
+    }
+    if (!ensure_home_equipment_catalog_table($pdo)) {
+        return ['ok' => false, 'error' => 'Catalog table unavailable.'];
+    }
+
+    $pdo->prepare('UPDATE home_equipment_catalog SET is_active = 0, deactivated_at = CURRENT_TIMESTAMP WHERE equipment_key = ?')
+        ->execute([$key]);
+
+    if (ensure_home_equipment_requests_table($pdo)) {
+        $pdo->prepare('UPDATE home_equipment_requests SET status = "reviewed", updated_at = CURRENT_TIMESTAMP WHERE status = "added" AND normalized_name = ?')
+            ->execute([$norm]);
+    }
+
+    home_equipment_clear_catalog_cache();
+
+    if (function_exists('audit_log')) {
+        audit_log($adminUserId, 'deactivate', 'home_equipment_catalog', $key, json_encode(['reason' => 'admin_manual_deactivation']));
+    }
+
+    return ['ok' => true, 'error' => null];
 }
 
 function save_member_profile(int $userId): void

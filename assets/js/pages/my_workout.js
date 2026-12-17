@@ -706,6 +706,9 @@ let selectedDate = FT_WORKOUT_CONFIG.initialSelectedDate || '';
                                     }
                                     renderWorkoutDetails(selectedDate);
                                     if (window.playNotifSound) window.playNotifSound('success');
+                                    if (data.tier_upgraded && data.tier_upgraded.unlocked_frame && typeof window.showProfileFrameUnlockModal === 'function') {
+                                        window.showProfileFrameUnlockModal(data.tier_upgraded.unlocked_frame, data.tier_upgraded.new_tier_name);
+                                    }
                                 } else {
                                     Swal.fire('Error', data.message || 'Could not record completion.', 'error');
                                 }
@@ -1854,6 +1857,13 @@ let selectedDate = FT_WORKOUT_CONFIG.initialSelectedDate || '';
                     if (tierUpgradedData) {
                         upgradeCard.style.display = 'block';
                         upgradeCard.innerHTML = `🎉 <strong>Level Up!</strong> Promoted to <strong>${escapeHtml(tierUpgradedData.new_tier_name)}</strong>!`;
+                        if (tierUpgradedData.unlocked_frame && typeof window.showProfileFrameUnlockModal === 'function') {
+                            const unlockedFrameRef = tierUpgradedData.unlocked_frame;
+                            const unlockedTierName = tierUpgradedData.new_tier_name;
+                            setTimeout(() => {
+                                window.showProfileFrameUnlockModal(unlockedFrameRef, unlockedTierName);
+                            }, 900);
+                        }
                     } else {
                         upgradeCard.style.display = 'none';
                     }

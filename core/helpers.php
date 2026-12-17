@@ -245,15 +245,49 @@ function initials(array $user): string
     return strtoupper(substr((string) $user['first_name'], 0, 1) . substr((string) $user['last_name'], 0, 1));
 }
 
-function render_avatar(array $row, string $size = 'small'): string
+function render_avatar(array $row, string $size = 'small', ?array $explicitFrame = null): string
 {
     $ini = initials($row);
+    $dim = match ($size) {
+        'small'  => '32px',
+        'large'  => '48px',
+        'xl'     => '76px',
+        default  => '36px',
+    };
+
     if (!empty($row['profile_picture'])) {
-        $dim = $size === 'small' ? '32px' : '36px';
         $src = upload_url($row['profile_picture'], 'uploads');
-        return '<img src="' . h($src) . '" alt="' . h($ini) . '" class="avatar ' . $size . '" loading="lazy" decoding="async" style="object-fit:cover;width:' . $dim . ';height:' . $dim . ';flex-shrink:0;aspect-ratio:1/1;border-radius:50%;">';
+        $inner = '<img src="' . h($src) . '" alt="' . h($ini) . '" class="avatar ' . h($size) . '" loading="lazy" decoding="async" style="object-fit:cover;width:' . $dim . ';height:' . $dim . ';flex-shrink:0;aspect-ratio:1/1;border-radius:50%;">';
+    } else {
+        $inner = '<span class="avatar ' . h($size) . '" style="width:' . $dim . ';height:' . $dim . ';flex-shrink:0;aspect-ratio:1/1;border-radius:50%;">' . h($ini) . '</span>';
     }
-    return '<span class="avatar ' . $size . '" style="flex-shrink:0;aspect-ratio:1/1;border-radius:50%;">' . h($ini) . '</span>';
+
+    // Resolve equipped profile frame (only for member rows or when explicitly provided)
+    $frame = $explicitFrame;
+    if ($frame === null) {
+        if (!empty($row['equipped_frame_asset'])) {
+            $frame = [
+                'slug'       => (string) ($row['equipped_frame_slug'] ?? ''),
+                'name'       => (string) ($row['equipped_frame_name'] ?? 'Profile Frame'),
+                'asset_path' => (string) $row['equipped_frame_asset'],
+            ];
+        } else {
+            $rowRole = isset($row['role']) ? strtolower((string) $row['role']) : '';
+            $uid = (int) ($row['member_user_id'] ?? $row['user_id'] ?? 0);
+            if ($uid > 0 && ($rowRole === '' || $rowRole === 'member') && function_exists('get_user_equipped_frame')) {
+                $frame = get_user_equipped_frame($uid);
+            }
+        }
+    }
+
+    if (empty($frame) || empty($frame['asset_path'])) {
+        return $inner;
+    }
+
+    return '<span class="ft-framed-avatar ft-framed-' . h($size) . '" data-frame-slug="' . h((string) ($frame['slug'] ?? '')) . '" title="' . h((string) ($frame['name'] ?? 'Profile Frame')) . ' Frame">'
+        . $inner
+        . '<img src="' . h((string) $frame['asset_path']) . '" alt="" class="ft-avatar-frame-overlay" aria-hidden="true" loading="lazy" decoding="async">'
+        . '</span>';
 }
 
 
@@ -350,12 +384,23 @@ function check_and_upgrade_tier(int $userId, int $planId = 0): ?array {
     // Tier 4: Silver Spartan (75+ exercises - ~2 months)
     // Tier 5: Gold Gladiator (175+ exercises - ~4-5 months)
     // Tier 6: Apex Legend (350+ exercises - ~9-12 months)
-    $newTier = 1;
-    if ($totalCompleted >= 350) $newTier = 6;
-    elseif ($totalCompleted >= 175) $newTier = 5;
-    elseif ($totalCompleted >= 75) $newTier = 4;
-    elseif ($totalCompleted >= 25) $newTier = 3;
-    elseif ($totalCompleted >= 5) $newTier = 2;
+    $newTier = function_exists('compute_tier_for_completed_exercises')
+        ? compute_tier_for_completed_exercises($totalCompleted)
+        : 1;
+    if (!function_exists('compute_tier_for_completed_exercises')) {
+        if ($totalCompleted >= 350) $newTier = 6;
+        elseif ($totalCompleted >= 175) $newTier = 5;
+        elseif ($totalCompleted >= 75) $newTier = 4;
+        elseif ($totalCompleted >= 25) $newTier = 3;
+        elseif ($totalCompleted >= 5) $newTier = 2;
+    }
+
+    // Automatically award all eligible collectible profile frames permanently
+    $newlyUnlockedFrames = [];
+    if (function_exists('sync_member_profile_frames')) {
+        $frameSync = sync_member_profile_frames($userId, $pdo, false);
+        $newlyUnlockedFrames = $frameSync['newly_unlocked'] ?? [];
+    }
 
     // Completed weeks as progress tracker (approx. 20 exercises per week)
     $planExercises = 0;
@@ -374,7 +419,13 @@ function check_and_upgrade_tier(int $userId, int $planId = 0): ?array {
     if ($profile && ((int)$profile['fitness_tier'] !== $newTier || (int)$profile['completed_weeks'] !== $completedWeeks)) {
         $pdo->prepare('UPDATE member_profiles SET fitness_tier = ?, completed_weeks = ? WHERE user_id = ?')->execute([$newTier, $completedWeeks, $userId]);
         if ((int)$profile['fitness_tier'] < $newTier) {
-            return ['old_tier' => (int)$profile['fitness_tier'], 'new_tier' => $newTier, 'new_tier_name' => get_fitness_tier_name($newTier)];
+            $highestFrame = !empty($newlyUnlockedFrames) ? end($newlyUnlockedFrames) : null;
+            return [
+                'old_tier'        => (int) $profile['fitness_tier'],
+                'new_tier'        => $newTier,
+                'new_tier_name'   => get_fitness_tier_name($newTier),
+                'unlocked_frame'  => $highestFrame ?: null,
+            ];
         }
     }
     return null;

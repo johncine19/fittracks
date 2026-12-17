@@ -415,6 +415,22 @@ Safety: " : "") . $safety;
             $equipment = trim((string) post('equipment'));
             $difficulty_level = max(1, min(3, (int) post('difficulty_level', 1)));
             $description = trim((string) post('description'));
+            $safety_notes = trim((string) post('safety_notes'));
+            $contraindications = trim((string) post('contraindications'));
+            $reference_source = trim((string) post('reference_source'));
+            $rawMovementPattern = trim((string) post('movement_pattern'));
+            $rawWorkoutPhase = trim((string) post('workout_phase'));
+            $requiresFamiliarization = post('requires_equipment_familiarization') ? 1 : 0;
+
+            $classCheck = function_exists('validate_exercise_classification')
+                ? validate_exercise_classification($rawMovementPattern !== '' ? $rawMovementPattern : null, $rawWorkoutPhase !== '' ? $rawWorkoutPhase : null)
+                : ['valid' => true, 'movement_pattern' => null, 'workout_phase' => null, 'error' => null];
+            if (!$classCheck['valid']) {
+                flash((string) ($classCheck['error'] ?? 'Invalid exercise classification.'), 'danger');
+                redirect($exercisesReturnUrl);
+            }
+            $movementPatternVal = $classCheck['movement_pattern'];
+            $workoutPhaseVal = $classCheck['workout_phase'];
             
             // For platform admin creating an exercise, they can pick a gym or Global (0)
             $targetGymId = $gymId;
@@ -442,8 +458,8 @@ Safety: " : "") . $safety;
                         flash('An exercise named "' . htmlspecialchars($name) . '" already exists ' . ($isGlobal ? 'in the global library.' : 'in your gym library.') . ' Duplicates are not allowed.', 'danger');
                         redirect($exercisesReturnUrl);
                     }
-                    $stmt = $pdo->prepare('INSERT INTO exercises (name, category, muscle_group, equipment, difficulty_level, description, gym_id, animation_url) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
-                    $stmt->execute([$name, $category, $muscle_group, $equipment ?: null, $difficulty_level, $description, $targetGymId, $urlInput ?: null]);
+                    $stmt = $pdo->prepare('INSERT INTO exercises (name, category, muscle_group, equipment, difficulty_level, description, safety_notes, contraindications, reference_source, movement_pattern, workout_phase, requires_equipment_familiarization, gym_id, animation_url) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+                    $stmt->execute([$name, $category, $muscle_group, $equipment ?: null, $difficulty_level, $description, $safety_notes ?: null, $contraindications ?: null, $reference_source ?: null, $movementPatternVal, $workoutPhaseVal, $requiresFamiliarization, $targetGymId, $urlInput ?: null]);
                     $newId = (int) $pdo->lastInsertId();
                     
                     if (isset($_FILES['animation']) && $_FILES['animation']['error'] !== UPLOAD_ERR_NO_FILE) {
@@ -472,11 +488,11 @@ Safety: " : "") . $safety;
                             redirect($exercisesReturnUrl);
                         }
                         if ($user['role'] === 'platform_admin') {
-                            $stmt = $pdo->prepare('UPDATE exercises SET name = ?, category = ?, muscle_group = ?, equipment = ?, difficulty_level = ?, description = ?, gym_id = ? WHERE exercise_id = ?');
-                            $stmt->execute([$name, $category, $muscle_group, $equipment ?: null, $difficulty_level, $description, (int)$targetGymId, $editId]);
+                            $stmt = $pdo->prepare('UPDATE exercises SET name = ?, category = ?, muscle_group = ?, equipment = ?, difficulty_level = ?, description = ?, safety_notes = ?, contraindications = ?, reference_source = ?, movement_pattern = ?, workout_phase = ?, requires_equipment_familiarization = ?, gym_id = ? WHERE exercise_id = ?');
+                            $stmt->execute([$name, $category, $muscle_group, $equipment ?: null, $difficulty_level, $description, $safety_notes ?: null, $contraindications ?: null, $reference_source ?: null, $movementPatternVal, $workoutPhaseVal, $requiresFamiliarization, (int)$targetGymId, $editId]);
                         } else {
-                            $stmt = $pdo->prepare('UPDATE exercises SET name = ?, category = ?, muscle_group = ?, equipment = ?, difficulty_level = ?, description = ? WHERE exercise_id = ?');
-                            $stmt->execute([$name, $category, $muscle_group, $equipment ?: null, $difficulty_level, $description, $editId]);
+                            $stmt = $pdo->prepare('UPDATE exercises SET name = ?, category = ?, muscle_group = ?, equipment = ?, difficulty_level = ?, description = ?, safety_notes = ?, contraindications = ?, reference_source = ?, movement_pattern = ?, workout_phase = ?, requires_equipment_familiarization = ? WHERE exercise_id = ?');
+                            $stmt->execute([$name, $category, $muscle_group, $equipment ?: null, $difficulty_level, $description, $safety_notes ?: null, $contraindications ?: null, $reference_source ?: null, $movementPatternVal, $workoutPhaseVal, $requiresFamiliarization, $editId]);
                         }
                         
                         if ($urlInput) {
@@ -494,20 +510,71 @@ Safety: " : "") . $safety;
                         }
 
                         audit_log($user['user_id'], 'edit', 'exercise', (string) $editId, json_encode(['name' => $name]));
-                        flash('Exercise updated successfully.');
+                        $deactivatedEq = ($user['role'] === 'platform_admin' && function_exists('reconcile_dynamic_home_equipment_integrity'))
+                            ? reconcile_dynamic_home_equipment_integrity((int)$user['user_id'], $pdo)
+                            : [];
+                        if (!empty($deactivatedEq)) {
+                            flash('Exercise updated. Note: ' . implode(', ', $deactivatedEq) . ' was deactivated from the Home Equipment checklist because no eligible global exercises remain.', 'warning');
+                        } else {
+                            flash('Exercise updated successfully.');
+                        }
                     }
+                }
+                if ($postAction === 'create' && post('save_and_add') === '1' && $equipment !== '') {
+                    $sep = str_contains($exercisesReturnUrl, '?') ? '&' : '?';
+                    redirect($exercisesReturnUrl . $sep . 'prefill_equip=' . rawurlencode($equipment));
                 }
                 redirect($exercisesReturnUrl);
             }
+        } elseif ($postAction === 'upload_home_equipment_thumb' && $user['role'] === 'platform_admin') {
+            $eqKey = (string) post('equipment_key');
+            if (function_exists('save_home_equipment_thumbnail')) {
+                $upRes = save_home_equipment_thumbnail($eqKey, $_FILES['thumb_file'] ?? []);
+                if ($upRes['ok']) {
+                    audit_log($user['user_id'], 'update', 'home_equipment_thumbnail', canonicalize_home_equipment_key($eqKey));
+                    flash('Home equipment thumbnail updated! Members will now see the new image in their checklist.', 'success');
+                } else {
+                    flash((string) ($upRes['error'] ?? 'Could not upload thumbnail.'), 'danger');
+                }
+            }
+            redirect($exercisesReturnUrl);
         } elseif ($postAction === 'update_home_equipment_request' && $user['role'] === 'platform_admin') {
             $normName = strtolower(trim((string) post('normalized_name')));
             $newStatus = strtolower(trim((string) post('req_status')));
-            $allowedStatuses = ['pending', 'reviewed', 'added', 'declined'];
+            $allowedStatuses = ['pending', 'reviewed', 'added', 'declined', 'deactivate'];
             if ($normName !== '' && in_array($newStatus, $allowedStatuses, true) && function_exists('ensure_home_equipment_requests_table') && ensure_home_equipment_requests_table($pdo)) {
-                $pdo->prepare('UPDATE home_equipment_requests SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE normalized_name = ?')
-                    ->execute([$newStatus, $normName]);
-                audit_log($user['user_id'], 'update', 'home_equipment_request', $normName, json_encode(['status' => $newStatus]));
-                flash('Equipment request "' . ucwords($normName) . '" marked as ' . ucfirst($newStatus) . '.', 'success');
+                $curPendingOrAdded = (string) scalar('SELECT status FROM home_equipment_requests WHERE normalized_name = ? ORDER BY FIELD(status, "added", "pending", "reviewed", "declined") LIMIT 1', [$normName]);
+                if ($newStatus === 'deactivate' && function_exists('deactivate_home_equipment_item')) {
+                    $deactRes = deactivate_home_equipment_item($normName, (int) $user['user_id'], $pdo);
+                    if ($deactRes['ok']) {
+                        flash('"' . ucwords($normName) . '" was deactivated from the Home Equipment checklist and reverted to Reviewed.', 'warning');
+                    } else {
+                        flash((string) ($deactRes['error'] ?? 'Unable to deactivate equipment.'), 'danger');
+                    }
+                } elseif ($curPendingOrAdded === 'added' && in_array($newStatus, ['reviewed', 'declined', 'pending'], true)) {
+                    flash('"' . ucwords($normName) . '" is already active in the catalog. Use Deactivate Equipment from the menu if you need to remove it.', 'warning');
+                } elseif ($newStatus === 'added' && function_exists('activate_home_equipment_request')) {
+                    $actRes = activate_home_equipment_request($normName, (int) $user['user_id'], $pdo);
+                    if (!$actRes['ok']) {
+                        flash((string) ($actRes['error'] ?? 'Cannot activate equipment yet.'), 'danger');
+                    } else {
+                        $msg = '"' . $actRes['display_name'] . '" activated in the Home Equipment catalog (' . (int) $actRes['eligible_count'] . ' eligible exercise(s))';
+                        if ((int) ($actRes['notified_users'] ?? 0) > 0) {
+                            $msg .= ' and ' . (int) $actRes['notified_users'] . ' requesting member(s) notified.';
+                        } else {
+                            $msg .= '.';
+                        }
+                        if (!empty($actRes['limited_coverage'])) {
+                            $msg .= ' Limited coverage: consider adding more exercises for better workout variety.';
+                        }
+                        flash($msg, 'success');
+                    }
+                } else {
+                    $pdo->prepare('UPDATE home_equipment_requests SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE normalized_name = ?')
+                        ->execute([$newStatus, $normName]);
+                    audit_log($user['user_id'], 'update', 'home_equipment_request', $normName, json_encode(['status' => $newStatus]));
+                    flash('Equipment request "' . ucwords($normName) . '" marked as ' . ucfirst($newStatus) . '.', 'success');
+                }
             }
             redirect($exercisesReturnUrl);
         } elseif ($postAction === 'delete') {
@@ -562,7 +629,14 @@ Safety: " : "") . $safety;
                 $stmt = $pdo->prepare('DELETE FROM exercises WHERE exercise_id = ?');
                 $stmt->execute([$delId]);
                 audit_log($user['user_id'], 'delete', 'exercise', (string) $delId);
-                flash('Exercise "' . htmlspecialchars((string)$exName) . '" deleted successfully.');
+                $deactivatedEq = ($user['role'] === 'platform_admin' && function_exists('reconcile_dynamic_home_equipment_integrity'))
+                    ? reconcile_dynamic_home_equipment_integrity((int)$user['user_id'], $pdo)
+                    : [];
+                if (!empty($deactivatedEq)) {
+                    flash('Exercise "' . htmlspecialchars((string)$exName) . '" deleted. ' . implode(', ', $deactivatedEq) . ' was deactivated from the Home Equipment checklist because no eligible global exercises remain.', 'warning');
+                } else {
+                    flash('Exercise "' . htmlspecialchars((string)$exName) . '" deleted successfully.');
+                }
             } catch (Throwable $e) {
                 error_log('Failed to delete exercise ' . $delId . ': ' . $e->getMessage());
                 flash('Unable to delete exercise: related records depend on it.', 'danger');
@@ -1030,6 +1104,132 @@ Safety: " : "") . $safety;
             background: var(--lime);
             color: var(--lime-btn-text, #ffffff);
             border: 2px solid var(--panel, #ffffff);
+        }
+        .heq-act-cell {
+            display: inline-flex;
+            align-items: center;
+            justify-content: flex-end;
+            gap: 6px;
+        }
+        .heq-primary-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            padding: 5px 11px;
+            font-size: 11.5px;
+            font-weight: 700;
+            line-height: 1.2;
+            min-height: 30px;
+            height: auto;
+            border-radius: 8px;
+            white-space: nowrap;
+            cursor: pointer;
+            transition: background 0.15s ease, border-color 0.15s ease;
+        }
+        .heq-primary-btn.is-add-ex {
+            border: 1px solid rgba(56, 189, 248, 0.45);
+            background: rgba(56, 189, 248, 0.12);
+            color: #0284c7;
+        }
+        .heq-primary-btn.is-add-ex:hover {
+            background: rgba(56, 189, 248, 0.2);
+            border-color: #38bdf8;
+        }
+        .heq-primary-btn.is-activate {
+            border: 1px solid color-mix(in srgb, var(--lime) 45%, transparent);
+            background: color-mix(in srgb, var(--lime) 14%, transparent);
+            color: var(--lime);
+        }
+        .heq-primary-btn.is-activate:hover {
+            background: color-mix(in srgb, var(--lime) 22%, transparent);
+            border-color: var(--lime);
+        }
+        .heq-kebab-btn {
+            width: 30px;
+            height: 30px;
+            min-height: 30px;
+            padding: 0;
+            border-radius: 8px;
+            border: 1px solid var(--line);
+            background: var(--panel);
+            color: var(--muted);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            flex-shrink: 0;
+            transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+        }
+        .heq-kebab-btn:hover,
+        .heq-kebab-btn[aria-expanded="true"] {
+            color: var(--ink);
+            border-color: var(--ink);
+            background: var(--panel-soft);
+        }
+        .heq-kebab-menu {
+            position: fixed;
+            z-index: 100020;
+            min-width: 175px;
+            padding: 5px;
+            border-radius: 10px;
+            border: 1px solid var(--line);
+            background: var(--panel);
+            box-shadow: 0 12px 28px rgba(15, 23, 42, 0.18);
+            display: none;
+            flex-direction: column;
+            gap: 2px;
+        }
+        .heq-kebab-menu.is-open {
+            display: flex;
+        }
+        .heq-kebab-item {
+            width: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            padding: 7px 10px;
+            min-height: 0;
+            height: auto;
+            border: none;
+            border-radius: 7px;
+            background: transparent;
+            color: var(--ink);
+            font-size: 12px;
+            font-weight: 600;
+            text-align: left;
+            cursor: pointer;
+            transition: background 0.12s ease;
+        }
+        .heq-kebab-item:hover:not(:disabled) {
+            background: var(--panel-soft);
+        }
+        .heq-kebab-item.is-danger {
+            color: #ef4444;
+        }
+        .heq-kebab-item.is-danger:hover:not(:disabled) {
+            background: rgba(239, 68, 68, 0.1);
+        }
+        .heq-kebab-item:disabled {
+            opacity: 0.45;
+            cursor: not-allowed;
+        }
+        .heq-kebab-hint {
+            font-size: 10px;
+            font-weight: 600;
+            color: var(--muted);
+        }
+        #exSaveAndAddBtn {
+            flex: 1 1 180px;
+            background: color-mix(in srgb, var(--lime) 12%, var(--panel-soft));
+            border: 1.5px solid color-mix(in srgb, var(--lime) 52%, var(--line));
+            color: var(--ink);
+            font-weight: 700;
+            transition: background 0.15s ease, border-color 0.15s ease;
+        }
+        #exSaveAndAddBtn:hover {
+            background: color-mix(in srgb, var(--lime) 20%, var(--panel-soft));
+            border-color: var(--lime);
         }
         .ninja-modal-dialog {
             max-width: 900px;
@@ -1565,10 +1765,10 @@ Safety: " : "") . $safety;
         </div>
 
         <?php if ($showHomeEquipRequests): ?>
-        <dialog id="homeEquipRequestsModal" class="ninja-modal-dialog" style="max-width: 780px;">
+        <dialog id="homeEquipRequestsModal" class="ninja-modal-dialog" style="max-width: 960px;">
             <div class="ninja-modal-header" style="display:flex; justify-content:space-between; align-items:center; gap:12px; padding:18px 22px; border-bottom:1px solid var(--line);">
-                <div style="display:flex; align-items:center; gap:10px; min-width:0;">
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--lime, #84cc16)" stroke-width="2.2" style="flex-shrink:0;"><path d="M6.5 6.5h11"/><path d="M6.5 17.5h11"/><path d="M3 10v4"/><path d="M21 10v4"/><path d="M6 8v8"/><path d="M18 8v8"/></svg>
+                <div style="display:flex; align-items:center; gap:10px; min-width:0; flex-wrap:wrap;">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--lime)" stroke-width="2.2" style="flex-shrink:0;"><path d="M6.5 6.5h11"/><path d="M6.5 17.5h11"/><path d="M3 10v4"/><path d="M21 10v4"/><path d="M6 8v8"/><path d="M18 8v8"/></svg>
                     <h2 style="margin:0; font-size:17px; font-weight:800; color:var(--ink);">Member Home Equipment Requests</h2>
                     <span style="font-size: 11.5px; font-weight: 700; padding: 3px 10px; border-radius: 999px; white-space:nowrap; <?= $pendingReqTotal > 0 ? 'background: rgba(245, 158, 11, 0.14); color: #d97706; border: 1px solid rgba(245, 158, 11, 0.35);' : 'background: color-mix(in srgb, var(--lime) 12%, transparent); color: var(--lime); border: 1px solid color-mix(in srgb, var(--lime) 32%, transparent);' ?>">
                         <?= $pendingReqTotal > 0 ? ($pendingReqTotal . ' pending') : 'All caught up' ?>
@@ -1580,13 +1780,16 @@ Safety: " : "") . $safety;
                 <?php if (empty($equipReqRows)): ?>
                     <p style="margin: 0; font-size: 13px; color: var(--muted);">No unsupported home equipment requests logged by members yet.</p>
                 <?php else: ?>
-                    <p style="margin: 0 0 12px 0; font-size: 12.5px; color: var(--muted);">Equipment typed by Home Workout members that is not yet in the verified home catalog, ranked by member demand.</p>
+                    <p style="margin: 0 0 12px 0; font-size: 12.5px; color: var(--muted); line-height: 1.5;">
+                        At least <strong>1 eligible global home exercise</strong> (with instructions, safety notes, and reference source) is required before activating equipment via <strong>Mark Added</strong>. Activating adds it to the member checklist and notifies requesting members.
+                    </p>
                     <div style="overflow-x: auto;">
                         <table style="width: 100%; border-collapse: collapse; font-size: 12.5px;">
                             <thead>
                                 <tr style="text-align: left; color: var(--muted); border-bottom: 1px solid var(--line);">
                                     <th style="padding: 8px;">Requested Equipment</th>
-                                    <th style="padding: 8px;">Members</th>
+                                    <th style="padding: 8px;">Demand</th>
+                                    <th style="padding: 8px;">Catalog Readiness</th>
                                     <th style="padding: 8px;">Status</th>
                                     <th style="padding: 8px;">Last Requested</th>
                                     <th style="padding: 8px; text-align: right;">Actions</th>
@@ -1595,27 +1798,105 @@ Safety: " : "") . $safety;
                             <tbody>
                                 <?php foreach ($equipReqRows as $req):
                                     $st = ((int)$req['pending_count'] > 0) ? 'pending' : (string)$req['latest_status'];
+                                    $isAlreadyAdded = ($st === 'added');
+                                    $eqKey = function_exists('canonicalize_home_equipment_key')
+                                        ? canonicalize_home_equipment_key((string)$req['display_name'])
+                                        : strtolower(str_replace(' ', '_', (string)$req['display_name']));
                                     $stBadge = match ($st) {
                                         'added' => 'background: color-mix(in srgb, var(--lime) 14%, transparent); color: var(--lime); border: 1px solid color-mix(in srgb, var(--lime) 35%, transparent);',
                                         'reviewed' => 'background: rgba(56,189,248,0.14); color: #0284c7; border: 1px solid rgba(56,189,248,0.32);',
                                         'declined' => 'background: rgba(239,68,68,0.12); color: #ef4444; border: 1px solid rgba(239,68,68,0.3);',
                                         default => 'background: rgba(245,158,11,0.14); color: #d97706; border: 1px solid rgba(245,158,11,0.35);',
                                     };
+                                    $readiness = function_exists('get_home_equipment_readiness')
+                                        ? get_home_equipment_readiness((string)$req['display_name'], $pdo)
+                                        : ['eligible_count' => 0, 'incomplete_count' => 0, 'status' => 'blocked'];
+                                    $eligCount = (int)($readiness['eligible_count'] ?? 0);
+                                    $incCount = (int)($readiness['incomplete_count'] ?? 0);
+                                    $canActivate = ($eligCount >= 1);
+                                    $readinessBadgeStyle = match ($readiness['status'] ?? 'blocked') {
+                                        'ready' => 'background: color-mix(in srgb, var(--lime) 14%, transparent); color: var(--lime); border: 1px solid color-mix(in srgb, var(--lime) 35%, transparent);',
+                                        'limited' => 'background: rgba(245,158,11,0.14); color: #d97706; border: 1px solid rgba(245,158,11,0.35);',
+                                        default => 'background: rgba(239,68,68,0.10); color: #ef4444; border: 1px solid rgba(239,68,68,0.28);',
+                                    };
+                                    $readinessLabel = match ($readiness['status'] ?? 'blocked') {
+                                        'ready' => $eligCount . ' eligible • Ready',
+                                        'limited' => $eligCount . ' eligible • Limited',
+                                        default => '0 eligible • Needs Exercise',
+                                    };
+                                    $blockedTitle = $incCount > 0
+                                        ? "Blocked: {$incCount} matching exercise(s) lack required instructions, safety notes, or reference source."
+                                        : 'Blocked: Add at least 1 eligible global home exercise for this equipment first.';
                                 ?>
                                     <tr style="border-bottom: 1px solid var(--line, rgba(148,163,184,0.12));">
                                         <td style="padding: 9px 8px; font-weight: 700; color: var(--ink);"><?= h($req['display_name']) ?></td>
-                                        <td style="padding: 9px 8px; color: var(--ink);"><?= (int)$req['member_count'] ?></td>
+                                        <td style="padding: 9px 8px; color: var(--ink); white-space: nowrap;"><?= (int)$req['member_count'] ?> member<?= (int)$req['member_count'] === 1 ? '' : 's' ?></td>
+                                        <td style="padding: 9px 8px;">
+                                            <span style="display:inline-flex; align-items:center; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; white-space:nowrap; <?= $readinessBadgeStyle ?>" title="<?= h($canActivate ? ($eligCount <= 2 ? 'Limited coverage: 1-2 eligible global exercises.' : 'Ready for activation.') : $blockedTitle) ?>">
+                                                <?= h($readinessLabel) ?>
+                                            </span>
+                                            <?php if ($incCount > 0 && !$canActivate): ?>
+                                                <div style="font-size: 10.5px; color: var(--muted); margin-top: 3px;"><?= $incCount ?> incomplete (needs safety/ref)</div>
+                                            <?php endif; ?>
+                                        </td>
                                         <td style="padding: 9px 8px;"><span style="font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; <?= $stBadge ?>"><?= h(ucfirst($st)) ?></span></td>
-                                        <td style="padding: 9px 8px; color: var(--muted);"><?= h(date('M j, Y', strtotime((string)$req['last_requested_at']))) ?></td>
+                                        <td style="padding: 9px 8px; color: var(--muted); white-space: nowrap;"><?= h(date('M j, Y', strtotime((string)$req['last_requested_at']))) ?></td>
                                         <td style="padding: 9px 8px; text-align: right; white-space: nowrap;">
-                                            <form method="post" action="index.php?page=exercises" style="display: inline-flex; gap: 5px; margin: 0;">
-                                                <?= csrf_field() ?>
-                                                <input type="hidden" name="action" value="update_home_equipment_request">
-                                                <input type="hidden" name="normalized_name" value="<?= h($req['normalized_name']) ?>">
-                                                <button type="submit" name="req_status" value="added" style="padding: 4px 9px; font-size: 11px; font-weight: 700; border-radius: 7px; border: 1px solid color-mix(in srgb, var(--lime) 42%, transparent); background: color-mix(in srgb, var(--lime) 12%, transparent); color: var(--lime); cursor: pointer;">Mark Added</button>
-                                                <button type="submit" name="req_status" value="reviewed" style="padding: 4px 9px; font-size: 11px; font-weight: 700; border-radius: 7px; border: 1px solid var(--line); background: transparent; color: var(--ink); cursor: pointer;">Reviewed</button>
-                                                <button type="submit" name="req_status" value="declined" style="padding: 4px 9px; font-size: 11px; font-weight: 700; border-radius: 7px; border: 1px solid rgba(239,68,68,0.35); background: transparent; color: #ef4444; cursor: pointer;">Decline</button>
-                                            </form>
+                                            <div class="heq-act-cell">
+                                                <?php if ($isAlreadyAdded): ?>
+                                                    <button type="button" class="heq-primary-btn is-add-ex" onclick="openNewExerciseModalWithEquipment(<?= h(json_encode((string)$req['display_name'])) ?>)" title="Create another global exercise pre-filled with <?= h($req['display_name']) ?>">+ Add Exercise</button>
+                                                <?php elseif ($canActivate): ?>
+                                                    <form method="post" action="index.php?page=exercises" style="margin: 0;">
+                                                        <?= csrf_field() ?>
+                                                        <input type="hidden" name="action" value="update_home_equipment_request">
+                                                        <input type="hidden" name="normalized_name" value="<?= h($req['normalized_name']) ?>">
+                                                        <button type="submit" name="req_status" value="added" class="heq-primary-btn is-activate" title="Activate in Home Equipment catalog and notify requesting members">Mark Added</button>
+                                                    </form>
+                                                <?php else: ?>
+                                                    <button type="button" class="heq-primary-btn is-add-ex" onclick="openNewExerciseModalWithEquipment(<?= h(json_encode((string)$req['display_name'])) ?>)" title="Create a global exercise pre-filled with <?= h($req['display_name']) ?>">+ Add Exercise</button>
+                                                <?php endif; ?>
+
+                                                <button type="button" class="heq-kebab-btn" aria-label="More actions for <?= h($req['display_name']) ?>" aria-expanded="false" onclick="toggleHeqKebab(this, event)">
+                                                    <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg>
+                                                </button>
+
+                                                <div class="heq-kebab-menu" role="menu">
+                                                    <?php if ($isAlreadyAdded): ?>
+                                                        <button type="button" class="heq-kebab-item" role="menuitem" onclick="closeAllHeqKebabs(); triggerHeqThumbUpload(<?= h(json_encode($eqKey)) ?>)">
+                                                            <span>Upload / Change Thumbnail</span>
+                                                        </button>
+                                                        <form method="post" action="index.php?page=exercises" style="margin: 0;" onsubmit="return confirm('Deactivate <?= h($req['display_name']) ?> from the member Home Equipment checklist? Existing workout logs will be preserved.');">
+                                                            <?= csrf_field() ?>
+                                                            <input type="hidden" name="action" value="update_home_equipment_request">
+                                                            <input type="hidden" name="normalized_name" value="<?= h($req['normalized_name']) ?>">
+                                                            <button type="submit" name="req_status" value="deactivate" class="heq-kebab-item is-danger" role="menuitem"><span>Deactivate Equipment</span></button>
+                                                        </form>
+                                                    <?php else: ?>
+                                                        <?php if ($canActivate): ?>
+                                                            <button type="button" class="heq-kebab-item" role="menuitem" onclick="closeAllHeqKebabs(); openNewExerciseModalWithEquipment(<?= h(json_encode((string)$req['display_name'])) ?>)">
+                                                                <span>+ Add Exercise</span>
+                                                            </button>
+                                                        <?php else: ?>
+                                                            <button type="button" class="heq-kebab-item" role="menuitem" disabled title="<?= h($blockedTitle) ?>">
+                                                                <span>Mark Added</span>
+                                                                <span class="heq-kebab-hint">Needs 1+</span>
+                                                            </button>
+                                                        <?php endif; ?>
+                                                        <form method="post" action="index.php?page=exercises" style="margin: 0;">
+                                                            <?= csrf_field() ?>
+                                                            <input type="hidden" name="action" value="update_home_equipment_request">
+                                                            <input type="hidden" name="normalized_name" value="<?= h($req['normalized_name']) ?>">
+                                                            <button type="submit" name="req_status" value="reviewed" class="heq-kebab-item" role="menuitem"><span>Mark Reviewed</span></button>
+                                                        </form>
+                                                        <form method="post" action="index.php?page=exercises" style="margin: 0;">
+                                                            <?= csrf_field() ?>
+                                                            <input type="hidden" name="action" value="update_home_equipment_request">
+                                                            <input type="hidden" name="normalized_name" value="<?= h($req['normalized_name']) ?>">
+                                                            <button type="submit" name="req_status" value="declined" class="heq-kebab-item is-danger" role="menuitem"><span>Decline Request</span></button>
+                                                        </form>
+                                                    <?php endif; ?>
+                                                </div>
+                                            </div>
                                         </td>
                                     </tr>
                                 <?php endforeach; ?>
@@ -1623,24 +1904,90 @@ Safety: " : "") . $safety;
                         </table>
                     </div>
                 <?php endif; ?>
+                <form id="heqThumbUploadForm" method="post" action="<?= h($exercisesReturnUrl) ?>" enctype="multipart/form-data" style="display:none;">
+                    <?= csrf_field() ?>
+                    <input type="hidden" name="action" value="upload_home_equipment_thumb">
+                    <input type="hidden" name="equipment_key" id="heqThumbUploadKey" value="">
+                    <input type="file" name="thumb_file" id="heqThumbUploadInput" accept="image/png,image/jpeg,image/webp">
+                </form>
             </div>
         </dialog>
         <script>
+            function triggerHeqThumbUpload(eqKey) {
+                const keyEl = document.getElementById('heqThumbUploadKey');
+                const fileEl = document.getElementById('heqThumbUploadInput');
+                if (!keyEl || !fileEl) return;
+                keyEl.value = eqKey || '';
+                fileEl.value = '';
+                fileEl.onchange = function() {
+                    if (fileEl.files && fileEl.files.length > 0) {
+                        document.getElementById('heqThumbUploadForm').submit();
+                    }
+                };
+                fileEl.click();
+            }
             function openHomeEquipRequestsModal() {
                 const m = document.getElementById('homeEquipRequestsModal');
                 if (m) m.showModal();
             }
             function closeHomeEquipRequestsModal() {
+                closeAllHeqKebabs();
                 const m = document.getElementById('homeEquipRequestsModal');
                 if (m) m.close();
+            }
+            function closeAllHeqKebabs() {
+                document.querySelectorAll('.heq-kebab-menu.is-open').forEach(menu => menu.classList.remove('is-open'));
+                document.querySelectorAll('.heq-kebab-btn[aria-expanded="true"]').forEach(btn => btn.setAttribute('aria-expanded', 'false'));
+            }
+            function toggleHeqKebab(btn, ev) {
+                if (ev) ev.stopPropagation();
+                const cell = btn.closest('.heq-act-cell');
+                const menu = cell ? cell.querySelector('.heq-kebab-menu') : null;
+                if (!menu) return;
+                const wasOpen = menu.classList.contains('is-open');
+                closeAllHeqKebabs();
+                if (wasOpen) return;
+
+                menu.classList.add('is-open');
+                btn.setAttribute('aria-expanded', 'true');
+                const rect = btn.getBoundingClientRect();
+                const menuW = menu.offsetWidth || 175;
+                const menuH = menu.offsetHeight || 110;
+                const left = Math.max(12, Math.min(window.innerWidth - menuW - 12, rect.right - menuW));
+                const spaceBelow = window.innerHeight - rect.bottom;
+                const top = (spaceBelow < menuH + 12 && rect.top > menuH + 12)
+                    ? (rect.top - menuH - 6)
+                    : (rect.bottom + 6);
+                menu.style.left = left + 'px';
+                menu.style.top = top + 'px';
+            }
+            function openNewExerciseModalWithEquipment(equipmentName) {
+                closeHomeEquipRequestsModal();
+                if (typeof openNewExerciseModal === 'function') {
+                    openNewExerciseModal();
+                }
+                const eqInput = document.getElementById('exEquipment');
+                if (eqInput) {
+                    eqInput.value = equipmentName || '';
+                }
+                const gymSel = document.getElementById('exGymId');
+                if (gymSel) gymSel.value = '0';
+                const nameInput = document.getElementById('exName');
+                if (nameInput) nameInput.focus();
             }
             document.addEventListener('DOMContentLoaded', function() {
                 const m = document.getElementById('homeEquipRequestsModal');
                 if (m) {
                     m.addEventListener('click', function(e) {
-                        if (e.target === m) closeHomeEquipRequestsModal();
+                        if (e.target === m) {
+                            closeHomeEquipRequestsModal();
+                        } else if (!e.target.closest('.heq-kebab-menu') && !e.target.closest('.heq-kebab-btn')) {
+                            closeAllHeqKebabs();
+                        }
                     });
+                    m.addEventListener('close', closeAllHeqKebabs);
                 }
+                window.addEventListener('resize', closeAllHeqKebabs);
             });
         </script>
         <?php endif; ?>
@@ -1800,6 +2147,27 @@ Safety: " : "") . $safety;
                                             <span><?= h(ucwords((string)$ex['equipment'])) ?></span>
                                         </span>
                                     <?php endif; ?>
+                                    <?php
+                                    if ($user['role'] === 'platform_admin') {
+                                        if (!function_exists('classify_exercise_role')) {
+                                            require_once __DIR__ . '/../shared/workouts.php';
+                                        }
+                                        $resolvedRole = classify_exercise_role($ex);
+                                        $patternMap = function_exists('exercise_movement_pattern_options') ? exercise_movement_pattern_options() : [];
+                                        $resolvedPatLabel = $patternMap[$resolvedRole['pattern'] ?? ''] ?? ucwords(str_replace('_', ' ', (string)($resolvedRole['pattern'] ?? '')));
+                                        $resolvedPhaseLabel = (string)($resolvedRole['phase'] ?? 'Main Workout');
+                                        $isExplicitClass = (($resolvedRole['source'] ?? 'auto') === 'explicit');
+                                    ?>
+                                        <span class="ex-meta-tag" title="Resolved recommendation engine classification (<?= $isExplicitClass ? 'Explicit override' : 'Auto-detected' ?>)" style="<?= $isExplicitClass ? 'border-color: color-mix(in srgb, var(--lime) 45%, transparent); color: var(--lime);' : '' ?>">
+                                            <span><?= h($resolvedPatLabel) ?> &middot; <?= h($resolvedPhaseLabel) ?></span>
+                                            <span style="opacity:0.7; font-size:10px;">(<?= $isExplicitClass ? 'Explicit' : 'Auto' ?>)</span>
+                                        </span>
+                                        <?php if ((int)($ex['requires_equipment_familiarization'] ?? 0) === 1): ?>
+                                            <span class="ex-meta-tag" title="Requires member confirmation of prior safe-operation instruction" style="border-color: rgba(245, 158, 11, 0.45); color: #d97706;">
+                                                <span>Familiarization Req.</span>
+                                            </span>
+                                        <?php endif; ?>
+                                    <?php } ?>
                                 </div>
 
                                 <?php $descText = trim((string)($ex['description'] ?? '')); ?>
@@ -2076,7 +2444,11 @@ Safety: " : "") . $safety;
                         <select name="category" id="exCat" class="form-control" required style="height:42px;">
                             <option value="">-- Select Type --</option>
                             <option value="Strength">Strength</option>
+                            <option value="Core">Core</option>
                             <option value="Cardio">Cardio</option>
+                            <option value="Flexibility">Flexibility</option>
+                            <option value="Mobility">Mobility</option>
+                            <option value="Functional">Functional</option>
                             <option value="Powerlifting">Powerlifting</option>
                             <option value="Olympic Lifting">Olympic Lifting</option>
                             <option value="Plyometrics">Plyometrics</option>
@@ -2096,8 +2468,52 @@ Safety: " : "") . $safety;
                 <label><span class="label-title">Equipment</span>
                     <input type="text" name="equipment" id="exEquipment" class="form-control" placeholder="e.g. Barbell, Dumbbell, Cable Machine, Bodyweight">
                 </label>
+
+                <div style="padding: 12px 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel-soft); display: flex; flex-direction: column; gap: 10px;">
+                    <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+                        <span style="font-size: 12.5px; font-weight: 800; color: var(--ink); letter-spacing: 0.01em;">Exercise Classification</span>
+                        <span style="font-size: 11px; color: var(--muted);">Leave on Auto-detect unless overriding specialized movements</span>
+                    </div>
+                    <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">
+                        <label style="margin:0;"><span class="label-title">Movement Pattern</span>
+                            <select name="movement_pattern" id="exMovementPattern" class="form-control" style="height:40px;">
+                                <option value="">Auto-detect (Default)</option>
+                                <?php foreach ((function_exists('exercise_movement_pattern_options') ? exercise_movement_pattern_options() : []) as $patKey => $patLabel): ?>
+                                    <option value="<?= h($patKey) ?>"><?= h($patLabel) ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        </label>
+                        <label style="margin:0;"><span class="label-title">Workout Phase</span>
+                            <select name="workout_phase" id="exWorkoutPhase" class="form-control" style="height:40px;">
+                                <option value="">Auto-detect (Default)</option>
+                                <?php foreach ((function_exists('exercise_workout_phase_options') ? exercise_workout_phase_options() : []) as $phKey => $phLabel): ?>
+                                    <option value="<?= h($phKey) ?>"><?= h($phLabel) ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        </label>
+                    </div>
+                    <label style="display:flex; align-items:flex-start; gap:8px; margin:2px 0 0; cursor:pointer; user-select:none;">
+                        <input type="checkbox" name="requires_equipment_familiarization" id="exRequiresFam" value="1" style="margin-top:3px; width:15px; height:15px; accent-color:var(--lime); flex-shrink:0;">
+                        <span style="font-size:12px; color:var(--ink); line-height:1.4;">
+                            <strong>Requires Equipment Familiarization</strong>
+                            <span style="display:block; font-size:11px; color:var(--muted);">Exclude from self-guided home workouts until the member confirms prior safe-operation instruction for this equipment.</span>
+                        </span>
+                    </label>
+                </div>
                 
-                <label>Description <textarea name="description" id="exDesc" class="form-control" placeholder="Form cues or notes..." rows="3"></textarea></label>
+                <label>Description <textarea name="description" id="exDesc" class="form-control" placeholder="Step-by-step execution instructions and form cues..." rows="3"></textarea></label>
+
+                <label>Safety Notes <span style="color:var(--muted); font-size:12px;">(Required for Home Equipment activation readiness)</span>
+                    <textarea name="safety_notes" id="exSafetyNotes" class="form-control" placeholder="Key joint alignment, breathing, and control precautions..." rows="2"></textarea>
+                </label>
+
+                <label>Contraindications <span style="color:var(--muted); font-size:12px;">(Optional injury/condition precautions)</span>
+                    <input type="text" name="contraindications" id="exContraindications" class="form-control" placeholder="e.g. Acute lower-back pain, recent shoulder injury">
+                </label>
+
+                <label>Reference Source <span style="color:var(--muted); font-size:12px;">(Required for Home Equipment activation readiness)</span>
+                    <input type="text" name="reference_source" id="exReferenceSource" class="form-control" placeholder="e.g. ACSM's Guidelines for Exercise Testing and Prescription (11th ed., 2021)">
+                </label>
                 
                 <label>Upload Animation File <span style="color:var(--muted); font-size:12px;">(MP4, WebM, GIF, WebP - Max 15MB)</span>
                     <input type="file" name="animation" id="exAnimation" class="form-control" accept="video/mp4,video/webm,image/gif,image/webp">
@@ -2121,13 +2537,26 @@ Safety: " : "") . $safety;
                     </div>
                 </div>
 
-                <button type="submit" class="btn btn-primary" style="margin-top:8px;">Save Exercise</button>
+                <div style="display:flex; flex-wrap:wrap; gap:10px; margin-top:8px;">
+                    <button type="submit" class="btn btn-primary" style="flex:1 1 180px;">Save Exercise</button>
+                    <button type="submit" id="exSaveAndAddBtn" name="save_and_add" value="1" class="btn btn-secondary" title="Save this exercise and immediately open a new form with the same equipment pre-filled">Save &amp; Add Another</button>
+                </div>
             </form>
         </div>
     </dialog>
 
     <script>
     document.addEventListener('DOMContentLoaded', function() {
+        const urlParams = new URLSearchParams(window.location.search);
+        const prefillEquip = urlParams.get('prefill_equip');
+        if (prefillEquip) {
+            urlParams.delete('prefill_equip');
+            const cleanQs = urlParams.toString();
+            window.history.replaceState({}, '', window.location.pathname + (cleanQs ? '?' + cleanQs : ''));
+            if (typeof openNewExerciseModalWithEquipment === 'function') {
+                openNewExerciseModalWithEquipment(prefillEquip);
+            }
+        }
         const exNameInput = document.getElementById('exName');
         if (exNameInput) {
             exNameInput.addEventListener('input', checkExerciseDuplicate);
@@ -2380,6 +2809,8 @@ Safety: " : "") . $safety;
         if (document.getElementById('exMuscle')) document.getElementById('exMuscle').value = '';
         if (document.getElementById('exDifficulty')) document.getElementById('exDifficulty').value = '1';
         if (document.getElementById('exGymId')) document.getElementById('exGymId').value = '0';
+        const saveAddBtn = document.getElementById('exSaveAndAddBtn');
+        if (saveAddBtn) saveAddBtn.style.display = '';
         document.getElementById('exModalTitle').innerText = 'Add New Exercise';
         document.getElementById('exCurrentAnimContainer').style.display = 'none';
         document.getElementById('exPreviewVideo').style.display = 'none';
@@ -2392,6 +2823,8 @@ Safety: " : "") . $safety;
         document.getElementById('exForm').reset();
         document.getElementById('exFormAction').value = 'edit';
         document.getElementById('exModalTitle').innerText = 'Edit Exercise';
+        const saveAddBtn = document.getElementById('exSaveAndAddBtn');
+        if (saveAddBtn) saveAddBtn.style.display = 'none';
         
         document.getElementById('exFormId').value = ex.exercise_id;
         document.getElementById('exName').value = ex.name;
@@ -2402,6 +2835,12 @@ Safety: " : "") . $safety;
         }
         document.getElementById('exEquipment').value = ex.equipment || '';
         document.getElementById('exDesc').value = ex.description || '';
+        if (document.getElementById('exSafetyNotes')) document.getElementById('exSafetyNotes').value = ex.safety_notes || '';
+        if (document.getElementById('exContraindications')) document.getElementById('exContraindications').value = ex.contraindications || '';
+        if (document.getElementById('exReferenceSource')) document.getElementById('exReferenceSource').value = ex.reference_source || '';
+        if (document.getElementById('exMovementPattern')) document.getElementById('exMovementPattern').value = ex.movement_pattern || '';
+        if (document.getElementById('exWorkoutPhase')) document.getElementById('exWorkoutPhase').value = ex.workout_phase || '';
+        if (document.getElementById('exRequiresFam')) document.getElementById('exRequiresFam').checked = Number(ex.requires_equipment_familiarization || 0) === 1;
         
         var gymIdSelect = document.getElementById('exGymId');
         if (gymIdSelect) {

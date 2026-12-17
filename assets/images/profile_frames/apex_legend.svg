@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" fill="none">
+  <defs>
+    <linearGradient id="axRing" x1="12" y1="8" x2="108" y2="112" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#a7f3d0"/>
+      <stop offset="35%" stop-color="#34d399"/>
+      <stop offset="70%" stop-color="#059669"/>
+      <stop offset="100%" stop-color="#5eead4"/>
+    </linearGradient>
+    <linearGradient id="axCrest" x1="60" y1="2" x2="60" y2="118" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ecfdf5"/>
+      <stop offset="45%" stop-color="#34d399"/>
+      <stop offset="100%" stop-color="#047857"/>
+    </linearGradient>
+    <filter id="axGlow" x="-15%" y="-15%" width="130%" height="130%">
+      <feGaussianBlur stdDeviation="1.6" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+  <!-- Subtle emerald outer halo -->
+  <circle cx="60" cy="60" r="51.5" stroke="#34d399" stroke-opacity="0.32" stroke-width="1.8" filter="url(#axGlow)"/>
+  <!-- Radiant side wing blades -->
+  <path d="M11 64 C5 50, 7 37, 14 27 C15 39, 17 47, 20 55 Z" fill="url(#axCrest)" stroke="#065f46" stroke-width="0.8"/>
+  <path d="M14 79 C7 69, 7 58, 12 49 C14 58, 17 65, 22 72 Z" fill="url(#axCrest)" stroke="#065f46" stroke-width="0.8"/>
+  <path d="M109 64 C115 50, 113 37, 106 27 C105 39, 103 47, 100 55 Z" fill="url(#axCrest)" stroke="#065f46" stroke-width="0.8"/>
+  <path d="M106 79 C113 69, 113 58, 108 49 C106 58, 103 65, 98 72 Z" fill="url(#axCrest)" stroke="#065f46" stroke-width="0.8"/>
+  <!-- Primary emerald-teal metallic ring -->
+  <circle cx="60" cy="60" r="46.5" stroke="url(#axRing)" stroke-width="5.6" filter="url(#axGlow)"/>
+  <circle cx="60" cy="60" r="43" stroke="#064e3b" stroke-opacity="0.7" stroke-width="1.1"/>
+  <!-- Top elite crown -->
+  <path d="M45 16 L41 5 L52 11 L60 1.5 L68 11 L79 5 L75 16 Z" fill="url(#axCrest)" stroke="#065f46" stroke-width="1" stroke-linejoin="round"/>
+  <!-- Side diamond facets -->
+  <polygon points="10,60 15.5,55.5 21,60 15.5,64.5" fill="#ecfdf5" stroke="#047857" stroke-width="0.8"/>
+  <polygon points="110,60 104.5,64.5 99,60 104.5,55.5" fill="#ecfdf5" stroke="#047857" stroke-width="0.8"/>
+  <!-- Bottom apex emerald gem -->
+  <polygon points="60,118.5 51,107 60,99.5 69,107" fill="url(#axCrest)" stroke="#064e3b" stroke-width="1"/>
+  <polygon points="60,113.5 55.5,107 60,103.5 64.5,107" fill="#d1fae5"/>
+</svg>

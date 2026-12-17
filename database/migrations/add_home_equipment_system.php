@@ -65,14 +65,45 @@ function migrate_home_equipment_system(?PDO $pdo = null): array
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
     ");
 
-    // 2. Add nullable safety/provenance metadata columns to exercises
+    // 1c. Create dynamic home_equipment_catalog table (for admin-activated home equipment items)
+    $pdo->exec("
+        CREATE TABLE IF NOT EXISTS home_equipment_catalog (
+            equipment_key VARCHAR(40) NOT NULL PRIMARY KEY,
+            display_name VARCHAR(80) NOT NULL,
+            aliases_json TEXT DEFAULT NULL,
+            is_active TINYINT(1) NOT NULL DEFAULT 1,
+            activated_by INT UNSIGNED DEFAULT NULL,
+            activated_at TIMESTAMP NULL DEFAULT NULL,
+            deactivated_at TIMESTAMP NULL DEFAULT NULL,
+            created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            UNIQUE KEY uq_home_eq_cat_display (display_name),
+            INDEX idx_home_eq_cat_active (is_active)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+    ");
+
+    // 1d. Create separate member_equipment_familiarization table (ownership never implies familiarization)
+    $pdo->exec("
+        CREATE TABLE IF NOT EXISTS member_equipment_familiarization (
+            user_id INT UNSIGNED NOT NULL,
+            equipment_key VARCHAR(40) NOT NULL,
+            confirmed_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (user_id, equipment_key),
+            INDEX idx_mem_eq_fam_key (equipment_key)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+    ");
+
+    // 2. Add nullable safety, classification override, & familiarization metadata columns to exercises
     $colCheckStmt = $pdo->prepare(
         "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'exercises' AND COLUMN_NAME = ?"
     );
     $columnsToAdd = [
-        'safety_notes'      => 'ALTER TABLE exercises ADD COLUMN safety_notes TEXT DEFAULT NULL AFTER description',
-        'contraindications' => 'ALTER TABLE exercises ADD COLUMN contraindications TEXT DEFAULT NULL AFTER safety_notes',
-        'reference_source'  => 'ALTER TABLE exercises ADD COLUMN reference_source VARCHAR(255) DEFAULT NULL AFTER contraindications',
+        'safety_notes'                       => 'ALTER TABLE exercises ADD COLUMN safety_notes TEXT DEFAULT NULL AFTER description',
+        'contraindications'                  => 'ALTER TABLE exercises ADD COLUMN contraindications TEXT DEFAULT NULL AFTER safety_notes',
+        'reference_source'                   => 'ALTER TABLE exercises ADD COLUMN reference_source VARCHAR(255) DEFAULT NULL AFTER contraindications',
+        'movement_pattern'                   => 'ALTER TABLE exercises ADD COLUMN movement_pattern VARCHAR(32) DEFAULT NULL AFTER reference_source',
+        'workout_phase'                      => 'ALTER TABLE exercises ADD COLUMN workout_phase VARCHAR(40) DEFAULT NULL AFTER movement_pattern',
+        'requires_equipment_familiarization' => 'ALTER TABLE exercises ADD COLUMN requires_equipment_familiarization TINYINT(1) NOT NULL DEFAULT 0 AFTER workout_phase',
     ];
     foreach ($columnsToAdd as $colName => $ddl) {
         $colCheckStmt->execute([$colName]);
@@ -1199,6 +1230,29 @@ function migrate_home_equipment_system(?PDO $pdo = null): array
     );
     foreach ($detailedDescriptions as $exName => $betterDesc) {
         $descUpd->execute([$betterDesc, $exName]);
+    }
+
+    // 7. Backfill explicit movement_pattern / workout_phase for audited specialized exercises
+    //    that would otherwise fall into generic 'isolation', and flag technical Olympic / KB moves
+    //    as requiring equipment familiarization (only when NULL / 0 so admin overrides are preserved).
+    $explicitClassBackfill = [
+        'Mat Side-Lying Clamshells' => ['hip_dominant', 'Main Workout', 0],
+        'Dumbbell farmer\'s walk'   => ['core', 'Main Workout', 0],
+        'Weight Plate Halo'         => ['core', 'Main Workout', 0],
+        'Kettlebell Turkish Get-Up' => ['core', 'Main Workout', 1],
+        'Power Snatch'              => ['hip_dominant', 'Main Workout', 1],
+        'Clean and press'           => ['upper_push', 'Main Workout', 1],
+        'Axle Clean And Press'      => ['upper_push', 'Main Workout', 1],
+    ];
+    $classBackfillStmt = $pdo->prepare(
+        "UPDATE exercises
+         SET movement_pattern = COALESCE(movement_pattern, ?),
+             workout_phase = COALESCE(workout_phase, ?),
+             requires_equipment_familiarization = GREATEST(requires_equipment_familiarization, ?)
+         WHERE gym_id = 0 AND LOWER(TRIM(name)) = LOWER(?)"
+    );
+    foreach ($explicitClassBackfill as $exName => [$pat, $ph, $reqFam]) {
+        $classBackfillStmt->execute([$pat, $ph, $reqFam, $exName]);
     }
 
     return $stats;

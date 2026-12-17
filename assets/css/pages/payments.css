@@ -237,9 +237,9 @@
 }
 
 [data-theme="light"] .user-cell .avatar {
-    background: #dcfce7;
-    color: #15803d;
-    border-color: #bbf7d0;
+    background: color-mix(in srgb, var(--lime) 14%, #ffffff);
+    color: color-mix(in srgb, var(--lime) 72%, #0f172a);
+    border-color: color-mix(in srgb, var(--lime) 38%, transparent);
 }
 
 .user-name-wrap {

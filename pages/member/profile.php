@@ -137,6 +137,10 @@ function profile_page(): void
             ORDER BY m.end_date DESC LIMIT 1
         ")->fetch();
     }
+    $memberFrameCollection = ($is_member && function_exists('get_member_frame_collection'))
+        ? get_member_frame_collection((int) $user['user_id'])
+        : null;
+    $heroEquippedFrame = $memberFrameCollection['equipped_frame'] ?? null;
 ?>
     <link rel="stylesheet" href="<?= h(asset_url('css/pages/profile.css')) ?>">
     <?php render_skeleton_profile(); ?>
@@ -146,11 +150,21 @@ function profile_page(): void
         <div class="settings-hero live-animated-banner<?= ($user['role'] === 'gym_owner' && !empty($ownerGym['cover_image_url'])) ? ' has-gym-cover' : '' ?>">
             <div class="settings-hero-bg<?= ($user['role'] === 'gym_owner' && !empty($ownerGym['cover_image_url'])) ? ' has-gym-cover' : '' ?>" <?php if ($user['role'] === 'gym_owner' && !empty($ownerGym['cover_image_url'])): ?> style="background-image: linear-gradient(90deg, rgba(7, 10, 15, 0.88) 0%, rgba(7, 10, 15, 0.64) 48%, rgba(7, 10, 15, 0.42) 100%), url('<?= h(upload_url($ownerGym['cover_image_url'])) ?>');" <?php endif; ?>></div>
             <div class="settings-hero-content">
-                <div class="settings-hero-avatar">
+                <div class="settings-hero-avatar<?= $heroEquippedFrame ? ' has-profile-frame' : '' ?>" id="profileHeroAvatarWrap"<?= $heroEquippedFrame ? ' data-frame-slug="' . h($heroEquippedFrame['slug']) . '"' : '' ?>>
                     <?php if (!empty($user['profile_picture'])): ?>
                         <img src="<?= h(upload_url($user['profile_picture'])) ?>" alt="Profile picture" loading="lazy" decoding="async">
                     <?php else: ?>
                         <span class="settings-hero-initials"><?= h(initials($user)) ?></span>
+                    <?php endif; ?>
+                    <?php if ($is_member): ?>
+                        <img
+                            id="profileHeroFrameOverlay"
+                            src="<?= $heroEquippedFrame ? h($heroEquippedFrame['asset_path']) : '' ?>"
+                            alt=""
+                            class="settings-hero-frame-overlay"
+                            aria-hidden="true"
+                            style="<?= $heroEquippedFrame ? '' : 'display:none;' ?>"
+                        >
                     <?php endif; ?>
                     <button type="button" class="settings-avatar-edit" onclick="document.getElementById('accountModal').showModal()" title="Edit profile">
                         <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
@@ -197,6 +211,13 @@ function profile_page(): void
                         <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
                     </svg>
                     Physical Profile
+                </button>
+                <button class="settings-tab" data-tab="frames">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <circle cx="12" cy="12" r="9" />
+                        <path d="M12 3l2.2 4.5L19 8.2l-3.5 3.4.8 4.9L12 14.2l-4.3 2.3.8-4.9L5 8.2l4.8-.7Z" />
+                    </svg>
+                    Profile Frames
                 </button>
             <?php endif; ?>
             <?php if ($user['role'] === 'platform_admin'): ?>
@@ -748,10 +769,14 @@ function profile_page(): void
                             background: color-mix(in srgb, var(--lime, #84cc16) 8%, var(--panel, #ffffff));
                             border: 1px solid color-mix(in srgb, var(--lime, #84cc16) 30%, var(--line, #e2e8f0));
                             display: flex;
+                            flex-direction: column;
+                            gap: 4px;
+                        }
+                        .phys-goal-hero-top {
+                            display: flex;
                             align-items: center;
                             justify-content: space-between;
-                            gap: 12px;
-                            flex-wrap: wrap;
+                            gap: 10px;
                         }
                         .phys-goal-hero-label {
                             display: block;
@@ -760,7 +785,7 @@ function profile_page(): void
                             letter-spacing: 0.06em;
                             text-transform: uppercase;
                             color: var(--muted, #64748b);
-                            margin-bottom: 3px;
+                            margin: 0;
                         }
                         .phys-goal-hero-val {
                             font-size: 1.15rem;
@@ -772,10 +797,12 @@ function profile_page(): void
                             font-weight: 700;
                             text-transform: uppercase;
                             letter-spacing: 0.05em;
-                            padding: 4px 10px;
+                            padding: 3px 9px;
                             border-radius: 999px;
                             background: color-mix(in srgb, var(--lime, #84cc16) 18%, transparent);
                             color: #4d7c0f;
+                            white-space: nowrap;
+                            flex-shrink: 0;
                         }
                         [data-theme="dark"] .phys-goal-tag { color: var(--lime, #a3e635); }
 
@@ -1061,11 +1088,11 @@ function profile_page(): void
                                 </div>
 
                                 <div class="phys-goal-hero">
-                                    <div>
+                                    <div class="phys-goal-hero-top">
                                         <span class="phys-goal-hero-label">Primary Goal</span>
-                                        <span class="phys-goal-hero-val"><?= h(!empty($profile['primary_goal']) ? ucwords(str_replace('_', ' ', (string)$profile['primary_goal'])) : '—') ?></span>
+                                        <span class="phys-goal-tag">Active Focus</span>
                                     </div>
-                                    <span class="phys-goal-tag">Active Focus</span>
+                                    <span class="phys-goal-hero-val"><?= h(!empty($profile['primary_goal']) ? ucwords(str_replace('_', ' ', (string)$profile['primary_goal'])) : '—') ?></span>
                                 </div>
 
                                 <div class="phys-goal-subgrid">
@@ -1150,6 +1177,12 @@ function profile_page(): void
                                     $profHomeCatalog = home_equipment_catalog();
                                     $profHomeLabels = format_home_equipment_labels($profHomeEquipList);
                                     $profPendingReqs = get_member_home_equipment_requests((int) $user['user_id']);
+                                    $profFamRequiredKeys = function_exists('get_equipment_keys_requiring_familiarization')
+                                        ? get_equipment_keys_requiring_familiarization()
+                                        : [];
+                                    $profFamConfirmedKeys = function_exists('get_member_equipment_familiarization')
+                                        ? get_member_equipment_familiarization((int) $user['user_id'])
+                                        : [];
                                 ?>
                                 <style>
                                     .prof-home-equip-row {
@@ -1697,6 +1730,27 @@ function profile_page(): void
                                                     <?php endforeach; ?>
                                                 </div>
                                             </div>
+                                            <?php if (!empty($profFamRequiredKeys)): ?>
+                                            <input type="hidden" name="equipment_familiarization_submitted" value="1">
+                                            <div id="prof-home-equip-fam-wrap" style="margin-top: 12px; padding: 11px 13px; border-radius: 10px; border: 1px solid rgba(245, 158, 11, 0.35); background: rgba(245, 158, 11, 0.06);">
+                                                <div style="font-size: 12px; font-weight: 800; color: var(--ink); margin-bottom: 4px;">Equipment Safe-Use Familiarization (Optional Confirmation)</div>
+                                                <p style="margin: 0 0 8px 0; font-size: 11.5px; color: var(--muted); line-height: 1.45;">
+                                                    Some specialized exercises require prior instruction in safe equipment operation. Selecting equipment above does <strong>not</strong> automatically confirm familiarization. Self-reported familiarization is not a professional competency assessment.
+                                                </p>
+                                                <div style="display: flex; flex-direction: column; gap: 6px;">
+                                                    <?php foreach ($profFamRequiredKeys as $famKey):
+                                                        if (!isset($profHomeCatalog[$famKey])) continue;
+                                                        $famLabel = $profHomeCatalog[$famKey];
+                                                        $famChecked = in_array($famKey, $profFamConfirmedKeys, true);
+                                                    ?>
+                                                        <label class="prof-fam-row" data-fam-key="<?= h($famKey) ?>" style="display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ink); cursor: pointer;">
+                                                            <input type="checkbox" name="equipment_familiarization[]" value="<?= h($famKey) ?>" class="prof-fam-cb" <?= $famChecked ? 'checked' : '' ?> style="width: 14px; height: 14px; accent-color: var(--lime, #65a30d); flex-shrink: 0;">
+                                                            <span>I have prior instruction in safely operating <strong><?= h($famLabel) ?></strong></span>
+                                                        </label>
+                                                    <?php endforeach; ?>
+                                                </div>
+                                            </div>
+                                            <?php endif; ?>
                                             <div class="prof-home-equip-actions">
                                                 <span class="prof-home-equip-note">Saving changes automatically refreshes your self-guided workout plan while keeping completed logs intact.</span>
                                                 <div class="prof-home-equip-btns">
@@ -1953,6 +2007,306 @@ function profile_page(): void
                     </div>
                 </div>
             </div>
+
+            <!-- Tab: Profile Frames Collection -->
+            <?php if ($memberFrameCollection):
+                $pfFrames = $memberFrameCollection['frames'];
+                $pfUnlocked = (int) $memberFrameCollection['unlocked_count'];
+                $pfTotal = max(1, (int) $memberFrameCollection['total_count']);
+                $pfPct = (int) round(($pfUnlocked / $pfTotal) * 100);
+                $pfEquipped = $memberFrameCollection['equipped_frame'];
+                $pfEquippedId = $memberFrameCollection['equipped_frame_id'];
+                $pfTier = (int) $memberFrameCollection['tier'];
+                $pfTierName = (string) $memberFrameCollection['tier_name'];
+                $pfTotalDone = (int) $memberFrameCollection['total_completed'];
+                $pfAvatarSrc = !empty($user['profile_picture']) ? upload_url($user['profile_picture'], 'uploads') : '';
+                $pfIni = initials($user);
+            ?>
+            <div class="settings-panel" data-panel="frames">
+                <section class="settings-section pfc-card">
+                    <div class="settings-section-header">
+                        <div>
+                            <h2 class="settings-section-title">Profile Frames</h2>
+                            <p class="settings-section-desc">Personalize your profile with collectible rewards earned through workout milestones. Equipping a frame is purely cosmetic and never changes your actual fitness tier or leaderboard rank.</p>
+                        </div>
+                    </div>
+
+                    <!-- Live Avatar Preview Stage -->
+                    <div class="pfc-preview-stage">
+                        <div class="ft-framed-avatar ft-framed-xl" id="pfcLiveAvatarWrap"<?= $pfEquipped ? ' data-frame-slug="' . h($pfEquipped['slug']) . '"' : '' ?>>
+                            <?php if ($pfAvatarSrc): ?>
+                                <img src="<?= h($pfAvatarSrc) ?>" alt="<?= h($pfIni) ?>" class="avatar xl" style="object-fit:cover;width:76px;height:76px;border-radius:50%;">
+                            <?php else: ?>
+                                <span class="avatar xl" style="width:76px;height:76px;border-radius:50%;font-size:24px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;"><?= h($pfIni) ?></span>
+                            <?php endif; ?>
+                            <img
+                                id="pfcLiveFrameImg"
+                                src="<?= $pfEquipped ? h($pfEquipped['asset_path']) : '' ?>"
+                                alt=""
+                                class="ft-avatar-frame-overlay"
+                                aria-hidden="true"
+                                style="<?= $pfEquipped ? '' : 'display:none;' ?>"
+                            >
+                        </div>
+                        <div class="pfc-preview-name"><?= h($user['first_name'] . ' ' . $user['last_name']) ?></div>
+                        <div class="pfc-preview-tier">
+                            <?= h($pfTierName) ?> &middot; Tier <?= $pfTier ?>
+                            <span class="pfc-preview-count">(<?= number_format($pfTotalDone) ?> completed exercise<?= $pfTotalDone === 1 ? '' : 's' ?>)</span>
+                        </div>
+                        <div class="pfc-preview-sub" id="pfcPreviewSub">
+                            <?= $pfEquipped ? h($pfEquipped['name'] . ' frame equipped') : 'No frame equipped' ?>
+                        </div>
+                    </div>
+
+                    <!-- Collection Progress Bar -->
+                    <div class="pfc-progress-wrap">
+                        <div class="pfc-progress-head">
+                            <span class="pfc-progress-label">Your collection</span>
+                            <span class="pfc-progress-stat"><?= $pfUnlocked ?> of <?= $pfTotal ?> frames unlocked</span>
+                        </div>
+                        <div class="pfc-progress-track" role="progressbar" aria-valuenow="<?= $pfUnlocked ?>" aria-valuemin="0" aria-valuemax="<?= $pfTotal ?>">
+                            <div class="pfc-progress-fill" style="width: <?= $pfPct ?>%;"></div>
+                        </div>
+                    </div>
+
+                    <!-- 6-Frame Responsive Grid -->
+                    <div class="pfc-grid" id="pfcGrid">
+                        <?php foreach ($pfFrames as $fr):
+                            $fId = (int) $fr['frame_id'];
+                            $isUnl = (bool) $fr['unlocked'];
+                            $isEq = (bool) $fr['equipped'];
+                            $isSelected = ($pfEquippedId !== null && $pfEquippedId === $fId);
+                        ?>
+                            <button
+                                type="button"
+                                class="pfc-item<?= $isUnl ? ' is-unlocked' : ' is-locked' ?><?= $isEq ? ' is-equipped' : '' ?><?= $isSelected ? ' is-selected' : '' ?>"
+                                data-frame-id="<?= $fId ?>"
+                                data-frame-slug="<?= h($fr['slug']) ?>"
+                                data-frame-name="<?= h($fr['name']) ?>"
+                                data-frame-asset="<?= h($fr['asset_path']) ?>"
+                                data-frame-accent="<?= h($fr['accent_color']) ?>"
+                                data-frame-unlocked="<?= $isUnl ? '1' : '0' ?>"
+                                data-frame-equipped="<?= $isEq ? '1' : '0' ?>"
+                                data-frame-required="<?= (int) $fr['required_exercises'] ?>"
+                                style="--frame-accent: <?= h($fr['accent_color']) ?>;"
+                                title="<?= h($fr['description'] ?: $fr['name']) ?>"
+                            >
+                                <span class="pfc-item-thumb">
+                                    <?php if ($isUnl): ?>
+                                        <span class="ft-framed-avatar ft-framed-large" data-frame-slug="<?= h($fr['slug']) ?>">
+                                            <?php if ($pfAvatarSrc): ?>
+                                                <img src="<?= h($pfAvatarSrc) ?>" alt="" class="avatar large" style="object-fit:cover;width:48px;height:48px;border-radius:50%;">
+                                            <?php else: ?>
+                                                <span class="avatar large" style="width:48px;height:48px;border-radius:50%;font-size:15px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;"><?= h($pfIni) ?></span>
+                                            <?php endif; ?>
+                                            <img src="<?= h($fr['asset_path']) ?>" alt="" class="ft-avatar-frame-overlay" aria-hidden="true" loading="lazy" decoding="async">
+                                        </span>
+                                    <?php else: ?>
+                                        <span class="ft-framed-avatar ft-framed-large pfc-locked-thumb">
+                                            <span class="avatar large pfc-lock-circle" style="width:48px;height:48px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;">
+                                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                                            </span>
+                                            <img src="<?= h($fr['asset_path']) ?>" alt="" class="ft-avatar-frame-overlay" aria-hidden="true" loading="lazy" decoding="async">
+                                        </span>
+                                    <?php endif; ?>
+                                </span>
+                                <span class="pfc-item-name"><?= h($fr['name']) ?></span>
+                                <span class="pfc-item-meta">
+                                    <?php if ($isEq): ?>
+                                        <span class="pfc-status-equipped">&#10003; Equipped</span>
+                                    <?php elseif ($isUnl): ?>
+                                        <span class="pfc-status-unlocked">Unlocked</span>
+                                    <?php else: ?>
+                                        <span class="pfc-status-locked"><?= (int) $fr['required_exercises'] ?> exercises</span>
+                                    <?php endif; ?>
+                                </span>
+                            </button>
+                        <?php endforeach; ?>
+                    </div>
+
+                    <!-- Equip / Unequip Actions -->
+                    <div class="pfc-actions">
+                        <button type="button" id="pfcEquipBtn" class="btn-primary pfc-equip-btn" <?= $pfEquipped ? 'disabled' : 'disabled' ?>>
+                            <?= $pfEquipped ? 'Currently equipped' : 'Select an unlocked frame to equip' ?>
+                        </button>
+                        <button type="button" id="pfcUnequipBtn" class="pfc-unequip-btn" <?= $pfEquipped ? '' : 'disabled' ?>>
+                            Use no frame
+                        </button>
+                    </div>
+                </section>
+            </div>
+            <script>
+            (function() {
+                const grid = document.getElementById('pfcGrid');
+                if (!grid) return;
+                const cards = Array.from(grid.querySelectorAll('.pfc-item'));
+                const liveWrap = document.getElementById('pfcLiveAvatarWrap');
+                const liveImg = document.getElementById('pfcLiveFrameImg');
+                const previewSub = document.getElementById('pfcPreviewSub');
+                const equipBtn = document.getElementById('pfcEquipBtn');
+                const unequipBtn = document.getElementById('pfcUnequipBtn');
+                const csrfToken = <?= json_encode(csrf_token()) ?>;
+
+                let equippedId = <?= json_encode($pfEquippedId ? (int) $pfEquippedId : null) ?>;
+                let selectedCard = cards.find(c => Number(c.dataset.frameId) === Number(equippedId)) || null;
+
+                function refreshButtons() {
+                    if (!selectedCard) {
+                        equipBtn.disabled = true;
+                        equipBtn.textContent = equippedId ? 'Currently equipped' : 'Select an unlocked frame to equip';
+                    } else {
+                        const fid = Number(selectedCard.dataset.frameId);
+                        const fname = selectedCard.dataset.frameName || 'Frame';
+                        const isUnlocked = selectedCard.dataset.frameUnlocked === '1';
+                        const reqEx = Number(selectedCard.dataset.frameRequired || 0);
+                        if (!isUnlocked) {
+                            equipBtn.disabled = true;
+                            equipBtn.textContent = 'Locked — Complete ' + reqEx + ' exercises to unlock';
+                        } else if (fid === Number(equippedId)) {
+                            equipBtn.disabled = true;
+                            equipBtn.textContent = 'Currently equipped';
+                        } else {
+                            equipBtn.disabled = false;
+                            equipBtn.textContent = 'Equip ' + fname;
+                        }
+                    }
+                    if (unequipBtn) unequipBtn.disabled = !equippedId;
+                }
+
+                function selectCard(card) {
+                    cards.forEach(c => c.classList.remove('is-selected'));
+                    card.classList.add('is-selected');
+                    selectedCard = card;
+                    const asset = card.dataset.frameAsset || '';
+                    const slug = card.dataset.frameSlug || '';
+                    const fname = card.dataset.frameName || 'Frame';
+                    const isUnlocked = card.dataset.frameUnlocked === '1';
+                    const fid = Number(card.dataset.frameId);
+                    if (liveWrap) {
+                        if (slug) liveWrap.setAttribute('data-frame-slug', slug);
+                        else liveWrap.removeAttribute('data-frame-slug');
+                    }
+                    if (liveImg) {
+                        liveImg.src = asset;
+                        liveImg.style.display = asset ? '' : 'none';
+                    }
+                    if (previewSub) {
+                        if (fid === Number(equippedId)) {
+                            previewSub.textContent = fname + ' frame equipped';
+                        } else if (isUnlocked) {
+                            previewSub.textContent = fname + ' frame preview';
+                        } else {
+                            previewSub.textContent = fname + ' frame preview (Locked • ' + card.dataset.frameRequired + ' exercises)';
+                        }
+                    }
+                    refreshButtons();
+                }
+
+                cards.forEach(card => {
+                    card.addEventListener('click', () => selectCard(card));
+                });
+
+                function applyEquipState(newFrame) {
+                    equippedId = newFrame ? Number(newFrame.frame_id) : null;
+                    cards.forEach(c => {
+                        const fid = Number(c.dataset.frameId);
+                        const isEq = (equippedId !== null && fid === equippedId);
+                        c.dataset.frameEquipped = isEq ? '1' : '0';
+                        c.classList.toggle('is-equipped', isEq);
+                        const meta = c.querySelector('.pfc-item-meta');
+                        if (meta) {
+                            if (isEq) {
+                                meta.innerHTML = '<span class="pfc-status-equipped">&#10003; Equipped</span>';
+                            } else if (c.dataset.frameUnlocked === '1') {
+                                meta.innerHTML = '<span class="pfc-status-unlocked">Unlocked</span>';
+                            } else {
+                                meta.innerHTML = '<span class="pfc-status-locked">' + c.dataset.frameRequired + ' exercises</span>';
+                            }
+                        }
+                    });
+                    const heroOverlay = document.getElementById('profileHeroFrameOverlay');
+                    const heroWrap = document.getElementById('profileHeroAvatarWrap');
+                    if (heroOverlay) {
+                        heroOverlay.src = newFrame ? newFrame.asset_path : '';
+                        heroOverlay.style.display = newFrame ? '' : 'none';
+                    }
+                    if (heroWrap) {
+                        heroWrap.classList.toggle('has-profile-frame', Boolean(newFrame));
+                        if (newFrame && newFrame.slug) heroWrap.setAttribute('data-frame-slug', newFrame.slug);
+                        else heroWrap.removeAttribute('data-frame-slug');
+                    }
+                    if (liveWrap) {
+                        if (newFrame && newFrame.slug) liveWrap.setAttribute('data-frame-slug', newFrame.slug);
+                        else liveWrap.removeAttribute('data-frame-slug');
+                    }
+                    if (!newFrame && liveImg) {
+                        liveImg.src = '';
+                        liveImg.style.display = 'none';
+                        if (previewSub) previewSub.textContent = 'No frame equipped';
+                        cards.forEach(c => c.classList.remove('is-selected'));
+                        selectedCard = null;
+                    } else if (newFrame && previewSub) {
+                        previewSub.textContent = newFrame.name + ' frame equipped';
+                    }
+                    refreshButtons();
+                }
+
+                async function submitFrameChoice(targetFrameId) {
+                    equipBtn.disabled = true;
+                    if (unequipBtn) unequipBtn.disabled = true;
+                    try {
+                        const body = new URLSearchParams();
+                        body.set('csrf_token', csrfToken);
+                        body.set('action', 'equip');
+                        body.set('frame_id', targetFrameId ? String(targetFrameId) : '0');
+                        const resp = await fetch('index.php?page=profile_frame_api', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                            body: body.toString()
+                        });
+                        const data = await resp.json();
+                        if (!data || !data.ok) {
+                            if (window.Swal) {
+                                Swal.fire({ icon: 'error', title: 'Could not update frame', text: (data && data.error) || 'Please try again.' });
+                            }
+                            refreshButtons();
+                            return;
+                        }
+                        applyEquipState(data.equipped_frame || null);
+                        if (window.Swal) {
+                            Swal.fire({
+                                toast: true,
+                                position: 'top-end',
+                                icon: 'success',
+                                title: data.message || 'Profile frame updated!',
+                                showConfirmButton: false,
+                                timer: 2400
+                            });
+                        }
+                    } catch (e) {
+                        if (window.Swal) {
+                            Swal.fire({ icon: 'error', title: 'Network Error', text: 'Could not save frame selection.' });
+                        }
+                        refreshButtons();
+                    }
+                }
+
+                if (equipBtn) {
+                    equipBtn.addEventListener('click', () => {
+                        if (!selectedCard || selectedCard.dataset.frameUnlocked !== '1') return;
+                        submitFrameChoice(Number(selectedCard.dataset.frameId));
+                    });
+                }
+                if (unequipBtn) {
+                    unequipBtn.addEventListener('click', () => {
+                        submitFrameChoice(0);
+                    });
+                }
+
+                refreshButtons();
+            })();
+            </script>
+            <?php endif; ?>
         <?php endif; ?>
 
         <?php if ($user['role'] === 'platform_admin'): ?>

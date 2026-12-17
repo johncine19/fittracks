@@ -259,7 +259,9 @@ function _normalize_home_equipment_token(string $rawToken): ?string
         'exercise mat', 'yoga mat', 'fitness mat', 'mat' => 'exercise_mat',
         'stationary bike', 'exercise bike', 'spin bike', 'indoor bike' => 'stationary_bike',
         'treadmill' => 'treadmill',
-        default => null,
+        default => function_exists('home_equipment_match_dynamic_token')
+            ? home_equipment_match_dynamic_token($t)
+            : null,
     };
 }
 
@@ -335,8 +337,9 @@ function _parse_home_equipment_requirements(string $equipRaw): array
  * - Excludes exercises with NULL, empty, unknown, or gym-only equipment.
  *
  * @param string[] $memberHomeEquipment Canonical keys owned by the member
+ * @param string[]|null $confirmedFamiliarization Canonical keys with confirmed safe-operation instruction (null = unconfirmed)
  */
-function _is_exercise_eligible_for_home(array $ex, array $memberHomeEquipment): bool
+function _is_exercise_eligible_for_home(array $ex, array $memberHomeEquipment, ?array $confirmedFamiliarization = null): bool
 {
     $options = _parse_home_equipment_requirements((string) ($ex['equipment'] ?? ''));
     if (empty($options)) {
@@ -351,18 +354,33 @@ function _is_exercise_eligible_for_home(array $ex, array $memberHomeEquipment): 
         }
     }
 
+    $requiresFam = ((int) ($ex['requires_equipment_familiarization'] ?? 0) === 1);
+    $famSet = [];
+    if ($requiresFam && is_array($confirmedFamiliarization)) {
+        foreach ($confirmedFamiliarization as $fk) {
+            $norm = strtolower(trim((string) $fk));
+            if ($norm !== '' && $norm !== 'none') {
+                $famSet[$norm] = true;
+            }
+        }
+    }
+
     foreach ($options as $requiredKeys) {
         if (empty($requiredKeys)) {
             return true; // Pure bodyweight option
         }
         $allOwned = true;
+        $allFamiliar = true;
         foreach ($requiredKeys as $reqKey) {
             if (!isset($ownedSet[$reqKey])) {
                 $allOwned = false;
                 break;
             }
+            if ($requiresFam && !isset($famSet[$reqKey])) {
+                $allFamiliar = false;
+            }
         }
-        if ($allOwned) {
+        if ($allOwned && (!$requiresFam || $allFamiliar)) {
             return true;
         }
     }
@@ -419,10 +437,11 @@ function _is_exercise_available_for_member(
     array $gymEquipItems,
     bool $hasGymInventory,
     string $workoutLocation = 'gym',
-    array $memberHomeEquipment = []
+    array $memberHomeEquipment = [],
+    ?array $confirmedFamiliarization = null
 ): bool {
     if ($workoutLocation === 'home') {
-        return _is_exercise_eligible_for_home($ex, $memberHomeEquipment);
+        return _is_exercise_eligible_for_home($ex, $memberHomeEquipment, $confirmedFamiliarization);
     }
 
     $equipRaw = strtolower(trim((string) ($ex['equipment'] ?? '')));
@@ -515,12 +534,18 @@ function _get_workout_parameters(array $profile, PDO $pdo): array
     $gymEquipItems = [];
     $hasGymInventory = false;
     $memberHomeEquipment = [];
+    $memberFamiliarization = [];
 
     if ($workoutLocation === 'home') {
         if (isset($profile['home_equipment_list']) && is_array($profile['home_equipment_list'])) {
             $memberHomeEquipment = $profile['home_equipment_list'];
         } elseif (function_exists('get_member_home_equipment') && !empty($profile['user_id'])) {
             $memberHomeEquipment = get_member_home_equipment((int) $profile['user_id'], $pdo);
+        }
+        if (isset($profile['equipment_familiarization_list']) && is_array($profile['equipment_familiarization_list'])) {
+            $memberFamiliarization = $profile['equipment_familiarization_list'];
+        } elseif (function_exists('get_member_equipment_familiarization') && !empty($profile['user_id'])) {
+            $memberFamiliarization = get_member_equipment_familiarization((int) $profile['user_id'], $pdo);
         }
     } elseif ($workoutLocation === 'gym' && $memberGymId > 0) {
         $eqStmt = $pdo->prepare("SELECT name, category FROM gym_equipment WHERE gym_id = ? AND status IN ('available', 'in_use')");
@@ -531,7 +556,7 @@ function _get_workout_parameters(array $profile, PDO $pdo): array
 
     $equipFiltered = array_values(array_filter(
         $exercises,
-        static fn(array $ex): bool => _is_exercise_available_for_member($ex, $memberGymId, $gymEquipItems, $hasGymInventory, $workoutLocation, $memberHomeEquipment)
+        static fn(array $ex): bool => _is_exercise_available_for_member($ex, $memberGymId, $gymEquipItems, $hasGymInventory, $workoutLocation, $memberHomeEquipment, $memberFamiliarization)
     ));
 
     if ($workoutLocation === 'home') {
@@ -675,6 +700,53 @@ function _get_workout_parameters(array $profile, PDO $pdo): array
  * @return array{modality:string, pattern:string, phase:string, is_unilateral:bool}
  */
 function classify_exercise_role(array $ex): array
+{
+    $inferred = _infer_exercise_role_auto($ex);
+
+    $explicitPattern = isset($ex['movement_pattern']) ? strtolower(trim((string) $ex['movement_pattern'])) : '';
+    $explicitPhase = isset($ex['workout_phase']) ? trim((string) $ex['workout_phase']) : '';
+
+    if ($explicitPattern !== '' || $explicitPhase !== '') {
+        $val = function_exists('validate_exercise_classification')
+            ? validate_exercise_classification($explicitPattern !== '' ? $explicitPattern : null, $explicitPhase !== '' ? $explicitPhase : null)
+            : ['valid' => false, 'movement_pattern' => null, 'workout_phase' => null];
+
+        if (!empty($val['valid'])) {
+            $pattern = $val['movement_pattern'] ?? $inferred['pattern'];
+            $phase = $val['workout_phase'] ?? match ($pattern) {
+                'warmup'   => 'Warm-Up',
+                'cooldown' => 'Cooldown & Stretch',
+                'cardio'   => 'Cardio & Conditioning',
+                default    => 'Main Workout',
+            };
+            $modality = match ($pattern) {
+                'warmup'   => 'warmup_mobility',
+                'cooldown' => 'static_stretch',
+                'cardio'   => 'cardio',
+                'core'     => in_array($inferred['modality'], ['isometric_core', 'dynamic_core'], true) ? $inferred['modality'] : 'dynamic_core',
+                default    => ($inferred['modality'] === 'isometric_core' ? 'isometric_core' : 'strength'),
+            };
+            return [
+                'modality'      => $modality,
+                'pattern'       => $pattern,
+                'phase'         => $phase,
+                'is_unilateral' => $inferred['is_unilateral'],
+                'source'        => 'explicit',
+            ];
+        }
+    }
+
+    $inferred['source'] = 'auto';
+    return $inferred;
+}
+
+/**
+ * Internal runtime auto-detection heuristic for movement pattern, modality, and phase
+ * (used whenever `movement_pattern` and `workout_phase` overrides are NULL).
+ *
+ * @return array{modality:string, pattern:string, phase:string, is_unilateral:bool}
+ */
+function _infer_exercise_role_auto(array $ex): array
 {
     $name = strtolower(trim((string) ($ex['name'] ?? '')));
     $cat  = strtolower(trim((string) ($ex['category'] ?? 'strength')));

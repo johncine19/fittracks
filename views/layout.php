@@ -1046,11 +1046,11 @@ function render_header(string $title, ?array $user = null): void
             }
         }
 
-        /* Light Mode User Avatar */
+        /* Light Mode User Avatar (theme-aware; framed avatars override via data-frame-slug) */
         [data-theme="light"] .avatar {
-            background: #ecfccb !important;
-            border: 1px solid #bef264 !important;
-            color: #365314 !important;
+            background: color-mix(in srgb, var(--lime) 14%, #ffffff);
+            border: 1px solid color-mix(in srgb, var(--lime) 38%, transparent);
+            color: color-mix(in srgb, var(--lime) 72%, #0f172a);
         }
         input[type="password"]::-ms-reveal,
         input[type="password"]::-ms-clear,
@@ -3349,11 +3349,7 @@ function render_header(string $title, ?array $user = null): void
                                         aria-expanded="false"
                                         aria-haspopup="true"
                                         title="Quick-switch Online Payment Mode">
-                                    <?php if (!empty($user['profile_picture'])): ?>
-                                        <img src="<?= h(upload_url($user['profile_picture'])) ?>" alt="Avatar" class="avatar" loading="lazy" decoding="async" style="object-fit: cover;">
-                                    <?php else: ?>
-                                        <span class="avatar"><?= h(initials($user)) ?></span>
-                                    <?php endif; ?>
+                                    <?= render_avatar($user, 'medium') ?>
                                     <div class="user-details" style="text-align: left;">
                                         <strong style="display: inline-flex; align-items: center; gap: 6px;">
                                             <?= h($user['first_name'] . ' ' . $user['last_name']) ?>
@@ -3439,11 +3435,7 @@ function render_header(string $title, ?array $user = null): void
                             });
                             </script>
                         <?php else: ?>
-                            <?php if (!empty($user['profile_picture'])): ?>
-                                <img src="<?= h(upload_url($user['profile_picture'])) ?>" alt="Avatar" class="avatar" loading="lazy" decoding="async" style="object-fit: cover;">
-                            <?php else: ?>
-                                <span class="avatar"><?= h(initials($user)) ?></span>
-                            <?php endif; ?>
+                            <?= render_avatar($user, 'medium') ?>
                             <div class="user-details">
                                 <strong><?= h($user['first_name'] . ' ' . $user['last_name']) ?></strong>
                                 <?php if (($user['role'] ?? '') !== 'gym_owner'): ?>
@@ -4323,6 +4315,45 @@ HTML;
     echo $skeletonScript;
     echo $requiredIndicatorScript;
     echo $idempotencyScript;
+    $footerUser = current_user();
+    if ($footerUser && ($footerUser['role'] ?? '') === 'member' && function_exists('get_unnotified_profile_frames')) {
+        $unnotifiedFrames = get_unnotified_profile_frames((int) $footerUser['user_id']);
+        $pendingUnlockFrame = !empty($unnotifiedFrames) ? $unnotifiedFrames[0] : null;
+        $footerIni = initials($footerUser);
+        $footerAvatarSrc = !empty($footerUser['profile_picture']) ? upload_url($footerUser['profile_picture'], 'uploads') : '';
+        $footerCsrf = csrf_token();
+        echo '<script>';
+        echo 'window.FT_FRAME_UNLOCK_USER = ' . json_encode(['initials' => $footerIni, 'avatarSrc' => $footerAvatarSrc, 'csrf' => $footerCsrf]) . ';';
+        echo 'window.showProfileFrameUnlockModal = function(frame, tierLabel) {';
+        echo '  if (!frame || !frame.frame_id || typeof Swal === "undefined") return;';
+        echo '  var u = window.FT_FRAME_UNLOCK_USER || { initials: "ME", avatarSrc: "", csrf: "" };';
+        echo '  var esc = window.escapeHtml || function(s){ return String(s || "").replace(/[&<>"\']/g, function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;","\\"":"&quot;","\'":"&#39;"}[c]; }); };';
+        echo '  var inner = u.avatarSrc ? \'<img src="\' + esc(u.avatarSrc) + \'" alt="" class="avatar xl" style="object-fit:cover;width:76px;height:76px;border-radius:50%;">\' : \'<span class="avatar xl" style="width:76px;height:76px;border-radius:50%;font-size:24px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;">\' + esc(u.initials) + \'</span>\';';
+        echo '  var html = \'<div style="display:flex;flex-direction:column;align-items:center;gap:12px;padding:8px 0 4px;">\' +';
+        echo '    \'<div class="ft-framed-avatar ft-framed-xl">\' + inner + \'<img src="\' + esc(frame.asset_path) + \'" alt="" class="ft-avatar-frame-overlay" aria-hidden="true"></div>\' +';
+        echo '    \'<div style="font-size:13px;font-weight:700;color:var(--lime);">Tier \' + Number(frame.tier_number || 1) + \' &middot; \' + esc(tierLabel || frame.name) + \'</div>\' +';
+        echo '    \'<p style="margin:0;font-size:13px;color:var(--muted);line-height:1.45;max-width:320px;">You permanently unlocked the <strong>\' + esc(frame.name) + \'</strong> profile frame. Would you like to equip it now?</p>\' +';
+        echo '    \'</div>\';';
+        echo '  Swal.fire({ title: "New Profile Frame Unlocked!", html: html, showCancelButton: true, confirmButtonText: "Equip Now", cancelButtonText: "Later", confirmButtonColor: "var(--lime, #65a30d)", background: "var(--panel, #121824)", color: "var(--ink, #e2e8f0)", didOpen: function(){ var c = document.querySelector(".swal2-container"); if (c) c.style.zIndex = "30000010"; } }).then(function(res){';
+        echo '    var body = new URLSearchParams();';
+        echo '    body.set("csrf_token", u.csrf);';
+        echo '    body.set("frame_id", String(frame.frame_id));';
+        echo '    if (res.isConfirmed) {';
+        echo '      body.set("action", "equip");';
+        echo '      fetch("index.php?page=profile_frame_api", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: body.toString() })';
+        echo '        .then(function(r){ return r.json(); })';
+        echo '        .then(function(d){ if (d && d.ok) { Swal.fire({ toast: true, position: "top-end", icon: "success", title: d.message || "Frame equipped!", showConfirmButton: false, timer: 2400 }); setTimeout(function(){ window.location.reload(); }, 900); } });';
+        echo '    } else {';
+        echo '      body.set("action", "dismiss_unlock");';
+        echo '      fetch("index.php?page=profile_frame_api", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: body.toString() }).catch(function(){});';
+        echo '    }';
+        echo '  });';
+        echo '};';
+        if ($pendingUnlockFrame) {
+            echo 'document.addEventListener("DOMContentLoaded", function(){ setTimeout(function(){ window.showProfileFrameUnlockModal(' . json_encode($pendingUnlockFrame) . ', ' . json_encode((string) ($pendingUnlockFrame['name'] ?? '')) . '); }, 450); });';
+        }
+        echo '</script>';
+    }
     echo '</body></html>';
 }
 

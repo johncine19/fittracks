@@ -992,9 +992,9 @@ input[type="radio"] {
 }
 
 [data-theme="light"] .avatar {
-    background: color-mix(in srgb, var(--lime, #84cc16) 14%, #ffffff);
-    border-color: color-mix(in srgb, var(--lime, #84cc16) 38%, transparent);
-    color: var(--lime, #365314);
+    background: color-mix(in srgb, var(--lime) 14%, #ffffff);
+    border-color: color-mix(in srgb, var(--lime) 38%, transparent);
+    color: color-mix(in srgb, var(--lime) 72%, #0f172a);
 }
 
 .avatar.small {
@@ -6988,3 +6988,151 @@ body[data-user-role="member"] pre {
     font-variant-numeric: tabular-nums;
 }
 
+
+
+/* ============================================================================
+   Collectible Fitness Tier Profile Frames (Global Reusable Avatar Wrapper)
+   ============================================================================ */
+.ft-framed-avatar {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    vertical-align: middle;
+    line-height: 1;
+    box-sizing: border-box;
+}
+.ft-framed-avatar.ft-framed-small {
+    width: 32px;
+    height: 32px;
+    margin: 0;
+    overflow: visible;
+}
+.ft-framed-avatar.ft-framed-small > .avatar {
+    width: 28px !important;
+    height: 28px !important;
+    min-width: 28px !important;
+    min-height: 28px !important;
+    font-size: 10.5px !important;
+}
+.ft-framed-avatar.ft-framed-small > .ft-avatar-frame-overlay {
+    width: 38px !important;
+    height: 38px !important;
+}
+.ft-framed-avatar.ft-framed-medium {
+    width: 36px;
+    height: 36px;
+    margin: 0;
+    overflow: visible;
+}
+.ft-framed-avatar.ft-framed-medium > .avatar {
+    width: 31px !important;
+    height: 31px !important;
+    min-width: 31px !important;
+    min-height: 31px !important;
+}
+.ft-framed-avatar.ft-framed-medium > .ft-avatar-frame-overlay {
+    width: 43px !important;
+    height: 43px !important;
+}
+.ft-framed-avatar.ft-framed-large {
+    width: 60px;
+    height: 60px;
+    margin: 0 3px;
+}
+.ft-framed-avatar.ft-framed-large > .avatar {
+    width: 46px !important;
+    height: 46px !important;
+    min-width: 46px !important;
+    min-height: 46px !important;
+}
+.ft-framed-avatar.ft-framed-xl {
+    width: 96px;
+    height: 96px;
+}
+.ft-framed-avatar.ft-framed-xl > .avatar {
+    width: 74px !important;
+    height: 74px !important;
+    min-width: 74px !important;
+    min-height: 74px !important;
+}
+.ft-framed-avatar > .avatar {
+    position: relative;
+    z-index: 1;
+    margin: 0 !important;
+    border: none !important;
+    box-sizing: border-box !important;
+    display: inline-flex !important;
+    align-items: center;
+    justify-content: center;
+}
+.ft-avatar-frame-overlay {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: 100% !important;
+    height: 100% !important;
+    max-width: none !important;
+    max-height: none !important;
+    object-fit: contain !important;
+    border: none !important;
+    box-shadow: none !important;
+    background: transparent !important;
+    pointer-events: none;
+    user-select: none;
+    z-index: 2;
+}
+
+/* Tier-matched initials circle colors for framed avatars (dark mode default) */
+.ft-framed-avatar[data-frame-slug="newbie"] > span.avatar {
+    background: #1e293b !important;
+    color: #cbd5e1 !important;
+}
+.ft-framed-avatar[data-frame-slug="iron_recruit"] > span.avatar {
+    background: #1e2633 !important;
+    color: #cbd5e1 !important;
+}
+.ft-framed-avatar[data-frame-slug="bronze_beast"] > span.avatar {
+    background: #2d1d10 !important;
+    color: #f0a96b !important;
+}
+.ft-framed-avatar[data-frame-slug="silver_spartan"] > span.avatar {
+    background: #222b38 !important;
+    color: #e2e8f0 !important;
+}
+.ft-framed-avatar[data-frame-slug="gold_gladiator"] > span.avatar {
+    background: #2e2409 !important;
+    color: #facc15 !important;
+}
+.ft-framed-avatar[data-frame-slug="apex_legend"] > span.avatar {
+    background: #0b2b22 !important;
+    color: #34d399 !important;
+}
+
+/* Tier-matched initials circle colors for framed avatars (light mode) */
+[data-theme="light"] .ft-framed-avatar[data-frame-slug="newbie"] > span.avatar {
+    background: #f1f5f9 !important;
+    color: #475569 !important;
+}
+[data-theme="light"] .ft-framed-avatar[data-frame-slug="iron_recruit"] > span.avatar {
+    background: #e2e8f0 !important;
+    color: #334155 !important;
+}
+[data-theme="light"] .ft-framed-avatar[data-frame-slug="bronze_beast"] > span.avatar {
+    background: #fef3e6 !important;
+    color: #9a5216 !important;
+}
+[data-theme="light"] .ft-framed-avatar[data-frame-slug="silver_spartan"] > span.avatar {
+    background: #f1f5f9 !important;
+    color: #1e293b !important;
+}
+[data-theme="light"] .ft-framed-avatar[data-frame-slug="gold_gladiator"] > span.avatar {
+    background: #fef9c3 !important;
+    color: #854d0e !important;
+}
+[data-theme="light"] .ft-framed-avatar[data-frame-slug="apex_legend"] > span.avatar {
+    background: #d1fae5 !important;
+    color: #065f46 !important;
+}

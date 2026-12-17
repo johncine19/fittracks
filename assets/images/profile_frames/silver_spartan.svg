@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" fill="none">
+  <defs>
+    <linearGradient id="spRing" x1="14" y1="10" x2="106" y2="110" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#f8fafc"/>
+      <stop offset="35%" stop-color="#cbd5e1"/>
+      <stop offset="70%" stop-color="#94a3b8"/>
+      <stop offset="100%" stop-color="#e2e8f0"/>
+    </linearGradient>
+    <linearGradient id="spArmor" x1="20" y1="10" x2="100" y2="110" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="55%" stop-color="#cbd5e1"/>
+      <stop offset="100%" stop-color="#64748b"/>
+    </linearGradient>
+  </defs>
+  <path d="M16 42 A48 48 0 0 1 42 16 M78 16 A48 48 0 0 1 104 42 M104 78 A48 48 0 0 1 78 104 M42 104 A48 48 0 0 1 16 78" stroke="url(#spArmor)" stroke-width="3.2" stroke-linecap="round"/>
+  <circle cx="60" cy="60" r="46.5" stroke="url(#spRing)" stroke-width="5.2"/>
+  <circle cx="60" cy="60" r="43" stroke="#334155" stroke-opacity="0.65" stroke-width="1.1"/>
+  <polygon points="60,2 67,12 60,18 53,12" fill="url(#spArmor)" stroke="#475569" stroke-width="1"/>
+  <polygon points="60,118 51,108 60,102 69,108" fill="url(#spArmor)" stroke="#475569" stroke-width="1"/>
+  <polygon points="2,60 12,53 17,60 12,67" fill="url(#spArmor)" stroke="#475569" stroke-width="1"/>
+  <polygon points="118,60 108,67 103,60 108,53" fill="url(#spArmor)" stroke="#475569" stroke-width="1"/>
+</svg>

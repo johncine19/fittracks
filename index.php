@@ -312,6 +312,7 @@ try {
         'qr_attendance' => ['file' => 'pages/member/qr_attendance.php', 'handler' => 'qr_attendance_page'],
         'scanner' => ['file' => 'pages/admin/scanner.php', 'handler' => 'scanner_page'],
         'complete_exercise' => ['file' => 'pages/member/complete_exercise.php', 'handler' => 'complete_exercise_action'],
+        'profile_frame_api' => ['file' => 'pages/member/profile_frame_api.php', 'handler' => 'profile_frame_api_handler'],
         'exercises' => ['file' => 'pages/admin/exercises.php', 'handler' => 'exercises_page'],
         'food_library' => ['file' => 'pages/admin/food_library.php', 'handler' => 'food_library_page'],
         'gym_equipment' => ['file' => 'pages/admin/equipment.php', 'handler' => 'gym_equipment_page'],

@@ -154,14 +154,23 @@ function handle_profile_post_actions(array $user, ?array $profile, bool $is_memb
 
             try {
                 $saveRes = save_member_home_equipment($memberUserId, $validation['equipment']);
+                $famRes = ['ok' => true, 'changed' => false, 'confirmed' => get_member_equipment_familiarization($memberUserId), 'error' => null];
+                if (!empty($_POST['equipment_familiarization_submitted']) && function_exists('save_member_equipment_familiarization')) {
+                    $famRes = save_member_equipment_familiarization($memberUserId, $_POST['equipment_familiarization'] ?? []);
+                    if (!$famRes['ok']) {
+                        flash((string) ($famRes['error'] ?? 'Invalid equipment familiarization selection.'), 'danger');
+                        redirect('profile');
+                    }
+                }
             } catch (Throwable $e) {
                 error_log('update_home_equipment save failed for user ' . $memberUserId . ': ' . $e->getMessage());
                 flash('Could not save your home equipment preferences. Please try again.', 'danger');
                 redirect('profile');
             }
 
-            if (!$saveRes['changed']) {
-                flash('No changes made to your home equipment preferences.', 'info');
+            $anyChanged = ($saveRes['changed'] || $famRes['changed']);
+            if (!$anyChanged) {
+                flash('No changes made to your home equipment or familiarization preferences.', 'info');
                 redirect('profile');
             }
 
@@ -175,12 +184,15 @@ function handle_profile_post_actions(array $user, ?array $profile, bool $is_memb
                     $extraNote = !empty($refreshRes['reduced_plan'])
                         ? ' A safe reduced routine was generated to match your available equipment without bypassing safety rules.'
                         : '';
+                    $whatUpdated = ($saveRes['changed'] && $famRes['changed'])
+                        ? 'Home equipment & familiarization updated (' . $eqSummary . ')'
+                        : ($famRes['changed'] ? 'Equipment familiarization preferences updated' : 'Home equipment updated (' . $eqSummary . ')');
                     flash(
-                        'Home equipment updated (' . $eqSummary . ')! Your personalized workout plan has been regenerated with exercises matched to your available equipment.' . $extraNote,
+                        $whatUpdated . '! Your personalized workout plan has been regenerated with exercises matched to your available equipment and safety preferences.' . $extraNote,
                         'success'
                     );
                 } elseif ($refreshRes['reason'] === 'trainer_managed') {
-                    flash('Home equipment preferences saved. Your trainer-assigned workout plan remains intact.', 'success');
+                    flash('Home equipment and familiarization preferences saved. Your trainer-assigned workout plan remains intact.', 'success');
                 } elseif ($refreshRes['reason'] === 'no_active_self_guided_plan') {
                     flash('Home equipment preferences saved! They will be applied when your next workout plan is generated.', 'success');
                 } else {

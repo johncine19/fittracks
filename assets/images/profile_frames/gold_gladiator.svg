@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" fill="none">
+  <defs>
+    <linearGradient id="ggRing" x1="14" y1="8" x2="106" y2="112" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#fef08a"/>
+      <stop offset="32%" stop-color="#f59e0b"/>
+      <stop offset="68%" stop-color="#b45309"/>
+      <stop offset="100%" stop-color="#fde047"/>
+    </linearGradient>
+    <linearGradient id="ggWing" x1="60" y1="6" x2="60" y2="114" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#fef9c3"/>
+      <stop offset="50%" stop-color="#eab308"/>
+      <stop offset="100%" stop-color="#92400e"/>
+    </linearGradient>
+  </defs>
+  <!-- Side ornamental laurel/wing crests -->
+  <path d="M12 66 C6 54, 7 42, 13 33 C14 43, 16 50, 19 57 Z" fill="url(#ggWing)" stroke="#78350f" stroke-width="0.8"/>
+  <path d="M15 80 C8 70, 8 60, 12 52 C14 60, 17 67, 22 73 Z" fill="url(#ggWing)" stroke="#78350f" stroke-width="0.8"/>
+  <path d="M108 66 C114 54, 113 42, 107 33 C106 43, 104 50, 101 57 Z" fill="url(#ggWing)" stroke="#78350f" stroke-width="0.8"/>
+  <path d="M105 80 C112 70, 112 60, 108 52 C106 60, 103 67, 98 73 Z" fill="url(#ggWing)" stroke="#78350f" stroke-width="0.8"/>
+  <!-- Main beveled gold ring -->
+  <circle cx="60" cy="60" r="46.5" stroke="url(#ggRing)" stroke-width="5.6"/>
+  <circle cx="60" cy="60" r="43" stroke="#78350f" stroke-opacity="0.7" stroke-width="1.1"/>
+  <!-- Top championship crown -->
+  <path d="M46 16 L43 5 L53 11 L60 2 L67 11 L77 5 L74 16 Z" fill="url(#ggWing)" stroke="#78350f" stroke-width="1" stroke-linejoin="round"/>
+  <!-- Bottom shield point -->
+  <polygon points="60,117 50,106 60,101 70,106" fill="url(#ggWing)" stroke="#78350f" stroke-width="1"/>
+</svg>

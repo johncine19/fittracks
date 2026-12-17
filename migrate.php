@@ -46,6 +46,14 @@ try {
         echo "</ul><p><strong>Home Equipment migration complete!</strong></p>";
         exit;
     }
+
+    if ($onlyTarget === 'profile_frames') {
+        require_once __DIR__ . '/database/migrations/add_profile_frames_system.php';
+        $pfRes = migrate_profile_frames_system($pdo);
+        echo "<li><span style='color:green;'>Success:</span> Profile Frames migration applied ({$pfRes['frames_seeded']} frames seeded, {$pfRes['members_backfilled']} members backfilled, {$pfRes['frame_grants_created']} frame grants created)</li>";
+        echo "</ul><p><strong>Profile Frames migration complete!</strong></p>";
+        exit;
+    }
     
     $migrations = [
         "ALTER TABLE gyms ADD COLUMN logo_url VARCHAR(255) DEFAULT NULL",
@@ -371,6 +379,13 @@ try {
             'run'  => static function (PDO $pdo): string {
                 $homeEqRes = migrate_home_equipment_system($pdo);
                 return "Home equipment system migration applied ({$homeEqRes['exercises_inserted']} exercises inserted, {$homeEqRes['exercises_skipped']} skipped, {$homeEqRes['classifications_updated']} classifications fixed, {$homeEqRes['metadata_backfilled']} safety metadata backfilled)";
+            },
+        ],
+        [
+            'file' => __DIR__ . '/database/migrations/add_profile_frames_system.php',
+            'run'  => static function (PDO $pdo): string {
+                $pfRes = migrate_profile_frames_system($pdo);
+                return "Profile Frames migration applied ({$pfRes['frames_seeded']} frames seeded, {$pfRes['members_backfilled']} members backfilled, {$pfRes['frame_grants_created']} frame grants created)";
             },
         ],
     ];
