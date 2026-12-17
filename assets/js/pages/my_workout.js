@@ -16,6 +16,7 @@ let selectedDate = FT_WORKOUT_CONFIG.initialSelectedDate || '';
                 let currentExIndex = 0;
                 let currentSet = 1;
                 let currentSetWeights = [];
+                let skipWeightPromptExId = null;
                 let restTimer = null;
 
                 function getLiveWorkoutStorageKey() {
@@ -30,6 +31,7 @@ let selectedDate = FT_WORKOUT_CONFIG.initialSelectedDate || '';
                             exerciseId: activeEx.exercise_id,
                             currentSet,
                             currentSetWeights,
+                            skipWeightPromptExId,
                             workoutElapsedSeconds: workoutElapsedSeconds || 0,
                             isOpen: Boolean(isOpen),
                             updatedAt: Date.now()
@@ -551,6 +553,9 @@ let selectedDate = FT_WORKOUT_CONFIG.initialSelectedDate || '';
 
 
 
+                    let skipRemainingChecked = false;
+                    const hasRemainingSets = currentSet < totalSets;
+
                     Swal.fire({
 
                         title: `<div style="display:flex; align-items:center; gap:8px; justify-content:center; font-size:1.15rem; font-weight:700;">
@@ -651,11 +656,17 @@ let selectedDate = FT_WORKOUT_CONFIG.initialSelectedDate || '';
                 }
 
                 function quickCompleteExercise(exerciseId) {
+                    const todayDataRef = CALENDAR_DATA[TODAY_DATE];
+                    const targetEx = todayDataRef && Array.isArray(todayDataRef.exercises)
+                        ? todayDataRef.exercises.find(e => String(e.exercise_id) === String(exerciseId))
+                        : null;
+                    const showWeightInput = targetEx ? exerciseNeedsWeight(targetEx) : true;
+
                     Swal.fire({
                         title: 'Complete Exercise?',
                         html: `
-                            <p style="margin:0 0 12px; color:var(--muted); font-size:13.5px;">Mark this exercise as finished for today?</p>
-                            <input id="swal-weight-lifted" type="number" step="0.5" min="0" max="500" class="form-control" placeholder="Weight lifted in kg (optional)" style="width:100%; box-sizing:border-box; border-radius:8px; height:40px; background:var(--panel-soft); color:var(--ink); border:1px solid var(--line); padding:0 12px;">
+                            <p style="margin:0 ${showWeightInput ? '0 12px' : '0 0'}; color:var(--muted); font-size:13.5px;">Mark this exercise as finished for today?</p>
+                            ${showWeightInput ? '<input id="swal-weight-lifted" type="number" step="0.5" min="0" max="500" class="form-control" placeholder="Weight lifted in kg (optional)" style="width:100%; box-sizing:border-box; border-radius:8px; height:40px; background:var(--panel-soft); color:var(--ink); border:1px solid var(--line); padding:0 12px;">' : ''}
                         `,
                         icon: 'question',
                         showCancelButton: true,
@@ -926,7 +937,10 @@ let selectedDate = FT_WORKOUT_CONFIG.initialSelectedDate || '';
 
                     liveExercises = todayData.exercises.filter(e => !e.is_completed);
                     if (liveExercises.length === 0) {
-                        Swal.fire({
+                        let skipRemainingChecked = false;
+                    const hasRemainingSets = currentSet < totalSets;
+
+                    Swal.fire({
                             icon: 'success',
                             title: 'All Caught Up!',
                             text: 'You have completed all scheduled exercises for today. Great dedication!',
@@ -959,6 +973,7 @@ let selectedDate = FT_WORKOUT_CONFIG.initialSelectedDate || '';
                         currentExIndex = 0;
                         currentSet = 1;
                         currentSetWeights = [];
+                        skipWeightPromptExId = null;
                         tierUpgradedData = null;
 
                         let restoredElapsed = 0;
@@ -970,6 +985,7 @@ let selectedDate = FT_WORKOUT_CONFIG.initialSelectedDate || '';
                                 const maxSets = Math.max(1, parseInt(liveExercises[matchedIdx].sets, 10) || 1);
                                 currentSet = Math.min(Math.max(1, parseInt(savedState.currentSet, 10) || 1), maxSets);
                                 currentSetWeights = Array.isArray(savedState.currentSetWeights) ? savedState.currentSetWeights.slice(0, maxSets) : [];
+                                skipWeightPromptExId = savedState.skipWeightPromptExId ?? null;
                                 restoredElapsed = Math.max(0, parseInt(savedState.workoutElapsedSeconds, 10) || 0);
                             }
                         }
@@ -999,7 +1015,10 @@ let selectedDate = FT_WORKOUT_CONFIG.initialSelectedDate || '';
                     } catch (err) {
                         console.error('Error starting live workout:', err);
                         cleanupPlayerModal();
-                        Swal.fire({
+                        let skipRemainingChecked = false;
+                    const hasRemainingSets = currentSet < totalSets;
+
+                    Swal.fire({
                             icon: 'error',
                             title: 'Unable to start workout',
                             text: err.message || 'An error occurred while launching the live workout player.'
@@ -1437,6 +1456,7 @@ let selectedDate = FT_WORKOUT_CONFIG.initialSelectedDate || '';
                             currentExIndex++;
                             currentSet = 1;
                             currentSetWeights = [];
+                            skipWeightPromptExId = null;
 
                             if (currentExIndex < liveExercises.length) {
                                 saveLiveWorkoutState(true);
@@ -1464,8 +1484,27 @@ let selectedDate = FT_WORKOUT_CONFIG.initialSelectedDate || '';
                     if (['cardio', 'stretching', 'flexibility', 'mobility'].includes(cat)) {
                         return false;
                     }
+                    const name = String(ex.name || '').trim().toLowerCase();
+                    if (name.includes('(bodyweight)')) {
+                        return false;
+                    }
                     const equip = String(ex.equipment || '').trim().toLowerCase();
-                    if (equip && ['bodyweight', 'body only', 'none', 'no equipment'].includes(equip)) {
+                    if (!equip) {
+                        return /\b(barbel|barbell|dumbbell|kettlebell|cable|plate|press|deadlift|curl)\b/.test(name);
+                    }
+                    const parts = equip.split(/[,/+]+/).map(s => s.trim()).filter(Boolean);
+                    const nonWeightedEquipment = new Set([
+                        'bodyweight', 'body only', 'none', 'no equipment',
+                        'exercise mat', 'yoga mat', 'mat',
+                        'resistance bands', 'resistance band', 'band', 'bands',
+                        'pull-up bar', 'pullup bar', 'pull up bar', 'chin-up bar',
+                        'weight bench', 'bench', 'flat bench', 'incline bench', 'decline bench',
+                        'dip station', 'parallel bars', 'rings', 'sliders', 'suspension trainer',
+                        'foam roller', 'jump rope', 'stationary bike', 'treadmill',
+                        'rowing machine', 'elliptical machine', 'stair climber', 'stair climber machine',
+                        'bicycle', 'outdoor', 'helmet', 'trail running shoes'
+                    ]);
+                    if (parts.length > 0 && parts.every(p => nonWeightedEquipment.has(p))) {
                         return false;
                     }
                     return true;
@@ -1475,7 +1514,7 @@ let selectedDate = FT_WORKOUT_CONFIG.initialSelectedDate || '';
                     const ex = liveExercises[currentExIndex];
                     if (!ex) return;
 
-                    if (!exerciseNeedsWeight(ex)) {
+                    if (!exerciseNeedsWeight(ex) || String(skipWeightPromptExId) === String(ex.exercise_id)) {
                         submitCompletedSet(null);
                         return;
                     }
@@ -1490,7 +1529,10 @@ let selectedDate = FT_WORKOUT_CONFIG.initialSelectedDate || '';
                             return;
                         }
                         if (window.Swal) {
-                            Swal.fire({
+                            let skipRemainingChecked = false;
+                    const hasRemainingSets = currentSet < totalSets;
+
+                    Swal.fire({
                                 icon: 'warning',
                                 title: 'Invalid Weight',
                                 text: 'Please enter a positive weight between 0.5 and 500 kg, or clear the field to skip.',
@@ -1529,6 +1571,9 @@ let selectedDate = FT_WORKOUT_CONFIG.initialSelectedDate || '';
                         20, 40, 60, 80
                     ])].slice(0, 4);
 
+                    let skipRemainingChecked = false;
+                    const hasRemainingSets = currentSet < totalSets;
+
                     Swal.fire({
                         title: '',
                         html: `
@@ -1559,6 +1604,13 @@ let selectedDate = FT_WORKOUT_CONFIG.initialSelectedDate || '';
                                         <button type="button" class="swal-w-preset" data-val="${w}" style="padding:5px 10px; border-radius:999px; border:1px solid var(--line, rgba(255,255,255,0.12)); background:rgba(255,255,255,0.04); color:var(--ink, #e2e8f0); font-size:12px; font-weight:600; cursor:pointer;">${w} kg</button>
                                     `).join('')}
                                 </div>
+
+                                ${hasRemainingSets ? `
+                                <label style="display:flex; align-items:center; gap:8px; margin-top:12px; padding-top:10px; border-top:1px solid var(--line, rgba(255,255,255,0.08)); font-size:12px; color:var(--muted, #94a3b8); cursor:pointer; user-select:none;">
+                                    <input id="swal-skip-remaining-sets" type="checkbox" style="width:14px; height:14px; accent-color:var(--lime, #a3e635); cursor:pointer; flex-shrink:0;">
+                                    <span>Skip weight logging for the rest of this exercise</span>
+                                </label>
+                                ` : ''}
                             </div>
                         `,
                         showDenyButton: true,
@@ -1598,6 +1650,12 @@ let selectedDate = FT_WORKOUT_CONFIG.initialSelectedDate || '';
                                     inp.value = String(next);
                                 });
                             });
+                            const skipRemEl = document.getElementById('swal-skip-remaining-sets');
+                            if (skipRemEl) {
+                                skipRemEl.addEventListener('change', () => {
+                                    skipRemainingChecked = Boolean(skipRemEl.checked);
+                                });
+                            }
                         },
                         preConfirm: () => {
                             const inp = document.getElementById('swal-live-weight-input');
@@ -1613,6 +1671,10 @@ let selectedDate = FT_WORKOUT_CONFIG.initialSelectedDate || '';
                         if (result.isConfirmed) {
                             submitCompletedSet(result.value);
                         } else if (result.isDenied) {
+                            if (skipRemainingChecked) {
+                                skipWeightPromptExId = ex.exercise_id;
+                                saveLiveWorkoutState(true);
+                            }
                             submitCompletedSet(null);
                         }
                     });
@@ -1719,6 +1781,7 @@ let selectedDate = FT_WORKOUT_CONFIG.initialSelectedDate || '';
                         currentExIndex--;
                         currentSet = 1;
                         currentSetWeights = [];
+                        skipWeightPromptExId = null;
                         saveLiveWorkoutState(true);
                         renderLiveExercise();
                     }
@@ -1729,6 +1792,7 @@ let selectedDate = FT_WORKOUT_CONFIG.initialSelectedDate || '';
                         currentExIndex++;
                         currentSet = 1;
                         currentSetWeights = [];
+                        skipWeightPromptExId = null;
                         saveLiveWorkoutState(true);
                         renderLiveExercise();
                         playPlayerTone(660, 0.08, 'triangle');

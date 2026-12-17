@@ -457,6 +457,158 @@ try {
         $hasMetadata,
         'Test 15: Newly seeded & backfilled exercises expose safety_notes, contraindications, and reference_source'
     );
+
+    // -------------------------------------------------------------------------
+    // 16. Searchable Synonym & Typo Matcher (Rule-Based, No AI)
+    // -------------------------------------------------------------------------
+    $synTests = [
+        ['yoga mat', 'exercise_mat'],
+        ['skipping rope', 'jump_rope'],
+        ['spin bike', 'stationary_bike'],
+        ['walking pad', 'treadmill'],
+        ['booty band', 'resistance_bands'],
+        ['doorway bar', 'pull_up_bar'],
+        ['dumbels', 'dumbbells'],
+        ['tredmill', 'treadmill'],
+        ['ketelbell', 'kettlebell'],
+    ];
+    $synOk = true;
+    $synFail = '';
+    foreach ($synTests as [$query, $expectedKey]) {
+        $res = resolve_home_equipment_query($query);
+        if (!$res['matched'] || $res['key'] !== $expectedKey) {
+            $synOk = false;
+            $synFail = "Query '{$query}' expected '{$expectedKey}', got " . json_encode($res);
+            break;
+        }
+    }
+    $unmatchedRes = resolve_home_equipment_query('Medicine Ball');
+    assert_true(
+        $synOk && !$unmatchedRes['matched'],
+        'Test 16: Synonym & typo matcher resolves common aliases/typos and leaves unlisted items unmatched',
+        $synFail
+    );
+
+    // -------------------------------------------------------------------------
+    // 17. Missing Equipment Request Logging, Auto-Match Guard, Deduplication & XSS Validation
+    // -------------------------------------------------------------------------
+    $uReq = create_test_member($pdo, ['workout_location' => 'home']);
+    $reqMatched = log_home_equipment_request($uReq, 'yoga mat', $pdo);
+    $reqNew = log_home_equipment_request($uReq, 'Medicine Ball', $pdo);
+    $reqDup = log_home_equipment_request($uReq, '  medicine   ball  ', $pdo);
+    $reqBadXss = log_home_equipment_request($uReq, '<script>alert(1)</script>', $pdo);
+    $reqTooShort = log_home_equipment_request($uReq, 'a', $pdo);
+    $savedReqs = get_member_home_equipment_requests($uReq, $pdo);
+
+    assert_true(
+        $reqMatched['ok'] && $reqMatched['status'] === 'matched' && ($reqMatched['matched_key'] ?? '') === 'exercise_mat'
+        && $reqNew['ok'] && $reqNew['status'] === 'requested'
+        && $reqDup['ok'] && $reqDup['status'] === 'already_requested'
+        && !$reqBadXss['ok'] && !$reqTooShort['ok']
+        && count($savedReqs) === 1 && strtolower((string)$savedReqs[0]['requested_name']) === 'medicine ball',
+        'Test 17: Missing equipment request logs unlisted items, deduplicates, auto-matches synonyms, and rejects invalid/XSS inputs'
+    );
+
+    // -------------------------------------------------------------------------
+    // 18. Select All Supported Equipment (No Artificial Limit, No Volume/Duration Inflation) + Clear All Refresh
+    // -------------------------------------------------------------------------
+    $allSupported = home_equipment_allowed_keys();
+    $valAll = validate_home_equipment_selection($allSupported);
+    $valConflictAll = validate_home_equipment_selection(array_merge(['none'], $allSupported));
+
+    // Create two identical beginner members: one with 2 items, one with ALL 11 items
+    $uPartial = create_test_member($pdo, [
+        'workout_location' => 'home',
+        'experience_level' => 1,
+        'weekly_workout_target' => 3,
+        'preferred_workout_days' => '1,3,5',
+        'preferred_duration_mins' => 45,
+        'primary_goal' => 'general_fitness',
+    ]);
+    save_member_home_equipment($uPartial, ['dumbbells', 'exercise_mat']);
+
+    $uAll = create_test_member($pdo, [
+        'workout_location' => 'home',
+        'experience_level' => 1,
+        'weekly_workout_target' => 3,
+        'preferred_workout_days' => '1,3,5',
+        'preferred_duration_mins' => 45,
+        'primary_goal' => 'general_fitness',
+    ]);
+    save_member_home_equipment($uAll, $allSupported);
+
+    // Also add a pending unsupported request on $uAll to ensure Select All / plan generation ignores it
+    log_home_equipment_request($uAll, 'Cable Crossover', $pdo);
+
+    $pPartial = generate_workout_plan($uPartial);
+    $pAll = generate_workout_plan($uAll);
+
+    $partialExs = fetch_plan_exercises($pdo, (int)$pPartial);
+    $allExs = fetch_plan_exercises($pdo, (int)$pAll);
+
+    // Group by day_of_week and compare exercise count, duration, sets, and strict eligibility
+    $byDayPartial = [];
+    foreach ($partialExs as $row) {
+        $byDayPartial[(int)$row['day_of_week']][] = $row;
+    }
+    $byDayAll = [];
+    foreach ($allExs as $row) {
+        $byDayAll[(int)$row['day_of_week']][] = $row;
+    }
+
+    $allEligibleOk = true;
+    $noInflationOk = true;
+    $durEnvelopeOk = true;
+    $maxDiffOk = true;
+    $detail18 = '';
+
+    $partialMaxCount = max(array_map('count', $byDayPartial));
+    $allMaxCount = max(array_map('count', $byDayAll));
+    if ($allMaxCount > $partialMaxCount + 1) {
+        $noInflationOk = false;
+        $detail18 = "Exercise count inflated: partial={$partialMaxCount}, all={$allMaxCount}";
+    }
+
+    foreach ($byDayAll as $dayNum => $dayRows) {
+        $estMins = estimate_workout_duration_minutes($dayRows);
+        if ($estMins < 34 || $estMins > 50) {
+            $durEnvelopeOk = false;
+            $detail18 = "Day {$dayNum} duration out of 45m envelope: {$estMins}m";
+        }
+        foreach ($dayRows as $r) {
+            if (!_is_exercise_eligible_for_home($r, $allSupported)) {
+                $allEligibleOk = false;
+                $detail18 = "Ineligible exercise with all home gear: {$r['name']} ({$r['equipment']})";
+            }
+            if ((int)($r['difficulty_level'] ?? 1) > 1) {
+                $maxDiffOk = false;
+                $detail18 = "Beginner L1 safeguard bypassed: {$r['name']} (L{$r['difficulty_level']})";
+            }
+        }
+    }
+
+    // Clear All back to bodyweight-only and confirm automatic refresh works + preserves completed log
+    $pdo->prepare("INSERT INTO exercise_completions (user_id, plan_id, exercise_id, completed_date, weight_lifted_kg) VALUES (?, ?, ?, CURDATE(), 0)")
+        ->execute([$uAll, (int)$pAll, (int)$allExs[0]['exercise_id']]);
+    $clearSave = save_member_home_equipment($uAll, ['none']);
+    $clearRefresh = refresh_self_guided_workout_plan($uAll, true);
+    $savedAfterClear = get_member_home_equipment($uAll, $pdo);
+    $clearedExs = fetch_plan_exercises($pdo, (int)$clearRefresh['plan_id']);
+    $clearedAllBw = !empty($clearedExs) && empty(array_filter(
+        $clearedExs,
+        static fn(array $r): bool => !_is_exercise_eligible_for_home($r, [])
+    ));
+    $histPreserved = (int)$pdo->query("SELECT COUNT(*) FROM exercise_completions WHERE user_id = {$uAll}")->fetchColumn() === 1;
+
+    assert_true(
+        $valAll['valid'] && count($valAll['equipment']) === count($allSupported) && count($allSupported) === 11
+        && !$valConflictAll['valid']
+        && $allEligibleOk && $noInflationOk && $durEnvelopeOk && $maxDiffOk
+        && $clearSave['changed'] && $clearRefresh['regenerated']
+        && $savedAfterClear === [] && $clearedAllBw && $histPreserved,
+        'Test 18: Selecting all 11 supported equipment items has no limit, prevents volume/duration inflation, ignores pending requests, and Clear All refreshes cleanly to bodyweight-only',
+        $detail18
+    );
 } finally {
     // Clean up all synthetic test records so local dev DB remains clean
     if (!empty($createdUserIds)) {
@@ -470,6 +622,7 @@ try {
         $pdo->exec("DELETE FROM exercise_completions WHERE user_id IN ({$in})");
         $pdo->exec("DELETE FROM training_plans WHERE member_user_id IN ({$in})");
         $pdo->exec("DELETE FROM member_home_equipment WHERE user_id IN ({$in})");
+        $pdo->exec("DELETE FROM home_equipment_requests WHERE user_id IN ({$in})");
         $pdo->exec("DELETE FROM progress_logs WHERE user_id IN ({$in})");
         $pdo->exec("DELETE FROM gym_members WHERE user_id IN ({$in})");
         $pdo->exec("DELETE FROM member_profiles WHERE user_id IN ({$in})");

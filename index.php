@@ -317,6 +317,7 @@ try {
         'gym_equipment' => ['file' => 'pages/admin/equipment.php', 'handler' => 'gym_equipment_page'],
         'equipment' => ['file' => 'pages/member/equipment.php', 'handler' => 'member_equipment_page'],
         'equipment_api' => ['file' => 'pages/shared/equipment_api.php', 'handler' => 'equipment_api_handler'],
+        'home_equipment_api' => ['file' => 'pages/shared/home_equipment_api.php', 'handler' => 'home_equipment_api_handler'],
         'attendance_geofence_api' => ['file' => 'pages/shared/attendance_geofence_api.php', 'handler' => 'attendance_geofence_api_handler'],
         'audit_logs' => ['file' => 'pages/admin/audit_logs.php', 'handler' => 'audit_logs_page'],
         'admin_workouts' => ['file' => 'pages/admin/workout_plans.php', 'handler' => 'admin_workouts_page'],

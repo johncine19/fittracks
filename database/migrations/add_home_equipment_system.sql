@@ -13,7 +13,21 @@ CREATE TABLE IF NOT EXISTS `member_home_equipment` (
     INDEX `idx_home_equip_key` (`equipment_key`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- 2. Dedicated exercise safety & provenance metadata columns on `exercises`
+-- 2. Member-requested missing home equipment log (for Platform Admin catalog expansion)
+CREATE TABLE IF NOT EXISTS `home_equipment_requests` (
+    `request_id` INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    `user_id` INT UNSIGNED NOT NULL,
+    `requested_name` VARCHAR(80) NOT NULL,
+    `normalized_name` VARCHAR(80) NOT NULL,
+    `status` ENUM('pending', 'reviewed', 'added', 'declined') NOT NULL DEFAULT 'pending',
+    `admin_notes` VARCHAR(255) DEFAULT NULL,
+    `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY `uq_user_norm_equip_req` (`user_id`, `normalized_name`),
+    INDEX `idx_home_eq_req_status` (`status`, `normalized_name`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 3. Dedicated exercise safety & provenance metadata columns on `exercises`
 --    (On MySQL 8 without IF NOT EXISTS for ADD COLUMN, run via add_home_equipment_system.php
 --     or execute the ALTER statements below only when the columns do not yet exist.)
 ALTER TABLE `exercises`
@@ -24,6 +38,7 @@ ALTER TABLE `exercises`
 -- =============================================================================
 -- ROLLBACK INSTRUCTIONS (Run manually only if reverting this release)
 -- =============================================================================
+-- DROP TABLE IF EXISTS `home_equipment_requests`;
 -- DROP TABLE IF EXISTS `member_home_equipment`;
 -- ALTER TABLE `exercises`
 --     DROP COLUMN `reference_source`,

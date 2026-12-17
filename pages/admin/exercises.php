@@ -499,6 +499,17 @@ Safety: " : "") . $safety;
                 }
                 redirect($exercisesReturnUrl);
             }
+        } elseif ($postAction === 'update_home_equipment_request' && $user['role'] === 'platform_admin') {
+            $normName = strtolower(trim((string) post('normalized_name')));
+            $newStatus = strtolower(trim((string) post('req_status')));
+            $allowedStatuses = ['pending', 'reviewed', 'added', 'declined'];
+            if ($normName !== '' && in_array($newStatus, $allowedStatuses, true) && function_exists('ensure_home_equipment_requests_table') && ensure_home_equipment_requests_table($pdo)) {
+                $pdo->prepare('UPDATE home_equipment_requests SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE normalized_name = ?')
+                    ->execute([$newStatus, $normName]);
+                audit_log($user['user_id'], 'update', 'home_equipment_request', $normName, json_encode(['status' => $newStatus]));
+                flash('Equipment request "' . ucwords($normName) . '" marked as ' . ucfirst($newStatus) . '.', 'success');
+            }
+            redirect($exercisesReturnUrl);
         } elseif ($postAction === 'delete') {
             $delId = (int) post('exercise_id');
             $exRow = query_one('SELECT exercise_id, gym_id, name FROM exercises WHERE exercise_id = ?', [$delId]);
@@ -946,26 +957,79 @@ Safety: " : "") . $safety;
             gap: 8px;
             transition: background 0.18s ease, border-color 0.18s ease;
         }
-                .exercises-ninja-button {
+        .exercises-ninja-button {
+            width: 42px;
+            height: 42px;
             min-height: 42px;
-            padding: 9px 15px;
+            padding: 0;
             border: 1px solid rgba(56, 189, 248, 0.4);
-            border-radius: 8px;
+            border-radius: 10px;
             background: rgba(56, 189, 248, 0.12);
-            color: #38bdf8;
-            font-weight: 700;
-            font-size: 14px;
+            color: #0284c7;
             cursor: pointer;
             display: inline-flex;
             align-items: center;
-            gap: 8px;
+            justify-content: center;
+            position: relative;
+            flex-shrink: 0;
             transition: all 0.18s ease;
         }
         .exercises-ninja-button:hover {
             background: rgba(56, 189, 248, 0.22);
             border-color: #38bdf8;
-            color: #7dd3fc;
-            box-shadow: 0 0 15px rgba(56, 189, 248, 0.2);
+            color: #0369a1;
+            box-shadow: 0 4px 12px rgba(56, 189, 248, 0.22);
+            transform: translateY(-1px);
+        }
+        .exercises-req-button {
+            width: 42px;
+            height: 42px;
+            min-height: 42px;
+            padding: 0;
+            border: 1px solid color-mix(in srgb, var(--lime) 40%, transparent);
+            border-radius: 10px;
+            background: color-mix(in srgb, var(--lime) 10%, transparent);
+            color: var(--lime);
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            position: relative;
+            flex-shrink: 0;
+            transition: all 0.18s ease;
+        }
+        .exercises-req-button:hover {
+            border-color: var(--lime);
+            background: color-mix(in srgb, var(--lime) 18%, transparent);
+            box-shadow: 0 4px 12px color-mix(in srgb, var(--lime) 20%, transparent);
+            transform: translateY(-1px);
+        }
+        .exercises-req-badge {
+            position: absolute;
+            top: -6px;
+            right: -6px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            min-width: 19px;
+            height: 19px;
+            padding: 0 5px;
+            border-radius: 999px;
+            font-size: 10.5px;
+            font-weight: 800;
+            line-height: 1;
+            box-sizing: border-box;
+            box-shadow: 0 2px 6px rgba(15, 23, 42, 0.18);
+        }
+        .exercises-req-badge.has-pending {
+            background: #f59e0b;
+            color: #ffffff;
+            border: 2px solid var(--panel, #ffffff);
+        }
+        .exercises-req-badge.is-zero {
+            background: var(--lime);
+            color: var(--lime-btn-text, #ffffff);
+            border: 2px solid var(--panel, #ffffff);
         }
         .ninja-modal-dialog {
             max-width: 900px;
@@ -1421,9 +1485,8 @@ Safety: " : "") . $safety;
                 flex-direction: column;
                 gap: 8px;
             }
-            .exercises-ninja-button,
             .exercises-new-button {
-                width: 100% !important;
+                flex: 1 1 auto !important;
                 justify-content: center !important;
             }
             .exercises-filter-form {
@@ -1447,6 +1510,33 @@ Safety: " : "") . $safety;
         }
     </style>
 
+    <?php
+    $showHomeEquipRequests = ($user['role'] === 'platform_admin' && function_exists('ensure_home_equipment_requests_table') && ensure_home_equipment_requests_table($pdo));
+    $equipReqRows = [];
+    $pendingReqTotal = 0;
+    if ($showHomeEquipRequests) {
+        try {
+            $equipReqRows = $pdo->query("
+                SELECT normalized_name,
+                       MAX(requested_name) AS display_name,
+                       COUNT(DISTINCT user_id) AS member_count,
+                       SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) AS pending_count,
+                       MAX(status) AS latest_status,
+                       MAX(created_at) AS last_requested_at
+                FROM home_equipment_requests
+                GROUP BY normalized_name
+                ORDER BY pending_count DESC, member_count DESC, last_requested_at DESC
+                LIMIT 25
+            ")->fetchAll(PDO::FETCH_ASSOC);
+            foreach ($equipReqRows as $er) {
+                if ((int)($er['pending_count'] ?? 0) > 0) {
+                    $pendingReqTotal++;
+                }
+            }
+        } catch (Throwable) {}
+    }
+    ?>
+
     <div>
         <div class="exercises-banner animate-fade-in">
             <div class="exercises-banner-copy">
@@ -1458,9 +1548,14 @@ Safety: " : "") . $safety;
                 </p>
             </div>
             <div class="exercises-banner-action" style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
-                <button type="button" class="exercises-ninja-button" onclick="openNinjaModal()">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
-                    Import from API Ninjas
+                <?php if ($showHomeEquipRequests): ?>
+                <button type="button" class="exercises-req-button" onclick="openHomeEquipRequestsModal()" title="Member Home Equipment Requests (<?= $pendingReqTotal > 0 ? ($pendingReqTotal . ' pending') : 'All caught up' ?>)" aria-label="Member Home Equipment Requests">
+                    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>
+                    <span class="exercises-req-badge <?= $pendingReqTotal > 0 ? 'has-pending' : 'is-zero' ?>"><?= $pendingReqTotal ?></span>
+                </button>
+                <?php endif; ?>
+                <button type="button" class="exercises-ninja-button" onclick="openNinjaModal()" title="Import from API Ninjas" aria-label="Import from API Ninjas">
+                    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
                 </button>
                 <button type="button" class="exercises-new-button" onclick="openNewExerciseModal()">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
@@ -1468,6 +1563,87 @@ Safety: " : "") . $safety;
                 </button>
             </div>
         </div>
+
+        <?php if ($showHomeEquipRequests): ?>
+        <dialog id="homeEquipRequestsModal" class="ninja-modal-dialog" style="max-width: 780px;">
+            <div class="ninja-modal-header" style="display:flex; justify-content:space-between; align-items:center; gap:12px; padding:18px 22px; border-bottom:1px solid var(--line);">
+                <div style="display:flex; align-items:center; gap:10px; min-width:0;">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--lime, #84cc16)" stroke-width="2.2" style="flex-shrink:0;"><path d="M6.5 6.5h11"/><path d="M6.5 17.5h11"/><path d="M3 10v4"/><path d="M21 10v4"/><path d="M6 8v8"/><path d="M18 8v8"/></svg>
+                    <h2 style="margin:0; font-size:17px; font-weight:800; color:var(--ink);">Member Home Equipment Requests</h2>
+                    <span style="font-size: 11.5px; font-weight: 700; padding: 3px 10px; border-radius: 999px; white-space:nowrap; <?= $pendingReqTotal > 0 ? 'background: rgba(245, 158, 11, 0.14); color: #d97706; border: 1px solid rgba(245, 158, 11, 0.35);' : 'background: color-mix(in srgb, var(--lime) 12%, transparent); color: var(--lime); border: 1px solid color-mix(in srgb, var(--lime) 32%, transparent);' ?>">
+                        <?= $pendingReqTotal > 0 ? ($pendingReqTotal . ' pending') : 'All caught up' ?>
+                    </span>
+                </div>
+                <button type="button" onclick="closeHomeEquipRequestsModal()" aria-label="Close modal" style="background:transparent; border:none; color:var(--muted); cursor:pointer; font-size:22px; line-height:1; padding:4px 8px; border-radius:8px;">&times;</button>
+            </div>
+            <div style="padding: 16px 22px 22px; overflow-y: auto;">
+                <?php if (empty($equipReqRows)): ?>
+                    <p style="margin: 0; font-size: 13px; color: var(--muted);">No unsupported home equipment requests logged by members yet.</p>
+                <?php else: ?>
+                    <p style="margin: 0 0 12px 0; font-size: 12.5px; color: var(--muted);">Equipment typed by Home Workout members that is not yet in the verified home catalog, ranked by member demand.</p>
+                    <div style="overflow-x: auto;">
+                        <table style="width: 100%; border-collapse: collapse; font-size: 12.5px;">
+                            <thead>
+                                <tr style="text-align: left; color: var(--muted); border-bottom: 1px solid var(--line);">
+                                    <th style="padding: 8px;">Requested Equipment</th>
+                                    <th style="padding: 8px;">Members</th>
+                                    <th style="padding: 8px;">Status</th>
+                                    <th style="padding: 8px;">Last Requested</th>
+                                    <th style="padding: 8px; text-align: right;">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <?php foreach ($equipReqRows as $req):
+                                    $st = ((int)$req['pending_count'] > 0) ? 'pending' : (string)$req['latest_status'];
+                                    $stBadge = match ($st) {
+                                        'added' => 'background: color-mix(in srgb, var(--lime) 14%, transparent); color: var(--lime); border: 1px solid color-mix(in srgb, var(--lime) 35%, transparent);',
+                                        'reviewed' => 'background: rgba(56,189,248,0.14); color: #0284c7; border: 1px solid rgba(56,189,248,0.32);',
+                                        'declined' => 'background: rgba(239,68,68,0.12); color: #ef4444; border: 1px solid rgba(239,68,68,0.3);',
+                                        default => 'background: rgba(245,158,11,0.14); color: #d97706; border: 1px solid rgba(245,158,11,0.35);',
+                                    };
+                                ?>
+                                    <tr style="border-bottom: 1px solid var(--line, rgba(148,163,184,0.12));">
+                                        <td style="padding: 9px 8px; font-weight: 700; color: var(--ink);"><?= h($req['display_name']) ?></td>
+                                        <td style="padding: 9px 8px; color: var(--ink);"><?= (int)$req['member_count'] ?></td>
+                                        <td style="padding: 9px 8px;"><span style="font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; <?= $stBadge ?>"><?= h(ucfirst($st)) ?></span></td>
+                                        <td style="padding: 9px 8px; color: var(--muted);"><?= h(date('M j, Y', strtotime((string)$req['last_requested_at']))) ?></td>
+                                        <td style="padding: 9px 8px; text-align: right; white-space: nowrap;">
+                                            <form method="post" action="index.php?page=exercises" style="display: inline-flex; gap: 5px; margin: 0;">
+                                                <?= csrf_field() ?>
+                                                <input type="hidden" name="action" value="update_home_equipment_request">
+                                                <input type="hidden" name="normalized_name" value="<?= h($req['normalized_name']) ?>">
+                                                <button type="submit" name="req_status" value="added" style="padding: 4px 9px; font-size: 11px; font-weight: 700; border-radius: 7px; border: 1px solid color-mix(in srgb, var(--lime) 42%, transparent); background: color-mix(in srgb, var(--lime) 12%, transparent); color: var(--lime); cursor: pointer;">Mark Added</button>
+                                                <button type="submit" name="req_status" value="reviewed" style="padding: 4px 9px; font-size: 11px; font-weight: 700; border-radius: 7px; border: 1px solid var(--line); background: transparent; color: var(--ink); cursor: pointer;">Reviewed</button>
+                                                <button type="submit" name="req_status" value="declined" style="padding: 4px 9px; font-size: 11px; font-weight: 700; border-radius: 7px; border: 1px solid rgba(239,68,68,0.35); background: transparent; color: #ef4444; cursor: pointer;">Decline</button>
+                                            </form>
+                                        </td>
+                                    </tr>
+                                <?php endforeach; ?>
+                            </tbody>
+                        </table>
+                    </div>
+                <?php endif; ?>
+            </div>
+        </dialog>
+        <script>
+            function openHomeEquipRequestsModal() {
+                const m = document.getElementById('homeEquipRequestsModal');
+                if (m) m.showModal();
+            }
+            function closeHomeEquipRequestsModal() {
+                const m = document.getElementById('homeEquipRequestsModal');
+                if (m) m.close();
+            }
+            document.addEventListener('DOMContentLoaded', function() {
+                const m = document.getElementById('homeEquipRequestsModal');
+                if (m) {
+                    m.addEventListener('click', function(e) {
+                        if (e.target === m) closeHomeEquipRequestsModal();
+                    });
+                }
+            });
+        </script>
+        <?php endif; ?>
 
         <form method="get" class="animate-fade-in exercises-filter-form">
             <input type="hidden" name="page" value="exercises">

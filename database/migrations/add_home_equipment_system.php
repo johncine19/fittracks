@@ -49,6 +49,22 @@ function migrate_home_equipment_system(?PDO $pdo = null): array
         $stats['table_created'] = true;
     }
 
+    // 1b. Create normalized home_equipment_requests log table (for member-requested missing equipment)
+    $pdo->exec("
+        CREATE TABLE IF NOT EXISTS home_equipment_requests (
+            request_id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+            user_id INT UNSIGNED NOT NULL,
+            requested_name VARCHAR(80) NOT NULL,
+            normalized_name VARCHAR(80) NOT NULL,
+            status ENUM('pending', 'reviewed', 'added', 'declined') NOT NULL DEFAULT 'pending',
+            admin_notes VARCHAR(255) DEFAULT NULL,
+            created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            UNIQUE KEY uq_user_norm_equip_req (user_id, normalized_name),
+            INDEX idx_home_eq_req_status (status, normalized_name)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+    ");
+
     // 2. Add nullable safety/provenance metadata columns to exercises
     $colCheckStmt = $pdo->prepare(
         "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'exercises' AND COLUMN_NAME = ?"

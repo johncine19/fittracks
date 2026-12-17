@@ -1148,26 +1148,128 @@ function profile_page(): void
                                         ? $profile['home_equipment_list']
                                         : get_member_home_equipment((int)$user['user_id']);
                                     $profHomeCatalog = home_equipment_catalog();
+                                    $profHomeLabels = format_home_equipment_labels($profHomeEquipList);
+                                    $profPendingReqs = get_member_home_equipment_requests((int) $user['user_id']);
                                 ?>
                                 <style>
-                                    .prof-home-equip-box {
-                                        margin-top: 14px;
-                                        padding: 14px 16px;
-                                        border-radius: 12px;
-                                        border: 1px solid var(--line, rgba(148, 163, 184, 0.2));
-                                        background: var(--panel-soft, rgba(148, 163, 184, 0.05));
+                                    .prof-home-equip-row {
+                                        margin-top: 12px;
+                                        padding-top: 12px;
+                                        border-top: 1px solid var(--line, rgba(148, 163, 184, 0.16));
+                                        display: flex;
+                                        align-items: center;
+                                        justify-content: space-between;
+                                        flex-wrap: wrap;
+                                        gap: 10px;
+                                    }
+                                    .prof-home-equip-row-left {
+                                        display: flex;
+                                        align-items: center;
+                                        flex-wrap: wrap;
+                                        gap: 8px;
+                                        min-width: 0;
+                                    }
+                                    .prof-home-equip-pills {
+                                        display: flex;
+                                        flex-wrap: wrap;
+                                        gap: 6px;
+                                    }
+                                    .prof-home-equip-pill {
+                                        font-size: 11.5px;
+                                        font-weight: 700;
+                                        padding: 3px 10px;
+                                        border-radius: 999px;
+                                        background: rgba(132, 204, 22, 0.13);
+                                        color: var(--lime-dark, #4d7c0f);
+                                        border: 1px solid rgba(132, 204, 22, 0.35);
+                                    }
+                                    .prof-home-equip-pill.is-req {
+                                        background: rgba(245, 158, 11, 0.12);
+                                        color: #d97706;
+                                        border-color: rgba(245, 158, 11, 0.35);
+                                    }
+                                    button.prof-home-equip-open-btn {
+                                        display: inline-flex !important;
+                                        align-items: center;
+                                        justify-content: center;
+                                        gap: 7px;
+                                        border: 1px solid color-mix(in srgb, var(--lime, #65a30d) 85%, #000) !important;
+                                        background: var(--lime, #65a30d) !important;
+                                        color: var(--lime-btn-text, #ffffff) !important;
+                                        font-size: 12.5px !important;
+                                        font-weight: 700 !important;
+                                        line-height: 1.2 !important;
+                                        min-height: 34px !important;
+                                        height: auto !important;
+                                        padding: 7px 14px !important;
+                                        border-radius: 10px !important;
+                                        box-shadow: 0 2px 6px color-mix(in srgb, var(--lime, #65a30d) 25%, transparent) !important;
+                                        transform: none !important;
+                                        cursor: pointer;
+                                        white-space: nowrap;
+                                        transition: filter 0.15s ease, box-shadow 0.15s ease;
+                                    }
+                                    button.prof-home-equip-open-btn:hover,
+                                    button.prof-home-equip-open-btn:focus-visible {
+                                        filter: brightness(0.95);
+                                        box-shadow: 0 3px 10px color-mix(in srgb, var(--lime, #65a30d) 32%, transparent) !important;
+                                        transform: none !important;
+                                    }
+                                    @media (max-width: 640px) {
+                                        .prof-home-equip-row {
+                                            flex-direction: column;
+                                            align-items: stretch;
+                                            gap: 12px;
+                                        }
+                                        button.prof-home-equip-open-btn {
+                                            width: 100% !important;
+                                            min-height: 40px !important;
+                                            padding: 10px 14px !important;
+                                            font-size: 13px !important;
+                                        }
+                                    }
+                                    /* Profile Home Equipment Modal */
+                                    .prof-heq-modal-backdrop {
+                                        position: fixed;
+                                        inset: 0;
+                                        z-index: 99999;
+                                        background: rgba(15, 23, 42, 0.65);
+                                        backdrop-filter: blur(4px);
+                                        display: none;
+                                        align-items: center;
+                                        justify-content: center;
+                                        padding: 16px;
+                                    }
+                                    .prof-heq-modal-backdrop.is-open {
+                                        display: flex;
+                                    }
+                                    .prof-heq-modal-card {
+                                        width: 100%;
+                                        max-width: 580px;
+                                        max-height: 90vh;
+                                        overflow-y: auto;
+                                        padding: 20px 22px;
+                                        border-radius: 16px;
+                                        border: 1px solid var(--line, rgba(148, 163, 184, 0.25));
+                                        background: var(--bg, #ffffff);
+                                        color: var(--ink);
+                                        box-shadow: 0 24px 56px rgba(15, 23, 42, 0.35);
                                     }
                                     .prof-home-equip-top {
                                         display: flex;
                                         align-items: center;
                                         justify-content: space-between;
-                                        flex-wrap: wrap;
-                                        gap: 8px;
+                                        gap: 10px;
                                         margin-bottom: 6px;
                                     }
+                                    .prof-home-equip-top-right {
+                                        display: inline-flex;
+                                        align-items: center;
+                                        gap: 8px;
+                                    }
                                     .prof-home-equip-title {
-                                        font-size: 13px;
-                                        font-weight: 700;
+                                        font-size: 15.5px;
+                                        font-weight: 800;
                                         color: var(--ink);
                                         display: inline-flex;
                                         align-items: center;
@@ -1179,8 +1281,31 @@ function profile_page(): void
                                         padding: 2px 9px;
                                         border-radius: 999px;
                                         background: rgba(132, 204, 22, 0.16);
-                                        color: var(--lime, #84cc16);
+                                        color: var(--lime-dark, #65a30d);
                                         border: 1px solid rgba(132, 204, 22, 0.35);
+                                        white-space: nowrap;
+                                    }
+                                    button.prof-heq-close-btn {
+                                        border: 1px solid var(--line, rgba(148,163,184,0.25)) !important;
+                                        background: var(--panel-soft, rgba(148,163,184,0.1)) !important;
+                                        color: var(--muted) !important;
+                                        width: 30px !important;
+                                        height: 30px !important;
+                                        min-height: 0 !important;
+                                        padding: 0 !important;
+                                        border-radius: 8px !important;
+                                        font-size: 18px !important;
+                                        line-height: 1 !important;
+                                        display: inline-flex !important;
+                                        align-items: center;
+                                        justify-content: center;
+                                        box-shadow: none !important;
+                                        transform: none !important;
+                                        cursor: pointer;
+                                    }
+                                    button.prof-heq-close-btn:hover {
+                                        background: var(--panel-soft, rgba(148,163,184,0.2)) !important;
+                                        color: var(--ink) !important;
                                     }
                                     .prof-home-equip-helper {
                                         font-size: 12px;
@@ -1188,31 +1313,128 @@ function profile_page(): void
                                         margin: 0 0 12px 0;
                                         line-height: 1.45;
                                     }
+                                    .prof-home-equip-none-row {
+                                        grid-column: 1 / -1;
+                                        display: flex;
+                                        align-items: center;
+                                        gap: 8px;
+                                    }
+                                    .prof-home-equip-none-row .prof-home-equip-item.is-none {
+                                        flex: 1;
+                                        min-width: 0;
+                                        grid-column: auto;
+                                    }
+                                    .prof-home-equip-bulk-bar {
+                                        display: inline-flex;
+                                        align-items: center;
+                                        gap: 6px;
+                                        flex-shrink: 0;
+                                    }
+                                    .prof-home-equip-bulk-btn {
+                                        display: inline-flex;
+                                        align-items: center;
+                                        justify-content: center;
+                                        min-height: 36px;
+                                        height: auto;
+                                        padding: 6px 12px;
+                                        border-radius: 9px;
+                                        border: 1px solid var(--line, rgba(148, 163, 184, 0.35));
+                                        background: var(--panel, rgba(148, 163, 184, 0.06));
+                                        color: var(--ink);
+                                        font-size: 12px;
+                                        font-weight: 700;
+                                        line-height: 1.2;
+                                        white-space: nowrap;
+                                        cursor: pointer;
+                                        transition: border-color 0.15s ease, background 0.15s ease, opacity 0.15s ease;
+                                    }
+                                    .prof-home-equip-bulk-btn:hover:not(:disabled) {
+                                        border-color: var(--lime, #84cc16);
+                                        background: rgba(132, 204, 22, 0.12);
+                                    }
+                                    .prof-home-equip-bulk-btn:disabled {
+                                        opacity: 0.45;
+                                        cursor: default;
+                                    }
+                                    @media (max-width: 520px) {
+                                        .prof-home-equip-none-row {
+                                            flex-wrap: wrap;
+                                        }
+                                        .prof-home-equip-bulk-bar {
+                                            width: 100%;
+                                            justify-content: flex-end;
+                                        }
+                                    }
                                     .prof-home-equip-grid {
                                         display: grid;
-                                        grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+                                        grid-template-columns: repeat(2, minmax(0, 1fr));
                                         gap: 8px;
+                                    }
+                                    @media (max-width: 520px) {
+                                        .prof-home-equip-grid {
+                                            grid-template-columns: 1fr;
+                                        }
                                     }
                                     .prof-home-equip-item {
                                         display: flex;
                                         align-items: center;
-                                        gap: 8px;
-                                        padding: 8px 11px;
-                                        border-radius: 9px;
-                                        border: 1px solid var(--line, rgba(148, 163, 184, 0.22));
-                                        background: var(--panel, rgba(15, 23, 42, 0.35));
+                                        gap: 10px;
+                                        min-height: 64px;
+                                        padding: 7px 11px;
+                                        border-radius: 10px;
+                                        border: 1px solid var(--line, rgba(148, 163, 184, 0.25));
+                                        background: var(--panel, rgba(148, 163, 184, 0.05));
                                         color: var(--ink);
-                                        font-size: 12px;
+                                        font-size: 12.5px;
                                         font-weight: 600;
                                         cursor: pointer;
                                         transition: border-color 0.15s ease, background 0.15s ease;
                                         user-select: none;
+                                    }
+                                    .prof-home-equip-item .heq-thumb {
+                                        width: 48px;
+                                        height: 48px;
+                                        flex-shrink: 0;
+                                        border-radius: 9px;
+                                        background: rgba(255, 255, 255, 0.92);
+                                        border: 1px solid var(--line, rgba(148, 163, 184, 0.28));
+                                        display: inline-flex;
+                                        align-items: center;
+                                        justify-content: center;
+                                        overflow: hidden;
+                                        padding: 3px;
+                                        box-sizing: border-box;
+                                    }
+                                    .prof-home-equip-item .heq-thumb-bodyweight {
+                                        background: rgba(132, 204, 22, 0.14);
+                                        border-color: rgba(101, 163, 13, 0.32);
+                                        color: var(--lime-dark, #65a30d);
+                                    }
+                                    .prof-home-equip-item .heq-thumb-img {
+                                        width: 100%;
+                                        height: 100%;
+                                        object-fit: contain;
+                                        display: block;
+                                    }
+                                    .prof-home-equip-item .heq-thumb-fallback {
+                                        width: 100%;
+                                        height: 100%;
+                                        align-items: center;
+                                        justify-content: center;
+                                        color: var(--muted);
+                                    }
+                                    .prof-home-equip-item.is-checked .heq-thumb {
+                                        border-color: rgba(101, 163, 13, 0.5);
+                                    }
+                                    .prof-home-equip-label {
+                                        line-height: 1.25;
                                     }
                                     .prof-home-equip-item:hover {
                                         border-color: rgba(132, 204, 22, 0.55);
                                     }
                                     .prof-home-equip-item.is-none {
                                         grid-column: 1 / -1;
+                                        min-height: 44px;
                                     }
                                     .prof-home-equip-item.is-checked {
                                         border-color: var(--lime, #84cc16);
@@ -1232,61 +1454,383 @@ function profile_page(): void
                                         justify-content: space-between;
                                         flex-wrap: wrap;
                                         gap: 10px;
-                                        margin-top: 12px;
+                                        margin-top: 14px;
+                                        padding-top: 12px;
+                                        border-top: 1px solid var(--line, rgba(148, 163, 184, 0.18));
                                     }
                                     .prof-home-equip-note {
                                         font-size: 11.5px;
                                         color: var(--muted);
+                                        flex: 1 1 220px;
+                                    }
+                                    .prof-home-equip-btns {
+                                        display: inline-flex;
+                                        align-items: center;
+                                        gap: 8px;
+                                        margin-left: auto;
+                                    }
+                                    button.prof-heq-cancel-btn {
+                                        border: 1px solid var(--line, rgba(148,163,184,0.3)) !important;
+                                        background: transparent !important;
+                                        color: var(--ink) !important;
+                                        font-size: 12px !important;
+                                        font-weight: 700 !important;
+                                        min-height: 0 !important;
+                                        height: auto !important;
+                                        padding: 7px 13px !important;
+                                        border-radius: 9px !important;
+                                        box-shadow: none !important;
+                                        transform: none !important;
+                                        cursor: pointer;
+                                    }
+                                    button.prof-heq-cancel-btn:hover {
+                                        background: var(--panel-soft, rgba(148,163,184,0.12)) !important;
+                                    }
+                                    .heq-search-wrap {
+                                        margin-bottom: 10px;
+                                    }
+                                    .heq-search-input-row {
+                                        position: relative;
+                                        display: flex;
+                                        align-items: center;
+                                    }
+                                    .heq-search-icon {
+                                        position: absolute;
+                                        left: 10px;
+                                        color: var(--muted);
+                                        pointer-events: none;
+                                    }
+                                    .heq-search-input {
+                                        width: 100%;
+                                        box-sizing: border-box;
+                                        padding: 8px 11px 8px 32px;
+                                        border-radius: 9px;
+                                        border: 1px solid var(--line, rgba(148, 163, 184, 0.28));
+                                        background: var(--panel, rgba(148, 163, 184, 0.06));
+                                        color: var(--ink);
+                                        font-size: 12.5px;
+                                        outline: none;
+                                        transition: border-color 0.15s ease;
+                                    }
+                                    .heq-search-input:focus {
+                                        border-color: var(--lime, #84cc16);
+                                    }
+                                    .heq-search-feedback {
+                                        margin-top: 6px;
+                                        font-size: 12px;
+                                        line-height: 1.4;
+                                    }
+                                    .heq-fb-match, .heq-fb-missing {
+                                        display: flex;
+                                        align-items: center;
+                                        justify-content: space-between;
+                                        gap: 8px;
+                                        flex-wrap: wrap;
+                                        padding: 7px 10px;
+                                        border-radius: 9px;
+                                        border: 1px solid rgba(132, 204, 22, 0.35);
+                                        background: rgba(132, 204, 22, 0.08);
+                                        color: var(--ink);
+                                    }
+                                    .heq-fb-missing {
+                                        border-color: rgba(245, 158, 11, 0.4);
+                                        background: rgba(245, 158, 11, 0.09);
+                                    }
+                                    .heq-fb-ok {
+                                        padding: 6px 10px;
+                                        border-radius: 8px;
+                                        background: rgba(132, 204, 22, 0.12);
+                                        color: var(--lime-dark, #65a30d);
+                                        font-weight: 600;
+                                    }
+                                    .heq-fb-info {
+                                        padding: 7px 10px;
+                                        border-radius: 8px;
+                                        background: rgba(56, 189, 248, 0.1);
+                                        border: 1px solid rgba(56, 189, 248, 0.3);
+                                        color: var(--ink);
+                                    }
+                                    .heq-fb-err {
+                                        padding: 6px 10px;
+                                        border-radius: 8px;
+                                        background: rgba(239, 68, 68, 0.1);
+                                        border: 1px solid rgba(239, 68, 68, 0.3);
+                                        color: #ef4444;
+                                    }
+                                    .heq-fb-btn, .heq-fb-btn-req {
+                                        border: 1px solid var(--lime-dark, #65a30d) !important;
+                                        background: rgba(132, 204, 22, 0.12) !important;
+                                        color: var(--lime-dark, #65a30d) !important;
+                                        border-radius: 7px !important;
+                                        padding: 4px 10px !important;
+                                        font-size: 11.5px !important;
+                                        font-weight: 700 !important;
+                                        min-height: 0 !important;
+                                        height: auto !important;
+                                        box-shadow: none !important;
+                                        cursor: pointer;
+                                        white-space: nowrap;
+                                    }
+                                    .heq-fb-btn:hover { background: rgba(132, 204, 22, 0.22) !important; }
+                                    .heq-fb-btn-req {
+                                        border-color: #d97706 !important;
+                                        background: rgba(245, 158, 11, 0.14) !important;
+                                        color: #d97706 !important;
+                                    }
+                                    .heq-fb-btn-req:hover { background: rgba(245, 158, 11, 0.24) !important; }
+                                    .heq-req-wrap {
+                                        margin-top: 10px;
+                                        padding: 8px 10px;
+                                        border-radius: 9px;
+                                        background: var(--panel, rgba(148, 163, 184, 0.06));
+                                        border: 1px dashed var(--line, rgba(148, 163, 184, 0.3));
+                                        font-size: 11.5px;
+                                        color: var(--muted);
+                                    }
+                                    .heq-req-pills {
+                                        display: flex;
+                                        flex-wrap: wrap;
+                                        gap: 5px;
+                                        margin-top: 5px;
+                                    }
+                                    .heq-req-pill {
+                                        font-size: 11px;
+                                        font-weight: 600;
+                                        padding: 2px 8px;
+                                        border-radius: 999px;
+                                        background: rgba(245, 158, 11, 0.14);
+                                        color: #d97706;
+                                        border: 1px solid rgba(245, 158, 11, 0.35);
                                     }
                                 </style>
-                                <div class="prof-home-equip-box" id="profile-home-equipment-section">
-                                    <form method="post" action="index.php?page=profile" id="profile-home-equipment-form">
-                                        <?= csrf_field() ?>
-                                        <input type="hidden" name="action" value="update_home_equipment">
-                                        <div class="prof-home-equip-top">
-                                            <span class="prof-home-equip-title">
-                                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--lime, #84cc16)" stroke-width="2.2"><path d="M6.5 6.5h11"/><path d="M6.5 17.5h11"/><path d="M3 10v4"/><path d="M21 10v4"/><path d="M6 8v8"/><path d="M18 8v8"/></svg>
-                                                Available Home Equipment
-                                            </span>
-                                            <span class="prof-home-equip-badge" id="prof-home-equip-badge">
-                                                <?= empty($profHomeEquipList) ? 'Bodyweight Only' : (count($profHomeEquipList) . ' selected') ?>
-                                            </span>
-                                        </div>
-                                        <p class="prof-home-equip-helper">Select the equipment you have available at home. Your personalized workout plan will only include exercises you can perform using your available equipment.</p>
-                                        <div class="prof-home-equip-grid">
-                                            <?php foreach ($profHomeCatalog as $eqKey => $eqLabel):
-                                                $isNoneOpt = ($eqKey === 'none');
-                                                $isChecked = $isNoneOpt
-                                                    ? empty($profHomeEquipList)
-                                                    : in_array($eqKey, $profHomeEquipList, true);
-                                            ?>
-                                                <label class="prof-home-equip-item<?= $isNoneOpt ? ' is-none' : '' ?><?= $isChecked ? ' is-checked' : '' ?>">
-                                                    <input
-                                                        type="checkbox"
-                                                        name="home_equipment[]"
-                                                        value="<?= h($eqKey) ?>"
-                                                        class="prof-home-equip-cb"
-                                                        <?= $isChecked ? 'checked' : '' ?>
-                                                    >
-                                                    <span><?= h($eqLabel) ?></span>
-                                                </label>
+
+                                <!-- Compact Home Equipment Summary Row -->
+                                <div class="prof-home-equip-row" id="profile-home-equipment-section">
+                                    <div class="prof-home-equip-row-left">
+                                        <span class="phys-week-label">Home Equipment</span>
+                                        <div class="prof-home-equip-pills">
+                                            <?php foreach ($profHomeLabels as $eqLbl): ?>
+                                                <span class="prof-home-equip-pill"><?= h($eqLbl) ?></span>
                                             <?php endforeach; ?>
+                                            <?php if (!empty($profPendingReqs)): ?>
+                                                <span class="prof-home-equip-pill is-req">+<?= count($profPendingReqs) ?> requested</span>
+                                            <?php endif; ?>
                                         </div>
-                                        <div class="prof-home-equip-actions">
-                                            <span class="prof-home-equip-note">Saving changes automatically refreshes your self-guided workout plan while keeping completed logs intact.</span>
-                                            <button type="submit" class="btn btn-primary" style="padding: 7px 14px; font-size: 12px; font-weight: 700;">
-                                                Save Home Equipment
-                                            </button>
-                                        </div>
-                                    </form>
+                                    </div>
+                                    <button type="button" id="btn-open-prof-home-equip" class="prof-home-equip-open-btn" onclick="window.openProfileHomeEquipModal && window.openProfileHomeEquipModal()">
+                                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+                                        <span>Edit Equipment</span>
+                                    </button>
                                 </div>
+
+                                <!-- Available Home Equipment Modal -->
+                                <div id="profileHomeEquipModal" class="prof-heq-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="profileHomeEquipModalTitle">
+                                    <div class="prof-heq-modal-card">
+                                        <form method="post" action="index.php?page=profile" id="profile-home-equipment-form">
+                                            <?= csrf_field() ?>
+                                            <input type="hidden" name="action" value="update_home_equipment">
+                                            <div class="prof-home-equip-top">
+                                                <span class="prof-home-equip-title" id="profileHomeEquipModalTitle">
+                                                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--lime, #84cc16)" stroke-width="2.2"><path d="M6.5 6.5h11"/><path d="M6.5 17.5h11"/><path d="M3 10v4"/><path d="M21 10v4"/><path d="M6 8v8"/><path d="M18 8v8"/></svg>
+                                                    Available Home Equipment
+                                                </span>
+                                                <div class="prof-home-equip-top-right">
+                                                    <span class="prof-home-equip-badge" id="prof-home-equip-badge">
+                                                        <?= empty($profHomeEquipList) ? 'Bodyweight Only' : (count($profHomeEquipList) . ' selected') ?>
+                                                    </span>
+                                                    <button type="button" class="prof-heq-close-btn" onclick="window.closeProfileHomeEquipModal && window.closeProfileHomeEquipModal()" aria-label="Close modal">&times;</button>
+                                                </div>
+                                            </div>
+                                            <p class="prof-home-equip-helper">Select the equipment you have available at home. Your personalized workout plan will only include exercises you can perform using your available equipment.</p>
+                                            <div class="heq-search-wrap">
+                                                <div class="heq-search-input-row">
+                                                    <svg class="heq-search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                                                    <input type="text" id="prof-home-equip-search" class="heq-search-input" placeholder="Search or type equipment (e.g. yoga mat, skipping rope, bench, medicine ball)..." autocomplete="off">
+                                                </div>
+                                                <div id="prof-home-equip-feedback" class="heq-search-feedback"></div>
+                                            </div>
+                                            <div class="prof-home-equip-grid">
+                                                <?php foreach ($profHomeCatalog as $eqKey => $eqLabel):
+                                                    $isNoneOpt = ($eqKey === 'none');
+                                                    $isChecked = $isNoneOpt
+                                                        ? empty($profHomeEquipList)
+                                                        : in_array($eqKey, $profHomeEquipList, true);
+                                                ?>
+                                                    <?php if ($isNoneOpt): ?>
+                                                        <div class="prof-home-equip-none-row">
+                                                            <label class="prof-home-equip-item is-none<?= $isChecked ? ' is-checked' : '' ?>">
+                                                                <input
+                                                                    type="checkbox"
+                                                                    name="home_equipment[]"
+                                                                    value="<?= h($eqKey) ?>"
+                                                                    class="prof-home-equip-cb"
+                                                                    <?= $isChecked ? 'checked' : '' ?>
+                                                                >
+                                                                <?= render_home_equipment_thumb($eqKey, $eqLabel) ?>
+                                                                <span class="prof-home-equip-label"><?= h($eqLabel) ?></span>
+                                                            </label>
+                                                            <div class="prof-home-equip-bulk-bar">
+                                                                <button type="button" id="prof-home-equip-select-all" class="prof-home-equip-bulk-btn">Select All</button>
+                                                                <button type="button" id="prof-home-equip-clear-all" class="prof-home-equip-bulk-btn">Clear All</button>
+                                                            </div>
+                                                        </div>
+                                                    <?php else: ?>
+                                                        <label class="prof-home-equip-item<?= $isChecked ? ' is-checked' : '' ?>">
+                                                            <input
+                                                                type="checkbox"
+                                                                name="home_equipment[]"
+                                                                value="<?= h($eqKey) ?>"
+                                                                class="prof-home-equip-cb"
+                                                                <?= $isChecked ? 'checked' : '' ?>
+                                                            >
+                                                            <?= render_home_equipment_thumb($eqKey, $eqLabel) ?>
+                                                            <span class="prof-home-equip-label"><?= h($eqLabel) ?></span>
+                                                        </label>
+                                                    <?php endif; ?>
+                                                <?php endforeach; ?>
+                                            </div>
+                                            <div id="prof-home-equip-requests-wrap" class="heq-req-wrap" style="display: <?= !empty($profPendingReqs) ? 'block' : 'none' ?>;">
+                                                <div><strong>Requested for future catalog updates</strong> (plan uses your other selected equipment + bodyweight for now):</div>
+                                                <div class="heq-req-pills">
+                                                    <?php foreach ($profPendingReqs as $reqRow): ?>
+                                                        <span class="heq-req-pill" data-req-name="<?= h($reqRow['requested_name']) ?>"><?= h($reqRow['requested_name']) ?> (<?= h(ucfirst($reqRow['status'])) ?>)</span>
+                                                    <?php endforeach; ?>
+                                                </div>
+                                            </div>
+                                            <div class="prof-home-equip-actions">
+                                                <span class="prof-home-equip-note">Saving changes automatically refreshes your self-guided workout plan while keeping completed logs intact.</span>
+                                                <div class="prof-home-equip-btns">
+                                                    <button type="button" class="prof-heq-cancel-btn" onclick="window.closeProfileHomeEquipModal && window.closeProfileHomeEquipModal()">Cancel</button>
+                                                    <button type="submit" class="btn btn-primary" style="padding: 7px 14px; font-size: 12px; font-weight: 700;">
+                                                        Save Home Equipment
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        </form>
+                                    </div>
+                                </div>
+
+                                <script src="assets/js/components/home_equipment_search.js"></script>
                                 <script>
                                 (function() {
+                                    const modal = document.getElementById('profileHomeEquipModal');
+                                    const form = document.getElementById('profile-home-equipment-form');
+                                    if (modal && modal.parentElement !== document.body) {
+                                        document.body.appendChild(modal);
+                                    }
+
                                     const cbs = Array.from(document.querySelectorAll('.prof-home-equip-cb'));
                                     if (!cbs.length) return;
                                     const noneCb = cbs.find(c => c.value === 'none');
                                     const equipCbs = cbs.filter(c => c.value !== 'none');
                                     const badge = document.getElementById('prof-home-equip-badge');
+                                    const selectAllBtn = document.getElementById('prof-home-equip-select-all');
+                                    const clearAllBtn = document.getElementById('prof-home-equip-clear-all');
+
+                                    function getSelectedEquipKeys() {
+                                        return equipCbs.filter(c => c.checked).map(c => c.value).sort();
+                                    }
+
+                                    let savedEquipSnapshot = getSelectedEquipKeys();
+
+                                    function hasUnsavedEquipChanges() {
+                                        const cur = getSelectedEquipKeys();
+                                        if (cur.length !== savedEquipSnapshot.length) return true;
+                                        return cur.some((k, idx) => k !== savedEquipSnapshot[idx]);
+                                    }
+
+                                    function restoreSavedEquipSelection() {
+                                        const savedSet = new Set(savedEquipSnapshot);
+                                        equipCbs.forEach(c => { c.checked = savedSet.has(c.value); });
+                                        if (noneCb) noneCb.checked = (savedEquipSnapshot.length === 0);
+                                        syncProfHomeEquip();
+                                    }
+
+                                    function openProfileHomeEquipModal() {
+                                        savedEquipSnapshot = getSelectedEquipKeys();
+                                        if (modal) modal.classList.add('is-open');
+                                    }
+
+                                    function forceCloseProfileHomeEquipModal() {
+                                        if (modal) modal.classList.remove('is-open');
+                                    }
+
+                                    function closeProfileHomeEquipModal() {
+                                        if (!modal || !modal.classList.contains('is-open')) return;
+                                        if (!hasUnsavedEquipChanges()) {
+                                            forceCloseProfileHomeEquipModal();
+                                            return;
+                                        }
+                                        const curKeys = getSelectedEquipKeys();
+                                        const savedSet = new Set(savedEquipSnapshot);
+                                        const curSet = new Set(curKeys);
+                                        const labelFor = (k) => {
+                                            const cb = equipCbs.find(c => c.value === k);
+                                            const lbl = cb ? cb.closest('.prof-home-equip-item')?.querySelector('.prof-home-equip-label') : null;
+                                            return lbl ? lbl.textContent.trim() : k;
+                                        };
+                                        const added = curKeys.filter(k => !savedSet.has(k)).map(labelFor);
+                                        const removed = savedEquipSnapshot.filter(k => !curSet.has(k)).map(labelFor);
+                                        const summaryParts = [];
+                                        if (added.length) summaryParts.push('Added: ' + added.join(', '));
+                                        if (removed.length) summaryParts.push('Removed: ' + removed.join(', '));
+                                        const summaryText = summaryParts.length
+                                            ? summaryParts.join(' • ')
+                                            : 'Your home equipment selection has changed.';
+
+                                        if (typeof window.Swal !== 'undefined') {
+                                            Swal.fire({
+                                                title: 'Save Equipment Changes?',
+                                                text: summaryText + '. Do you want to save these changes or discard them?',
+                                                icon: 'question',
+                                                showDenyButton: true,
+                                                showCancelButton: true,
+                                                confirmButtonText: 'Save Changes',
+                                                denyButtonText: 'Discard Changes',
+                                                cancelButtonText: 'Keep Editing',
+                                                confirmButtonColor: '#65a30d',
+                                                denyButtonColor: '#dc2626',
+                                                didOpen: () => {
+                                                    const container = document.querySelector('.swal2-container');
+                                                    if (container) container.style.zIndex = '100005';
+                                                }
+                                            }).then((res) => {
+                                                if (res.isConfirmed && form) {
+                                                    form.submit();
+                                                } else if (res.isDenied) {
+                                                    restoreSavedEquipSelection();
+                                                    forceCloseProfileHomeEquipModal();
+                                                }
+                                            });
+                                        } else {
+                                            if (window.confirm('You have unsaved home equipment changes (' + summaryText + '). Discard changes?')) {
+                                                restoreSavedEquipSelection();
+                                                forceCloseProfileHomeEquipModal();
+                                            }
+                                        }
+                                    }
+
+                                    window.openProfileHomeEquipModal = openProfileHomeEquipModal;
+                                    window.closeProfileHomeEquipModal = closeProfileHomeEquipModal;
+
+                                    const openBtn = document.getElementById('btn-open-prof-home-equip');
+                                    if (openBtn) {
+                                        openBtn.addEventListener('click', function(e) {
+                                            e.preventDefault();
+                                            openProfileHomeEquipModal();
+                                        });
+                                    }
+                                    if (modal) {
+                                        modal.addEventListener('click', function(e) {
+                                            if (e.target === modal) closeProfileHomeEquipModal();
+                                        });
+                                    }
+                                    window.addEventListener('keydown', function(e) {
+                                        if (e.key === 'Escape' && modal && modal.classList.contains('is-open')) {
+                                            if (typeof window.Swal !== 'undefined' && Swal.isVisible()) return;
+                                            closeProfileHomeEquipModal();
+                                        }
+                                    });
 
                                     function syncProfHomeEquip() {
                                         const selectedCount = equipCbs.filter(c => c.checked).length;
@@ -1300,6 +1844,23 @@ function profile_page(): void
                                         if (badge) {
                                             badge.textContent = selectedCount === 0 ? 'Bodyweight Only' : (selectedCount + ' selected');
                                         }
+                                        if (selectAllBtn) selectAllBtn.disabled = (selectedCount === equipCbs.length && equipCbs.length > 0);
+                                        if (clearAllBtn) clearAllBtn.disabled = (selectedCount === 0);
+                                    }
+
+                                    if (selectAllBtn) {
+                                        selectAllBtn.addEventListener('click', function() {
+                                            equipCbs.forEach(c => { c.checked = true; });
+                                            if (noneCb) noneCb.checked = false;
+                                            syncProfHomeEquip();
+                                        });
+                                    }
+                                    if (clearAllBtn) {
+                                        clearAllBtn.addEventListener('click', function() {
+                                            equipCbs.forEach(c => { c.checked = false; });
+                                            if (noneCb) noneCb.checked = true;
+                                            syncProfHomeEquip();
+                                        });
                                     }
 
                                     cbs.forEach(cb => {
@@ -1315,6 +1876,20 @@ function profile_page(): void
                                         });
                                     });
                                     syncProfHomeEquip();
+
+                                    if (typeof window.initHomeEquipmentSearch === 'function') {
+                                        window.initHomeEquipmentSearch({
+                                            inputId: 'prof-home-equip-search',
+                                            feedbackId: 'prof-home-equip-feedback',
+                                            requestsWrapId: 'prof-home-equip-requests-wrap',
+                                            checkboxSelector: '.prof-home-equip-cb',
+                                            itemSelector: '.prof-home-equip-item',
+                                            catalog: <?= json_encode(home_equipment_catalog()) ?>,
+                                            synonyms: <?= json_encode(home_equipment_synonym_map()) ?>,
+                                            csrfToken: <?= json_encode(csrf_token()) ?>,
+                                            onSelectionChanged: syncProfHomeEquip
+                                        });
+                                    }
                                 })();
                                 </script>
                                 <?php endif; ?>

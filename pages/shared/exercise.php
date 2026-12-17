@@ -292,6 +292,320 @@ function format_home_equipment_summary(array $equipmentKeys): string
     return implode(', ', format_home_equipment_labels($equipmentKeys));
 }
 
+/**
+ * Reusable visual thumbnail component for the Home Equipment Checklist (48x48px).
+ * - 'none': returns empty string (text-only row for No Equipment / Bodyweight Only).
+ * - Canonical equipment keys: renders local optimized WebP from `assets/images/home_equipment/<key>.webp`
+ *   with an automatic inline SVG fallback if the asset is unavailable.
+ */
+function render_home_equipment_thumb(string $eqKey, string $eqLabel = ''): string
+{
+    $key = strtolower(trim($eqKey));
+
+    if ($key === 'none') {
+        return '';
+    }
+
+    $allowed = home_equipment_allowed_keys();
+    $fallbackSvg = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">'
+        . '<path d="M6.5 6.5h11"/><path d="M6.5 17.5h11"/>'
+        . '<path d="M3 10v4"/><path d="M21 10v4"/>'
+        . '<path d="M6 8v8"/><path d="M18 8v8"/>'
+        . '</svg>';
+
+    if (!in_array($key, $allowed, true)) {
+        return '<span class="heq-thumb heq-thumb-fallback-wrap" aria-hidden="true">' . $fallbackSvg . '</span>';
+    }
+
+    $assetRelPath = 'assets/images/home_equipment/' . $key . '.webp';
+    return '<span class="heq-thumb" aria-hidden="true">'
+        . '<img class="heq-thumb-img" src="' . h($assetRelPath) . '" alt="" width="48" height="48" loading="lazy" decoding="async" '
+        . 'onerror="this.style.display=\'none\'; if (this.nextElementSibling) this.nextElementSibling.style.display=\'inline-flex\';">'
+        . '<span class="heq-thumb-fallback" style="display:none;">' . $fallbackSvg . '</span>'
+        . '</span>';
+}
+
+/**
+ * Deterministic synonym & common-typo map for searchable home equipment autocomplete.
+ * Maps canonical equipment key => list of lowercase aliases/synonyms/common typos.
+ *
+ * @return array<string, string[]>
+ */
+function home_equipment_synonym_map(): array
+{
+    return [
+        'none' => [
+            'none', 'no equipment', 'bodyweight', 'body weight', 'bodyweight only',
+            'nothing', 'zero equipment', 'calisthenics', 'floor only',
+        ],
+        'dumbbells' => [
+            'dumbbell', 'dumbbells', 'dumbell', 'dumbells', 'dumbel', 'db',
+            'hand weight', 'hand weights', 'free weight', 'free weights',
+            'adjustable dumbbell', 'adjustable dumbbells', 'hex dumbbell', 'hex dumbbells',
+        ],
+        'resistance_bands' => [
+            'resistance band', 'resistance bands', 'band', 'bands', 'loop band', 'loop bands',
+            'exercise band', 'exercise bands', 'elastic band', 'elastic bands',
+            'booty band', 'glute band', 'pull up band', 'theraband', 'thera band', 'tube band', 'rubber band',
+        ],
+        'kettlebell' => [
+            'kettlebell', 'kettlebells', 'kettle bell', 'kettle bells', 'ketelbell', 'ketlebell', 'kb',
+        ],
+        'pull_up_bar' => [
+            'pull up bar', 'pull-up bar', 'pullup bar', 'chin up bar', 'chin-up bar', 'chinup bar',
+            'doorway bar', 'doorway pull up bar', 'door pull up bar', 'pullup', 'pull up',
+        ],
+        'weight_bench' => [
+            'weight bench', 'bench', 'flat bench', 'incline bench', 'decline bench',
+            'adjustable bench', 'workout bench', 'exercise bench', 'gym bench', 'fid bench',
+        ],
+        'barbell' => [
+            'barbell', 'barbells', 'barbel', 'olympic bar', 'olympic barbell',
+            'standard barbell', 'straight bar', 'long bar', 'weight bar',
+        ],
+        'weight_plates' => [
+            'weight plate', 'weight plates', 'plate', 'plates', 'bumper plate', 'bumper plates',
+            'barbell plate', 'barbell plates', 'iron plate', 'iron plates', 'weight disc', 'weight discs',
+        ],
+        'jump_rope' => [
+            'jump rope', 'jumping rope', 'skipping rope', 'skip rope', 'speed rope', 'jumprope',
+        ],
+        'exercise_mat' => [
+            'exercise mat', 'yoga mat', 'fitness mat', 'workout mat', 'pilates mat',
+            'floor mat', 'gym mat', 'stretching mat', 'mat',
+        ],
+        'stationary_bike' => [
+            'stationary bike', 'exercise bike', 'spin bike', 'indoor bike',
+            'indoor cycle', 'cycling bike', 'recumbent bike', 'upright bike', 'peloton', 'bike',
+        ],
+        'treadmill' => [
+            'treadmill', 'tredmill', 'treadmil', 'running machine', 'walking pad', 'walkpad', 'jogging machine',
+        ],
+    ];
+}
+
+/**
+ * Resolves a user-typed equipment string against canonical home equipment keys using
+ * exact key/label match, synonym map, substring match, and safe Levenshtein typo matching (no AI required).
+ *
+ * @return array{matched:bool, key:?string, label:?string, match_type:string}
+ */
+function resolve_home_equipment_query(string $rawText): array
+{
+    $catalog = home_equipment_catalog();
+    $synonyms = home_equipment_synonym_map();
+
+    $norm = strtolower(trim($rawText));
+    $norm = preg_replace('/[^a-z0-9\s\-_]/', '', $norm) ?? $norm;
+    $norm = trim((string) (preg_replace('/\s+/', ' ', $norm) ?? $norm));
+
+    if ($norm === '') {
+        return ['matched' => false, 'key' => null, 'label' => null, 'match_type' => 'none'];
+    }
+
+    // 1. Exact key or display label match
+    $underscored = str_replace([' ', '-'], '_', $norm);
+    if (isset($catalog[$underscored])) {
+        return ['matched' => true, 'key' => $underscored, 'label' => $catalog[$underscored], 'match_type' => 'exact'];
+    }
+    foreach ($catalog as $k => $lbl) {
+        if (strtolower($lbl) === $norm) {
+            return ['matched' => true, 'key' => $k, 'label' => $lbl, 'match_type' => 'exact'];
+        }
+    }
+
+    // 2. Exact synonym match
+    foreach ($synonyms as $k => $aliasList) {
+        foreach ($aliasList as $alias) {
+            if ($alias === $norm) {
+                return ['matched' => true, 'key' => $k, 'label' => $catalog[$k], 'match_type' => 'synonym'];
+            }
+        }
+    }
+
+    // 3. Safe typo match via Levenshtein distance (only for inputs >= 5 chars, max distance 2, never ambiguous)
+    if (strlen($norm) >= 5) {
+        $bestKey = null;
+        $bestDist = 99;
+        $maxDist = strlen($norm) >= 8 ? 2 : 1;
+
+        foreach ($synonyms as $k => $aliasList) {
+            foreach ($aliasList as $alias) {
+                if (strlen($alias) < 4) {
+                    continue;
+                }
+                if (abs(strlen($alias) - strlen($norm)) > $maxDist) {
+                    continue;
+                }
+                $dist = levenshtein($norm, $alias);
+                if ($dist <= $maxDist && $dist < $bestDist) {
+                    $bestDist = $dist;
+                    $bestKey = $k;
+                }
+            }
+        }
+        if ($bestKey !== null) {
+            return ['matched' => true, 'key' => $bestKey, 'label' => $catalog[$bestKey], 'match_type' => 'typo'];
+        }
+    }
+
+    return ['matched' => false, 'key' => null, 'label' => null, 'match_type' => 'none'];
+}
+
+function ensure_home_equipment_requests_table(PDO $pdo): bool
+{
+    static $checked = null;
+    if ($checked !== null) {
+        return $checked;
+    }
+    try {
+        $stmt = $pdo->prepare("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'home_equipment_requests'");
+        $stmt->execute();
+        if ((int) $stmt->fetchColumn() === 0) {
+            $pdo->exec("
+                CREATE TABLE IF NOT EXISTS home_equipment_requests (
+                    request_id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                    user_id INT UNSIGNED NOT NULL,
+                    requested_name VARCHAR(80) NOT NULL,
+                    normalized_name VARCHAR(80) NOT NULL,
+                    status ENUM('pending', 'reviewed', 'added', 'declined') NOT NULL DEFAULT 'pending',
+                    admin_notes VARCHAR(255) DEFAULT NULL,
+                    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                    UNIQUE KEY uq_user_norm_equip_req (user_id, normalized_name),
+                    INDEX idx_home_eq_req_status (status, normalized_name)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+            ");
+        }
+        $checked = true;
+    } catch (Throwable) {
+        $checked = false;
+    }
+    return $checked;
+}
+
+/**
+ * Logs a member's request for unsupported home equipment (or returns the matched supported equipment
+ * if the typed term matches an existing item via synonym/typo resolution).
+ *
+ * @return array{ok:bool, status:string, message:string, matched_key?:string, matched_label?:string, requested_name?:string}
+ */
+function log_home_equipment_request(int $userId, string $rawName, ?PDO $pdo = null): array
+{
+    $pdo = $pdo ?? db();
+    $trimmedRaw = trim($rawName);
+    if (preg_match('/[<>]/', $trimmedRaw)) {
+        return [
+            'ok' => false,
+            'status' => 'invalid',
+            'message' => 'Please use only letters, numbers, spaces, or hyphens for the equipment name.',
+        ];
+    }
+
+    $clean = trim(strip_tags($trimmedRaw));
+    $clean = preg_replace('/\s+/', ' ', $clean) ?? $clean;
+
+    if (strlen($clean) < 2 || strlen($clean) > 80) {
+        return [
+            'ok' => false,
+            'status' => 'invalid',
+            'message' => 'Please enter an equipment name between 2 and 80 characters.',
+        ];
+    }
+
+    if (!preg_match('/^[A-Za-z0-9\s\-\/&]+$/', $clean)) {
+        return [
+            'ok' => false,
+            'status' => 'invalid',
+            'message' => 'Please use only letters, numbers, spaces, or hyphens for the equipment name.',
+        ];
+    }
+
+    // Check if it already maps to a supported catalog item via exact/synonym/typo matching
+    $resolved = resolve_home_equipment_query($clean);
+    if ($resolved['matched'] && $resolved['key'] !== null) {
+        return [
+            'ok' => true,
+            'status' => 'matched',
+            'matched_key' => $resolved['key'],
+            'matched_label' => (string) $resolved['label'],
+            'message' => 'Matched "' . $clean . '" to supported equipment: ' . $resolved['label'] . '.',
+        ];
+    }
+
+    if (!ensure_home_equipment_requests_table($pdo)) {
+        return [
+            'ok' => false,
+            'status' => 'error',
+            'message' => 'Unable to log equipment request right now. Please try again later.',
+        ];
+    }
+
+    $normalized = strtolower($clean);
+    $displayClean = ucwords($normalized);
+
+    // Cap pending requests per member to prevent spam
+    $pendingCount = (int) scalar(
+        'SELECT COUNT(*) FROM home_equipment_requests WHERE user_id = ? AND status = "pending"',
+        [$userId]
+    );
+    $alreadyExists = (bool) scalar(
+        'SELECT 1 FROM home_equipment_requests WHERE user_id = ? AND normalized_name = ? LIMIT 1',
+        [$userId, $normalized]
+    );
+    if (!$alreadyExists && $pendingCount >= 15) {
+        return [
+            'ok' => false,
+            'status' => 'limit',
+            'message' => 'You have reached the maximum of 15 pending equipment requests.',
+        ];
+    }
+
+    $stmt = $pdo->prepare('
+        INSERT INTO home_equipment_requests (user_id, requested_name, normalized_name, status)
+        VALUES (?, ?, ?, "pending")
+        ON DUPLICATE KEY UPDATE
+            requested_name = VALUES(requested_name),
+            updated_at = CURRENT_TIMESTAMP
+    ');
+    $stmt->execute([$userId, $displayClean, $normalized]);
+
+    return [
+        'ok' => true,
+        'status' => $alreadyExists ? 'already_requested' : 'requested',
+        'requested_name' => $displayClean,
+        'message' => $alreadyExists
+            ? '"' . $displayClean . '" is already on your requested list. Your workout plan will use your other selected equipment and bodyweight until it is added.'
+            : 'Requested "' . $displayClean . '" for future catalog updates! Your workout plan will use your other selected equipment and bodyweight for now.',
+    ];
+}
+
+/**
+ * Fetches a member's pending/reviewed home equipment requests for UI visibility.
+ *
+ * @return array<int, array<string, mixed>>
+ */
+function get_member_home_equipment_requests(int $userId, ?PDO $pdo = null): array
+{
+    $pdo = $pdo ?? db();
+    if ($userId <= 0 || !ensure_home_equipment_requests_table($pdo)) {
+        return [];
+    }
+    try {
+        $stmt = $pdo->prepare('
+            SELECT request_id, requested_name, status, created_at
+            FROM home_equipment_requests
+            WHERE user_id = ? AND status IN ("pending", "reviewed")
+            ORDER BY created_at DESC
+            LIMIT 10
+        ');
+        $stmt->execute([$userId]);
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    } catch (Throwable) {
+        return [];
+    }
+}
+
 function save_member_profile(int $userId): void
 {
     $pdo = db();
