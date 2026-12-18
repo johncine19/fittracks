@@ -569,6 +569,57 @@ Safety: " : "") . $safety;
                         }
                         flash($msg, 'success');
                     }
+                } elseif ($newStatus === 'declined') {
+                    $declineReason = trim(preg_replace('/\s+/', ' ', (string) post('decline_reason')));
+                    if (strlen($declineReason) > 220) {
+                        $declineReason = substr($declineReason, 0, 220);
+                    }
+                    $reqUsers = query_all(
+                        'SELECT DISTINCT user_id, requested_name FROM home_equipment_requests WHERE normalized_name = ? AND status != "declined"',
+                        [$normName]
+                    );
+                    $displayLabel = !empty($reqUsers[0]['requested_name'])
+                        ? (string) $reqUsers[0]['requested_name']
+                        : ucwords($normName);
+
+                    $pdo->prepare('UPDATE home_equipment_requests SET status = "declined", updated_at = CURRENT_TIMESTAMP WHERE normalized_name = ?')
+                        ->execute([$normName]);
+
+                    $notifiedUsers = 0;
+                    if (function_exists('notify_user') && !empty($reqUsers)) {
+                        $notifiedIds = [];
+                        foreach ($reqUsers as $ru) {
+                            $uid = (int) ($ru['user_id'] ?? 0);
+                            if ($uid <= 0 || isset($notifiedIds[$uid])) {
+                                continue;
+                            }
+                            $notifiedIds[$uid] = true;
+                            $bodyMsg = "Your request to add \"{$displayLabel}\" to the Home Equipment checklist was not approved at this time.";
+                            if ($declineReason !== '') {
+                                $bodyMsg .= " Reason: {$declineReason}.";
+                            }
+                            $bodyMsg .= " Your self-guided workout plan will continue using your other selected equipment and bodyweight exercises.";
+                            notify_user($uid, 'system', 'Home Equipment Request Update', $bodyMsg);
+                            $notifiedUsers++;
+                        }
+                    }
+
+                    audit_log(
+                        $user['user_id'],
+                        'update',
+                        'home_equipment_request',
+                        $normName,
+                        json_encode([
+                            'status'         => 'declined',
+                            'reason'         => $declineReason !== '' ? $declineReason : null,
+                            'notified_users' => $notifiedUsers,
+                        ])
+                    );
+                    $flashMsg = 'Equipment request "' . $displayLabel . '" declined';
+                    $flashMsg .= $notifiedUsers > 0
+                        ? ' and ' . $notifiedUsers . ' requesting member(s) notified.'
+                        : '.';
+                    flash($flashMsg, 'success');
                 } else {
                     $pdo->prepare('UPDATE home_equipment_requests SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE normalized_name = ?')
                         ->execute([$newStatus, $normName]);
@@ -1888,11 +1939,13 @@ Safety: " : "") . $safety;
                                                             <input type="hidden" name="normalized_name" value="<?= h($req['normalized_name']) ?>">
                                                             <button type="submit" name="req_status" value="reviewed" class="heq-kebab-item" role="menuitem"><span>Mark Reviewed</span></button>
                                                         </form>
-                                                        <form method="post" action="index.php?page=exercises" style="margin: 0;">
+                                                        <form method="post" action="index.php?page=exercises" style="margin: 0;" class="heq-decline-form">
                                                             <?= csrf_field() ?>
                                                             <input type="hidden" name="action" value="update_home_equipment_request">
                                                             <input type="hidden" name="normalized_name" value="<?= h($req['normalized_name']) ?>">
-                                                            <button type="submit" name="req_status" value="declined" class="heq-kebab-item is-danger" role="menuitem"><span>Decline Request</span></button>
+                                                            <input type="hidden" name="req_status" value="declined">
+                                                            <input type="hidden" name="decline_reason" value="">
+                                                            <button type="button" class="heq-kebab-item is-danger" role="menuitem" onclick="closeAllHeqKebabs(); confirmDeclineHeqRequest(this.form, <?= h(json_encode((string) $req['display_name'])) ?>, <?= (int) $req['request_count'] ?>)"><span>Decline Request</span></button>
                                                         </form>
                                                     <?php endif; ?>
                                                 </div>
@@ -1913,6 +1966,39 @@ Safety: " : "") . $safety;
             </div>
         </dialog>
         <script>
+            function confirmDeclineHeqRequest(form, displayName, demandCount) {
+                if (!form) return;
+                const memberWord = demandCount === 1 ? '1 requesting member' : (demandCount + ' requesting members');
+                if (typeof Swal !== 'undefined') {
+                    Swal.fire({
+                        target: document.getElementById('homeEquipRequestsModal') || document.body,
+                        icon: 'warning',
+                        title: 'Decline "' + displayName + '"?',
+                        text: 'This will mark the request as declined and notify ' + memberWord + '.',
+                        input: 'textarea',
+                        inputLabel: 'Optional reason (shown to requesting members)',
+                        inputPlaceholder: 'e.g., Not suitable for safe self-guided home workouts...',
+                        inputAttributes: { maxlength: 220, rows: 3 },
+                        showCancelButton: true,
+                        confirmButtonText: 'Decline & Notify',
+                        cancelButtonText: 'Cancel',
+                        confirmButtonColor: '#ef4444'
+                    }).then(function(result) {
+                        if (result.isConfirmed) {
+                            const reasonInput = form.querySelector('input[name="decline_reason"]');
+                            if (reasonInput) reasonInput.value = (result.value || '').trim();
+                            form.submit();
+                        }
+                    });
+                } else {
+                    const reason = window.prompt('Decline "' + displayName + '" and notify ' + memberWord + '?\nOptional reason (leave blank for default message):', '');
+                    if (reason !== null) {
+                        const reasonInput = form.querySelector('input[name="decline_reason"]');
+                        if (reasonInput) reasonInput.value = reason.trim();
+                        form.submit();
+                    }
+                }
+            }
             function triggerHeqThumbUpload(eqKey) {
                 const keyEl = document.getElementById('heqThumbUploadKey');
                 const fileEl = document.getElementById('heqThumbUploadInput');
