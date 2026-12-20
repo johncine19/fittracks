@@ -1863,6 +1863,53 @@ Safety: " : "") . $safety;
             }
         } catch (Throwable) {}
     }
+    // Latest global exercise safety/contraindication/reference templates per equipment (for Save & Add Another and + Add Exercise)
+    $heqEquipmentTemplates = [];
+    if ($showHomeEquipRequests) {
+        try {
+            $tplRows = $pdo->query("
+                SELECT name, equipment, safety_notes, contraindications, reference_source, requires_equipment_familiarization
+                FROM exercises
+                WHERE gym_id = 0
+                  AND equipment IS NOT NULL AND TRIM(equipment) != ''
+                  AND (
+                      (safety_notes IS NOT NULL AND TRIM(safety_notes) != '')
+                      OR (contraindications IS NOT NULL AND TRIM(contraindications) != '')
+                      OR (reference_source IS NOT NULL AND TRIM(reference_source) != '')
+                  )
+                ORDER BY exercise_id DESC
+            ")->fetchAll(PDO::FETCH_ASSOC);
+            foreach ($tplRows as $tr) {
+                $eqRaw = trim((string) ($tr['equipment'] ?? ''));
+                if ($eqRaw === '') {
+                    continue;
+                }
+                $tplPayload = [
+                    'source_name'       => (string) ($tr['name'] ?? ''),
+                    'safety_notes'      => (string) ($tr['safety_notes'] ?? ''),
+                    'contraindications' => (string) ($tr['contraindications'] ?? ''),
+                    'reference_source'  => (string) ($tr['reference_source'] ?? ''),
+                    'requires_fam'      => (int) ($tr['requires_equipment_familiarization'] ?? 0),
+                ];
+                $exactKey = strtolower(preg_replace('/\s+/', ' ', $eqRaw) ?? $eqRaw);
+                if (!isset($heqEquipmentTemplates[$exactKey])) {
+                    $heqEquipmentTemplates[$exactKey] = $tplPayload;
+                }
+                if (function_exists('canonicalize_home_equipment_key')) {
+                    $canonWhole = canonicalize_home_equipment_key($eqRaw);
+                    if ($canonWhole !== '' && !isset($heqEquipmentTemplates[$canonWhole])) {
+                        $heqEquipmentTemplates[$canonWhole] = $tplPayload;
+                    }
+                    foreach (preg_split('/\s*(?:,|\/|\+|&)\s*/', $eqRaw) ?: [] as $tok) {
+                        $tokCanon = canonicalize_home_equipment_key($tok);
+                        if ($tokCanon !== '' && !isset($heqEquipmentTemplates[$tokCanon])) {
+                            $heqEquipmentTemplates[$tokCanon] = $tplPayload;
+                        }
+                    }
+                }
+            }
+        } catch (Throwable) {}
+    }
     ?>
 
     <div>
@@ -2180,6 +2227,21 @@ Safety: " : "") . $safety;
                 menu.style.left = left + 'px';
                 menu.style.top = top + 'px';
             }
+            window.__heqEquipmentTemplates = <?= json_encode($heqEquipmentTemplates, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
+
+            function findEquipmentTemplate(equipmentName) {
+                const map = window.__heqEquipmentTemplates || {};
+                const raw = String(equipmentName || '').trim().toLowerCase().replace(/\s+/g, ' ');
+                if (!raw) return null;
+                if (map[raw]) return map[raw];
+                const canon = raw.replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+                if (canon && map[canon]) return map[canon];
+                if (canon.endsWith('s') && canon.length > 3 && map[canon.slice(0, -1)]) {
+                    return map[canon.slice(0, -1)];
+                }
+                return null;
+            }
+
             function openNewExerciseModalWithEquipment(equipmentName) {
                 closeHomeEquipRequestsModal();
                 if (typeof openNewExerciseModal === 'function') {
@@ -2191,6 +2253,28 @@ Safety: " : "") . $safety;
                 }
                 const gymSel = document.getElementById('exGymId');
                 if (gymSel) gymSel.value = '0';
+
+                // Carry over safety notes, contraindications, reference source & familiarization from latest exercise using this equipment (Description stays blank)
+                const tpl = findEquipmentTemplate(equipmentName);
+                const noticeEl = document.getElementById('exTemplateNotice');
+                if (tpl) {
+                    const safetyEl = document.getElementById('exSafetyNotes');
+                    const contraEl = document.getElementById('exContraindications');
+                    const refEl = document.getElementById('exReferenceSource');
+                    const famEl = document.getElementById('exRequiresFam');
+                    if (safetyEl && tpl.safety_notes) safetyEl.value = tpl.safety_notes;
+                    if (contraEl && tpl.contraindications) contraEl.value = tpl.contraindications;
+                    if (refEl && tpl.reference_source) refEl.value = tpl.reference_source;
+                    if (famEl) famEl.checked = Number(tpl.requires_fam || 0) === 1;
+                    if (noticeEl) {
+                        const srcTxt = tpl.source_name ? (' ("' + tpl.source_name + '")') : '';
+                        noticeEl.textContent = 'Carried over Safety Notes, Contraindications & Reference from your latest ' + (equipmentName || 'equipment') + ' exercise' + srcTxt + '. Review before saving; enter fresh Description instructions for this movement.';
+                        noticeEl.style.display = 'block';
+                    }
+                } else if (noticeEl) {
+                    noticeEl.style.display = 'none';
+                }
+
                 const nameInput = document.getElementById('exName');
                 if (nameInput) nameInput.focus();
             }
@@ -2626,6 +2710,7 @@ Safety: " : "") . $safety;
                 <?= $csrfStr ?>
                 <input type="hidden" name="action" id="exFormAction" value="create">
                 <input type="hidden" name="exercise_id" id="exFormId" value="">
+                <div id="exTemplateNotice" style="display:none; padding: 9px 12px; border-radius: 9px; font-size: 12px; line-height: 1.45; background: color-mix(in srgb, var(--lime) 10%, transparent); border: 1px solid color-mix(in srgb, var(--lime) 32%, transparent); color: var(--ink); margin-bottom: 4px;"></div>
                 
                 <label><span class="label-title">Name <span class="req-star">*</span></span> <input type="text" name="name" id="exName" class="form-control" placeholder="e.g. Barbell Squat" required autocomplete="off"></label>
                 <div id="exNameDuplicateWarning" style="display:none; color:#ef4444; font-size:12px; margin-top:-8px; margin-bottom:4px; font-weight:500; align-items:center; gap:6px;">
@@ -3030,6 +3115,8 @@ Safety: " : "") . $safety;
         if (document.getElementById('exGymId')) document.getElementById('exGymId').value = '0';
         const saveAddBtn = document.getElementById('exSaveAndAddBtn');
         if (saveAddBtn) saveAddBtn.style.display = '';
+        const tplNotice = document.getElementById('exTemplateNotice');
+        if (tplNotice) tplNotice.style.display = 'none';
         document.getElementById('exModalTitle').innerText = 'Add New Exercise';
         document.getElementById('exCurrentAnimContainer').style.display = 'none';
         document.getElementById('exPreviewVideo').style.display = 'none';
@@ -3044,6 +3131,8 @@ Safety: " : "") . $safety;
         document.getElementById('exModalTitle').innerText = 'Edit Exercise';
         const saveAddBtn = document.getElementById('exSaveAndAddBtn');
         if (saveAddBtn) saveAddBtn.style.display = 'none';
+        const tplNotice = document.getElementById('exTemplateNotice');
+        if (tplNotice) tplNotice.style.display = 'none';
         
         document.getElementById('exFormId').value = ex.exercise_id;
         document.getElementById('exName').value = ex.name;
