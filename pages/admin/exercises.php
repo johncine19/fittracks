@@ -451,6 +451,24 @@ Safety: " : "") . $safety;
                     flash('Animation URL must be 255 characters or fewer.', 'danger');
                     redirect($exercisesReturnUrl);
                 }
+                if (mb_strlen($name) > 80) {
+                    flash('Exercise name must be 80 characters or fewer (currently ' . mb_strlen($name) . ').', 'danger');
+                    redirect($exercisesReturnUrl);
+                }
+                if ($equipment !== '' && mb_strlen($equipment) > 80) {
+                    flash('Equipment list must be 80 characters or fewer (currently ' . mb_strlen($equipment) . ').', 'danger');
+                    redirect($exercisesReturnUrl);
+                }
+                if ($reference_source !== '') {
+                    // Strip noisy UTM tracking query params if present
+                    $reference_source = preg_replace('/([?&])utm_[a-z0-9_]+=[^&\s]*/i', '', $reference_source) ?? $reference_source;
+                    $reference_source = rtrim(trim($reference_source), '?&');
+                    if (mb_strlen($reference_source) > 255) {
+                        flash('Reference Source must be 255 characters or fewer (currently ' . mb_strlen($reference_source) . '). Please shorten the citation or URL.', 'danger');
+                        redirect($exercisesReturnUrl);
+                    }
+                }
+                try {
                 if ($postAction === 'create') {
                     $dupCheck = query_one('SELECT exercise_id, gym_id FROM exercises WHERE (gym_id = ? OR gym_id = 0 OR gym_id IS NULL) AND LOWER(TRIM(name)) = LOWER(TRIM(?)) LIMIT 1', [$targetGymId, $name]);
                     if ($dupCheck) {
@@ -519,6 +537,11 @@ Safety: " : "") . $safety;
                             flash('Exercise updated successfully.');
                         }
                     }
+                }
+                } catch (PDOException $e) {
+                    error_log('Exercise save error: ' . $e->getMessage());
+                    flash('Could not save exercise: one of the fields exceeded the allowed length or failed database validation. Please shorten long text/URLs and try again.', 'danger');
+                    redirect($exercisesReturnUrl);
                 }
                 if ($postAction === 'create' && post('save_and_add') === '1' && $equipment !== '') {
                     $sep = str_contains($exercisesReturnUrl, '?') ? '&' : '?';
@@ -1740,6 +1763,31 @@ Safety: " : "") . $safety;
                 flex: 1;
             }
         }
+        .ex-modal-textarea {
+            font-size: 13px !important;
+            line-height: 1.55 !important;
+            padding: 10px 12px !important;
+            min-height: 104px;
+            max-height: 240px;
+            resize: vertical;
+            overflow-y: auto !important;
+            scrollbar-width: thin;
+            scrollbar-color: rgba(100, 116, 139, 0.55) transparent;
+        }
+        .ex-modal-textarea::-webkit-scrollbar {
+            width: 7px;
+        }
+        .ex-modal-textarea::-webkit-scrollbar-track {
+            background: transparent;
+            margin: 4px 0;
+        }
+        .ex-modal-textarea::-webkit-scrollbar-thumb {
+            background: rgba(100, 116, 139, 0.5);
+            border-radius: 999px;
+        }
+        .ex-modal-textarea::-webkit-scrollbar-thumb:hover {
+            background: rgba(100, 116, 139, 0.78);
+        }
         @media (max-width: 768px) {
             .ex-modal-row-3 { grid-template-columns: 1fr !important; }
             .exercises-banner {
@@ -2672,18 +2720,18 @@ Safety: " : "") . $safety;
                     </label>
                 </div>
                 
-                <label>Description <textarea name="description" id="exDesc" class="form-control" placeholder="Step-by-step execution instructions and form cues..." rows="3"></textarea></label>
+                <label>Description <textarea name="description" id="exDesc" class="form-control ex-modal-textarea" placeholder="Step-by-step execution instructions and form cues..." rows="4"></textarea></label>
 
                 <label>Safety Notes <span style="color:var(--muted); font-size:12px;">(Required for Home Equipment activation readiness)</span>
-                    <textarea name="safety_notes" id="exSafetyNotes" class="form-control" placeholder="Key joint alignment, breathing, and control precautions..." rows="2"></textarea>
+                    <textarea name="safety_notes" id="exSafetyNotes" class="form-control ex-modal-textarea" placeholder="Key joint alignment, breathing, and control precautions..." rows="4"></textarea>
                 </label>
 
                 <label>Contraindications <span style="color:var(--muted); font-size:12px;">(Optional injury/condition precautions)</span>
                     <input type="text" name="contraindications" id="exContraindications" class="form-control" placeholder="e.g. Acute lower-back pain, recent shoulder injury">
                 </label>
 
-                <label>Reference Source <span style="color:var(--muted); font-size:12px;">(Required for Home Equipment activation readiness)</span>
-                    <input type="text" name="reference_source" id="exReferenceSource" class="form-control" placeholder="e.g. ACSM's Guidelines for Exercise Testing and Prescription (11th ed., 2021)">
+                <label>Reference Source <span style="color:var(--muted); font-size:12px;">(Required for Home Equipment activation readiness • max 255 chars)</span>
+                    <input type="text" name="reference_source" id="exReferenceSource" class="form-control" maxlength="255" placeholder="e.g. ACSM's Guidelines for Exercise Testing and Prescription (11th ed., 2021)">
                 </label>
                 
                 <label>Upload Animation File <span style="color:var(--muted); font-size:12px;">(MP4, WebM, GIF, WebP - Max 15MB)</span>
