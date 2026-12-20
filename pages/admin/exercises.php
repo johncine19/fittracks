@@ -541,10 +541,35 @@ Safety: " : "") . $safety;
         } elseif ($postAction === 'update_home_equipment_request' && $user['role'] === 'platform_admin') {
             $normName = strtolower(trim((string) post('normalized_name')));
             $newStatus = strtolower(trim((string) post('req_status')));
-            $allowedStatuses = ['pending', 'reviewed', 'added', 'declined', 'deactivate'];
+            $allowedStatuses = ['pending', 'reviewed', 'added', 'declined', 'deactivate', 'delete'];
             if ($normName !== '' && in_array($newStatus, $allowedStatuses, true) && function_exists('ensure_home_equipment_requests_table') && ensure_home_equipment_requests_table($pdo)) {
                 $curPendingOrAdded = (string) scalar('SELECT status FROM home_equipment_requests WHERE normalized_name = ? ORDER BY FIELD(status, "added", "pending", "reviewed", "declined") LIMIT 1', [$normName]);
-                if ($newStatus === 'deactivate' && function_exists('deactivate_home_equipment_item')) {
+                if ($newStatus === 'delete') {
+                    $delReadiness = function_exists('get_home_equipment_readiness')
+                        ? get_home_equipment_readiness($normName, $pdo)
+                        : ['is_core_supported' => false];
+                    $isNormCoreAlias = !empty($delReadiness['is_core_supported']) && $curPendingOrAdded === 'added';
+                    if ($curPendingOrAdded !== 'declined' && !$isNormCoreAlias) {
+                        flash('Only declined or normalized alias requests can be deleted. Decline or deactivate it first.', 'warning');
+                    } else {
+                        $delDisplay = (string) (scalar('SELECT MAX(requested_name) FROM home_equipment_requests WHERE normalized_name = ?', [$normName]) ?: ucwords($normName));
+                        $delStmt = $pdo->prepare('DELETE FROM home_equipment_requests WHERE normalized_name = ?');
+                        $delStmt->execute([$normName]);
+                        $deletedRows = $delStmt->rowCount();
+                        audit_log(
+                            $user['user_id'],
+                            'delete',
+                            'home_equipment_request',
+                            $normName,
+                            json_encode([
+                                'display_name'    => $delDisplay,
+                                'previous_status' => $curPendingOrAdded,
+                                'rows_deleted'    => $deletedRows,
+                            ])
+                        );
+                        flash('Equipment request "' . $delDisplay . '" deleted from the request log.', 'success');
+                    }
+                } elseif ($newStatus === 'deactivate' && function_exists('deactivate_home_equipment_item')) {
                     $deactRes = deactivate_home_equipment_item($normName, (int) $user['user_id'], $pdo);
                     if ($deactRes['ok']) {
                         flash('"' . ucwords($normName) . '" was deactivated from the Home Equipment checklist and reverted to Reviewed.', 'warning');
@@ -1932,7 +1957,15 @@ Safety: " : "") . $safety;
                                                 </button>
 
                                                 <div class="heq-kebab-menu" role="menu">
-                                                    <?php if ($isAlreadyAdded): ?>
+                                                    <?php if ($isCoreAlias && $isAlreadyAdded): ?>
+                                                        <form method="post" action="index.php?page=exercises" style="margin: 0;">
+                                                            <?= csrf_field() ?>
+                                                            <input type="hidden" name="action" value="update_home_equipment_request">
+                                                            <input type="hidden" name="normalized_name" value="<?= h($req['normalized_name']) ?>">
+                                                            <input type="hidden" name="req_status" value="delete">
+                                                            <button type="button" class="heq-kebab-item is-danger" role="menuitem" onclick="closeAllHeqKebabs(); confirmDeleteHeqRequest(this.form, <?= h(json_encode((string) $req['display_name'])) ?>)"><span>Delete Request</span></button>
+                                                        </form>
+                                                    <?php elseif ($isAlreadyAdded): ?>
                                                         <button type="button" class="heq-kebab-item" role="menuitem" onclick="closeAllHeqKebabs(); triggerHeqThumbUpload(<?= h(json_encode($eqKey)) ?>)">
                                                             <span>Upload / Change Thumbnail</span>
                                                         </button>
@@ -1959,14 +1992,24 @@ Safety: " : "") . $safety;
                                                             <input type="hidden" name="normalized_name" value="<?= h($req['normalized_name']) ?>">
                                                             <button type="submit" name="req_status" value="reviewed" class="heq-kebab-item" role="menuitem"><span>Mark Reviewed</span></button>
                                                         </form>
-                                                        <form method="post" action="index.php?page=exercises" style="margin: 0;" class="heq-decline-form">
-                                                            <?= csrf_field() ?>
-                                                            <input type="hidden" name="action" value="update_home_equipment_request">
-                                                            <input type="hidden" name="normalized_name" value="<?= h($req['normalized_name']) ?>">
-                                                            <input type="hidden" name="req_status" value="declined">
-                                                            <input type="hidden" name="decline_reason" value="">
-                                                            <button type="button" class="heq-kebab-item is-danger" role="menuitem" onclick="closeAllHeqKebabs(); confirmDeclineHeqRequest(this.form, <?= h(json_encode((string) $req['display_name'])) ?>, <?= (int) $req['request_count'] ?>)"><span>Decline Request</span></button>
-                                                        </form>
+                                                        <?php if ($st === 'declined'): ?>
+                                                            <form method="post" action="index.php?page=exercises" style="margin: 0;">
+                                                                <?= csrf_field() ?>
+                                                                <input type="hidden" name="action" value="update_home_equipment_request">
+                                                                <input type="hidden" name="normalized_name" value="<?= h($req['normalized_name']) ?>">
+                                                                <input type="hidden" name="req_status" value="delete">
+                                                                <button type="button" class="heq-kebab-item is-danger" role="menuitem" onclick="closeAllHeqKebabs(); confirmDeleteHeqRequest(this.form, <?= h(json_encode((string) $req['display_name'])) ?>)"><span>Delete Request</span></button>
+                                                            </form>
+                                                        <?php else: ?>
+                                                            <form method="post" action="index.php?page=exercises" style="margin: 0;" class="heq-decline-form">
+                                                                <?= csrf_field() ?>
+                                                                <input type="hidden" name="action" value="update_home_equipment_request">
+                                                                <input type="hidden" name="normalized_name" value="<?= h($req['normalized_name']) ?>">
+                                                                <input type="hidden" name="req_status" value="declined">
+                                                                <input type="hidden" name="decline_reason" value="">
+                                                                <button type="button" class="heq-kebab-item is-danger" role="menuitem" onclick="closeAllHeqKebabs(); confirmDeclineHeqRequest(this.form, <?= h(json_encode((string) $req['display_name'])) ?>, <?= (int) $req['member_count'] ?>)"><span>Decline Request</span></button>
+                                                            </form>
+                                                        <?php endif; ?>
                                                     <?php endif; ?>
                                                 </div>
                                             </div>
@@ -1986,6 +2029,28 @@ Safety: " : "") . $safety;
             </div>
         </dialog>
         <script>
+            function confirmDeleteHeqRequest(form, displayName) {
+                if (!form) return;
+                if (typeof Swal !== 'undefined') {
+                    Swal.fire({
+                        target: document.getElementById('homeEquipRequestsModal') || document.body,
+                        icon: 'warning',
+                        title: 'Delete "' + displayName + '" request?',
+                        text: 'This removes the request entry from the Member Home Equipment Requests log. Existing exercises, core catalog equipment, and workout history are not affected.',
+                        showCancelButton: true,
+                        confirmButtonText: 'Yes, delete request',
+                        cancelButtonText: 'Cancel',
+                        confirmButtonColor: '#ef4444',
+                        reverseButtons: true
+                    }).then(function(result) {
+                        if (result.isConfirmed) {
+                            form.submit();
+                        }
+                    });
+                } else if (window.confirm('Delete "' + displayName + '" from the equipment request log?')) {
+                    form.submit();
+                }
+            }
             function confirmDeclineHeqRequest(form, displayName, demandCount) {
                 if (!form) return;
                 const memberWord = demandCount === 1 ? '1 requesting member' : (demandCount + ' requesting members');
