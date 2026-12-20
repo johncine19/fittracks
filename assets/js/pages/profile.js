@@ -244,34 +244,47 @@
         // ── Tab Navigation ──
         const tabs = document.querySelectorAll('.settings-tab');
         const panels = document.querySelectorAll('.settings-panel');
-        
-        tabs.forEach(tab => {
-            tab.addEventListener('click', () => {
-                const target = tab.dataset.tab;
-                tabs.forEach(t => t.classList.remove('active'));
-                panels.forEach(p => { p.classList.remove('active'); p.style.display = 'none'; });
-                tab.classList.add('active');
-                const panel = document.querySelector('[data-panel="' + target + '"]');
-                if (panel) { 
-                    panel.style.display = 'block';
-                    // Trigger entrance animation
-                    requestAnimationFrame(() => panel.classList.add('active'));
+        const PROFILE_TAB_STORAGE_KEY = 'fittrack_profile_active_tab';
+
+        function activateSettingsTab(tabEl, persistUrl) {
+            if (!tabEl) return;
+            const target = tabEl.dataset.tab;
+            tabs.forEach(t => t.classList.remove('active'));
+            panels.forEach(p => { p.classList.remove('active'); p.style.display = 'none'; });
+            tabEl.classList.add('active');
+            const panel = document.querySelector('[data-panel="' + target + '"]');
+            if (panel) {
+                panel.style.display = 'block';
+                requestAnimationFrame(() => panel.classList.add('active'));
+            }
+            if (target) {
+                try { sessionStorage.setItem(PROFILE_TAB_STORAGE_KEY, target); } catch (e) {}
+                if (persistUrl && window.history && typeof window.history.replaceState === 'function') {
+                    const nextUrl = new URL(window.location.href);
+                    nextUrl.searchParams.set('tab', target);
+                    window.history.replaceState({}, '', nextUrl.pathname + nextUrl.search + nextUrl.hash);
                 }
-            });
+            }
+        }
+
+        tabs.forEach(tab => {
+            tab.addEventListener('click', () => activateSettingsTab(tab, true));
         });
-        // Show first panel
+        // Show first panel by default
         panels.forEach((p, i) => { if (i > 0) p.style.display = 'none'; });
 
-        // URL hash or tab query parameter activation
+        // URL query param, hash, or saved session tab restoration
         const urlParams = new URLSearchParams(window.location.search);
-        let initialTab = (urlParams.get('tab') || window.location.hash.replace('#', '') || '').toLowerCase();
+        let savedTab = '';
+        try { savedTab = sessionStorage.getItem(PROFILE_TAB_STORAGE_KEY) || ''; } catch (e) {}
+        let initialTab = (urlParams.get('tab') || window.location.hash.replace('#', '') || savedTab || '').toLowerCase();
         if (window.location.hash === '#platform-feedback-card' || window.location.hash === '#platform-review-form') {
             initialTab = 'ratings_feedback';
         }
         if (initialTab) {
             const matchedTab = document.querySelector(`.settings-tab[data-tab="${initialTab}"]`);
             if (matchedTab) {
-                matchedTab.click();
+                activateSettingsTab(matchedTab, Boolean(urlParams.get('tab')));
             }
         }
 
