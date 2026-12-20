@@ -1629,38 +1629,47 @@ function profile_page(): void
                                     .heq-req-pill {
                                         display: inline-flex;
                                         align-items: center;
-                                        gap: 5px;
-                                        font-size: 11px;
+                                        gap: 6px;
+                                        font-size: 11.5px;
                                         font-weight: 600;
-                                        padding: 2px 6px 2px 9px;
+                                        padding: 4px 7px 4px 10px;
                                         border-radius: 999px;
                                         background: rgba(245, 158, 11, 0.14);
                                         color: #d97706;
                                         border: 1px solid rgba(245, 158, 11, 0.35);
+                                        line-height: 1.2;
                                     }
                                     .heq-req-cancel-btn {
-                                        display: inline-flex;
-                                        align-items: center;
-                                        justify-content: center;
-                                        width: 16px;
-                                        height: 16px;
-                                        border-radius: 50%;
-                                        border: none;
-                                        background: rgba(245, 158, 11, 0.2);
-                                        color: inherit;
-                                        font-size: 13px;
-                                        line-height: 1;
-                                        padding: 0;
-                                        cursor: pointer;
+                                        display: inline-flex !important;
+                                        align-items: center !important;
+                                        justify-content: center !important;
+                                        width: 18px !important;
+                                        height: 18px !important;
+                                        min-width: 18px !important;
+                                        min-height: 18px !important;
+                                        max-width: 18px !important;
+                                        max-height: 18px !important;
+                                        flex-shrink: 0 !important;
+                                        border-radius: 50% !important;
+                                        border: none !important;
+                                        background: rgba(245, 158, 11, 0.22) !important;
+                                        color: inherit !important;
+                                        font-size: 13px !important;
+                                        font-weight: 700 !important;
+                                        line-height: 1 !important;
+                                        padding: 0 !important;
+                                        margin: 0 !important;
+                                        box-shadow: none !important;
+                                        cursor: pointer !important;
                                         transition: background 0.15s ease, color 0.15s ease;
                                     }
                                     .heq-req-cancel-btn:hover {
-                                        background: rgba(239, 68, 68, 0.2);
-                                        color: #ef4444;
+                                        background: rgba(239, 68, 68, 0.22) !important;
+                                        color: #ef4444 !important;
                                     }
                                     .heq-req-cancel-btn:disabled {
-                                        opacity: 0.45;
-                                        cursor: wait;
+                                        opacity: 0.45 !important;
+                                        cursor: wait !important;
                                     }
                                 </style>
 
@@ -1796,7 +1805,7 @@ function profile_page(): void
                                     </div>
                                 </div>
 
-                                <script src="assets/js/components/home_equipment_search.js"></script>
+                                <script src="assets/js/components/home_equipment_search.js?v=<?= @filemtime(__DIR__ . '/../../assets/js/components/home_equipment_search.js') ?: 1 ?>"></script>
                                 <script>
                                 (function() {
                                     const modal = document.getElementById('profileHomeEquipModal');

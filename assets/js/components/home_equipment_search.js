@@ -164,7 +164,30 @@
         async function cancelRequestedBadge(pillEl, btnEl) {
             if (!pillEl) return;
             const reqId = pillEl.getAttribute('data-req-id') || '0';
-            const reqName = pillEl.getAttribute('data-req-name') || '';
+            const reqName = pillEl.getAttribute('data-req-name') || 'this equipment';
+
+            let confirmed = false;
+            if (typeof window.Swal !== 'undefined') {
+                const resSwal = await window.Swal.fire({
+                    icon: 'warning',
+                    title: 'Cancel equipment request?',
+                    text: 'Remove your request for "' + reqName + '"? You can always request it again later.',
+                    showCancelButton: true,
+                    confirmButtonText: 'Yes, cancel request',
+                    cancelButtonText: 'Keep request',
+                    confirmButtonColor: '#ef4444',
+                    reverseButtons: true,
+                    didOpen: function () {
+                        const c = window.Swal.getContainer();
+                        if (c) c.style.zIndex = '100050';
+                    }
+                });
+                confirmed = Boolean(resSwal && resSwal.isConfirmed);
+            } else {
+                confirmed = window.confirm('Cancel your equipment request for "' + reqName + '"?');
+            }
+            if (!confirmed) return;
+
             if (btnEl) btnEl.disabled = true;
             try {
                 const fd = new FormData();
@@ -188,13 +211,51 @@
                     }
                     syncPendingSummaryPill(typeof data.remaining_count === 'number' ? data.remaining_count : left);
                     feedback.innerHTML = `<div class="heq-fb-info">${escapeHtml(data.message || 'Request cancelled.')}</div>`;
+                    if (typeof window.Swal !== 'undefined') {
+                        window.Swal.fire({
+                            toast: true,
+                            position: 'top-end',
+                            icon: 'success',
+                            title: data.message || 'Equipment request cancelled.',
+                            showConfirmButton: false,
+                            timer: 2600,
+                            timerProgressBar: true,
+                            didOpen: function () {
+                                const c = window.Swal.getContainer();
+                                if (c) c.style.zIndex = '100050';
+                            }
+                        });
+                    }
                 } else {
                     if (btnEl) btnEl.disabled = false;
-                    feedback.innerHTML = `<div class="heq-fb-err">${escapeHtml((data && data.message) || 'Could not cancel request.')}</div>`;
+                    const errMsg = (data && data.message) || 'Could not cancel request.';
+                    feedback.innerHTML = `<div class="heq-fb-err">${escapeHtml(errMsg)}</div>`;
+                    if (typeof window.Swal !== 'undefined') {
+                        window.Swal.fire({
+                            icon: 'error',
+                            title: 'Unable to cancel request',
+                            text: errMsg,
+                            didOpen: function () {
+                                const c = window.Swal.getContainer();
+                                if (c) c.style.zIndex = '100050';
+                            }
+                        });
+                    }
                 }
             } catch (e) {
                 if (btnEl) btnEl.disabled = false;
                 feedback.innerHTML = `<div class="heq-fb-err">Network error while cancelling request. Please try again.</div>`;
+                if (typeof window.Swal !== 'undefined') {
+                    window.Swal.fire({
+                        icon: 'error',
+                        title: 'Network error',
+                        text: 'Could not cancel request. Please try again.',
+                        didOpen: function () {
+                            const c = window.Swal.getContainer();
+                            if (c) c.style.zIndex = '100050';
+                        }
+                    });
+                }
             }
         }
 
