@@ -141,6 +141,45 @@ function profile_page(): void
         ? get_member_frame_collection((int) $user['user_id'])
         : null;
     $heroEquippedFrame = $memberFrameCollection['equipped_frame'] ?? null;
+
+    // Prepare right-side hero stats for all roles
+    $heroJoinedLabel = !empty($user['created_at']) ? date('M Y', strtotime((string) $user['created_at'])) : '—';
+    $heroMemberTier = 1;
+    $heroMemberTierName = 'Newbie';
+    $heroMemberDone = 0;
+    $heroNextTierTarget = 5;
+    $heroNextTierName = 'Iron Recruit';
+    $heroTierPct = 0;
+    $heroTrainingModeLabel = 'Home';
+    if ($is_member) {
+        $heroMemberTier = (int) ($memberFrameCollection['tier'] ?? 1);
+        $heroMemberTierName = (string) ($memberFrameCollection['tier_name'] ?? get_fitness_tier_name($heroMemberTier));
+        $heroMemberDone = (int) ($memberFrameCollection['total_completed'] ?? 0);
+        $tierThresholds = [1 => 0, 2 => 5, 3 => 25, 4 => 75, 5 => 175, 6 => 350];
+        if ($heroMemberTier >= 6) {
+            $heroNextTierTarget = 350;
+            $heroNextTierName = '';
+            $heroTierPct = 100;
+        } else {
+            $curFloor = $tierThresholds[$heroMemberTier] ?? 0;
+            $heroNextTierTarget = $tierThresholds[$heroMemberTier + 1] ?? 350;
+            $heroNextTierName = get_fitness_tier_name($heroMemberTier + 1);
+            $span = max(1, $heroNextTierTarget - $curFloor);
+            $heroTierPct = (int) min(100, max(0, round((($heroMemberDone - $curFloor) / $span) * 100)));
+        }
+        $heroLoc = strtolower(trim((string) ($profile['workout_location'] ?? 'home')));
+        if ($heroLoc === 'gym') {
+            $heroTrainingModeLabel = ($homeGymName !== 'None') ? ('Gym · ' . $homeGymName) : 'Gym';
+        } else {
+            $heroEqList = is_array($profile['home_equipment_list'] ?? null)
+                ? $profile['home_equipment_list']
+                : (function_exists('get_member_home_equipment') ? get_member_home_equipment((int) $user['user_id']) : []);
+            $heroEqCount = count(array_filter($heroEqList, static fn($k): bool => $k !== '' && $k !== 'none'));
+            $heroTrainingModeLabel = $heroEqCount > 0
+                ? ('Home · ' . $heroEqCount . ' Equipment')
+                : 'Home · Bodyweight';
+        }
+    }
 ?>
     <link rel="stylesheet" href="<?= h(asset_url('css/pages/profile.css')) ?>">
     <?php render_skeleton_profile(); ?>
@@ -175,7 +214,7 @@ function profile_page(): void
                 <div class="settings-hero-info">
                     <h1 class="settings-hero-name"><?= h($user['first_name'] . ' ' . $user['last_name']) ?></h1>
                     <div class="settings-hero-meta">
-                        <span class="settings-hero-role"><?= h(ucfirst($user['role'])) ?></span>
+                        <span class="settings-hero-role"><?= h(ucwords(str_replace('_', ' ', (string) $user['role']))) ?></span>
                         <?php if ($is_member && $homeGymName !== 'None'): ?>
                             <span class="settings-hero-dot">·</span>
                             <span class="settings-hero-gym"><?= h($homeGymName) ?></span>
@@ -192,6 +231,64 @@ function profile_page(): void
                                 </svg> <?= h($user['phone']) ?></span>
                         <?php endif; ?>
                     </div>
+                </div>
+
+                <!-- Right-Side At-a-Glance Summary (All Roles) -->
+                <div class="settings-hero-aside">
+                    <?php if ($is_member): ?>
+                        <button type="button" class="hero-tier-card" onclick="const ft=document.querySelector('.settings-tab[data-tab=&quot;frames&quot;]'); if(ft) ft.click();" title="View your Profile Frames & Tier Progress">
+                            <div class="hero-tier-top">
+                                <span class="hero-tier-name"><?= h($heroMemberTierName) ?></span>
+                                <span class="hero-tier-pill">Tier <?= $heroMemberTier ?></span>
+                            </div>
+                            <div class="hero-tier-bar" role="progressbar" aria-valuenow="<?= $heroTierPct ?>" aria-valuemin="0" aria-valuemax="100">
+                                <div class="hero-tier-bar-fill" style="width: <?= $heroTierPct ?>%;"></div>
+                            </div>
+                            <div class="hero-tier-sub">
+                                <span><?= number_format($heroMemberDone) ?> completed</span>
+                                <?php if ($heroNextTierName !== ''): ?>
+                                    <span><?= number_format(max(0, $heroNextTierTarget - $heroMemberDone)) ?> to <?= h($heroNextTierName) ?></span>
+                                <?php else: ?>
+                                    <span>Max Tier</span>
+                                <?php endif; ?>
+                            </div>
+                        </button>
+                        <div class="hero-meta-chips">
+                            <span class="hero-meta-chip">
+                                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M6.5 6.5h11"/><path d="M6.5 17.5h11"/><path d="M3 10v4"/><path d="M21 10v4"/><path d="M6 8v8"/><path d="M18 8v8"/></svg>
+                                <?= h($heroTrainingModeLabel) ?>
+                            </span>
+                            <span class="hero-meta-chip">
+                                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect width="18" height="18" x="3" y="4" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                                Joined <?= h($heroJoinedLabel) ?>
+                            </span>
+                        </div>
+                    <?php else:
+                        $roleWorkspaceLabel = match ((string) ($user['role'] ?? '')) {
+                            'platform_admin' => 'Platform Administration',
+                            'gym_owner'      => !empty($ownerGym['name']) ? (string) $ownerGym['name'] : 'Gym Facility',
+                            'trainer'        => ($homeGymName !== 'None') ? $homeGymName : 'Independent Coach',
+                            default          => ($homeGymName !== 'None') ? $homeGymName : 'FitTrack Staff',
+                        };
+                        $roleStatusLabel = ucfirst((string) ($user['status'] ?? 'active'));
+                    ?>
+                        <div class="hero-staff-card">
+                            <div class="hero-staff-row">
+                                <span class="hero-staff-label">Workspace</span>
+                                <span class="hero-staff-val"><?= h($roleWorkspaceLabel) ?></span>
+                            </div>
+                            <div class="hero-meta-chips">
+                                <span class="hero-meta-chip is-status">
+                                    <span class="hero-status-dot"></span>
+                                    <?= h($roleStatusLabel) ?>
+                                </span>
+                                <span class="hero-meta-chip">
+                                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect width="18" height="18" x="3" y="4" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                                    Joined <?= h($heroJoinedLabel) ?>
+                                </span>
+                            </div>
+                        </div>
+                    <?php endif; ?>
                 </div>
             </div>
         </div>

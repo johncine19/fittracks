@@ -2119,11 +2119,12 @@ Safety: " : "") . $safety;
                                                         <button type="button" class="heq-kebab-item" role="menuitem" onclick="closeAllHeqKebabs(); triggerHeqThumbUpload(<?= h(json_encode($eqKey)) ?>)">
                                                             <span>Upload / Change Thumbnail</span>
                                                         </button>
-                                                        <form method="post" action="index.php?page=exercises" style="margin: 0;" onsubmit="return confirm('Deactivate <?= h($req['display_name']) ?> from the member Home Equipment checklist? Existing workout logs will be preserved.');">
+                                                        <form method="post" action="index.php?page=exercises" style="margin: 0;">
                                                             <?= csrf_field() ?>
                                                             <input type="hidden" name="action" value="update_home_equipment_request">
                                                             <input type="hidden" name="normalized_name" value="<?= h($req['normalized_name']) ?>">
-                                                            <button type="submit" name="req_status" value="deactivate" class="heq-kebab-item is-danger" role="menuitem"><span>Deactivate Equipment</span></button>
+                                                            <input type="hidden" name="req_status" value="deactivate">
+                                                            <button type="button" class="heq-kebab-item is-danger" role="menuitem" onclick="closeAllHeqKebabs(); confirmDeactivateHeqEquipment(this.form, <?= h(json_encode((string) $req['display_name'])) ?>)"><span>Deactivate Equipment</span></button>
                                                         </form>
                                                     <?php else: ?>
                                                         <?php if ($canActivate): ?>
@@ -2192,6 +2193,28 @@ Safety: " : "") . $safety;
             </div>
         </dialog>
         <script>
+            function confirmDeactivateHeqEquipment(form, displayName) {
+                if (!form) return;
+                if (typeof Swal !== 'undefined') {
+                    Swal.fire({
+                        target: document.getElementById('homeEquipRequestsModal') || document.body,
+                        icon: 'warning',
+                        title: 'Deactivate "' + displayName + '"?',
+                        text: 'This removes "' + displayName + '" from the member Home Equipment checklist and reverts its request status to Reviewed. Existing workout logs and exercises will be preserved.',
+                        showCancelButton: true,
+                        confirmButtonText: 'Yes, deactivate',
+                        cancelButtonText: 'Cancel',
+                        confirmButtonColor: '#ef4444',
+                        reverseButtons: true
+                    }).then(function(result) {
+                        if (result.isConfirmed) {
+                            form.submit();
+                        }
+                    });
+                } else if (window.confirm('Deactivate ' + displayName + ' from the member Home Equipment checklist? Existing workout logs will be preserved.')) {
+                    form.submit();
+                }
+            }
             function confirmDeleteHeqRequest(form, displayName) {
                 if (!form) return;
                 if (typeof Swal !== 'undefined') {

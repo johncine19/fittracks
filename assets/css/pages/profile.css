@@ -303,19 +303,198 @@ html[data-theme="light"] .settings-hero.has-gym-cover .settings-hero-role,
 
 
 .settings-hero-content {
-
     position: relative;
-
     z-index: 1;
-
     display: flex;
-
     align-items: center;
-
+    flex-wrap: wrap;
     gap: 1.5rem;
+    padding: 1.75rem 2rem;
+}
 
-    padding: 2rem;
+.settings-hero-aside {
+    margin-left: auto;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 8px;
+    min-width: 240px;
+    max-width: 320px;
+}
 
+.hero-tier-card,
+.hero-staff-card {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: stretch !important;
+    justify-content: flex-start !important;
+    gap: 0 !important;
+    width: 100%;
+    height: auto !important;
+    min-height: 0 !important;
+    padding: 13px 16px !important;
+    border-radius: 14px !important;
+    border: 1px solid color-mix(in srgb, var(--line) 85%, transparent) !important;
+    background: color-mix(in srgb, var(--panel) 82%, transparent) !important;
+    backdrop-filter: blur(10px);
+    text-align: left !important;
+    color: var(--ink) !important;
+    box-sizing: border-box;
+    box-shadow: none !important;
+}
+
+.hero-tier-card {
+    cursor: pointer;
+    transition: border-color 0.16s ease, transform 0.16s ease, background 0.16s ease;
+}
+
+.hero-tier-card:hover {
+    border-color: color-mix(in srgb, var(--lime) 55%, var(--line));
+    background: color-mix(in srgb, var(--panel) 92%, transparent);
+    transform: translateY(-1px);
+}
+
+.hero-tier-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 8px;
+}
+
+.hero-tier-name {
+    font-size: 13.5px;
+    font-weight: 800;
+    color: var(--ink);
+    letter-spacing: -0.01em;
+}
+
+.hero-tier-pill {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--lime) 14%, transparent);
+    color: var(--lime);
+    border: 1px solid color-mix(in srgb, var(--lime) 34%, transparent);
+    white-space: nowrap;
+}
+
+[data-theme="light"] .hero-tier-pill {
+    color: color-mix(in srgb, var(--lime) 72%, #0f172a);
+}
+
+.hero-tier-bar {
+    width: 100%;
+    height: 5px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--ink) 10%, transparent);
+    overflow: hidden;
+    margin-bottom: 7px;
+}
+
+.hero-tier-bar-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: var(--lime);
+    transition: width 0.25s ease;
+}
+
+.hero-tier-sub {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--muted);
+}
+
+.hero-meta-chips {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.hero-meta-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--panel) 75%, transparent);
+    border: 1px solid color-mix(in srgb, var(--line) 85%, transparent);
+    color: var(--muted);
+    white-space: nowrap;
+}
+
+.hero-meta-chip svg {
+    color: var(--lime);
+    flex-shrink: 0;
+}
+
+.hero-staff-row {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin-bottom: 9px;
+}
+
+.hero-staff-label {
+    font-size: 10.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+}
+
+.hero-staff-val {
+    font-size: 14px;
+    font-weight: 800;
+    color: var(--ink);
+}
+
+.hero-staff-card .hero-meta-chips {
+    justify-content: flex-start;
+}
+
+.hero-status-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #10b981;
+    display: inline-block;
+}
+
+.settings-hero.has-gym-cover .hero-staff-card,
+.settings-hero.has-gym-cover .hero-meta-chip {
+    background: rgba(15, 23, 42, 0.65);
+    border-color: rgba(255, 255, 255, 0.16);
+    color: #e2e8f0;
+}
+
+.settings-hero.has-gym-cover .hero-staff-val {
+    color: #ffffff;
+}
+
+.settings-hero.has-gym-cover .hero-staff-label {
+    color: rgba(226, 232, 240, 0.72);
+}
+
+@media (max-width: 820px) {
+    .settings-hero-aside {
+        margin-left: 0;
+        width: 100%;
+        max-width: none;
+        align-items: stretch;
+    }
+    .hero-meta-chips {
+        justify-content: flex-start;
+    }
 }
 
 
