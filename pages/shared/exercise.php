@@ -838,14 +838,92 @@ function log_home_equipment_request(int $userId, string $rawName, ?PDO $pdo = nu
             updated_at = CURRENT_TIMESTAMP
     ');
     $stmt->execute([$userId, $displayClean, $normalized]);
+    $reqId = (int) scalar(
+        'SELECT request_id FROM home_equipment_requests WHERE user_id = ? AND normalized_name = ? LIMIT 1',
+        [$userId, $normalized]
+    );
 
     return [
         'ok' => true,
         'status' => $alreadyExists ? 'already_requested' : 'requested',
+        'request_id' => $reqId,
         'requested_name' => $displayClean,
         'message' => $alreadyExists
             ? '"' . $displayClean . '" is already on your requested list. Your workout plan will use your other selected equipment and bodyweight until it is added.'
             : 'Requested "' . $displayClean . '" for future catalog updates! Your workout plan will use your other selected equipment and bodyweight for now.',
+    ];
+}
+
+/**
+ * Allows a member to cancel one of their own pending/reviewed home equipment requests.
+ * Never affects other members' requests or already-activated catalog equipment.
+ *
+ * @return array{ok:bool, status:string, message:string, remaining_count?:int}
+ */
+function cancel_home_equipment_request(int $userId, int $requestId = 0, string $rawName = '', ?PDO $pdo = null): array
+{
+    $pdo = $pdo ?? db();
+    if ($userId <= 0 || !ensure_home_equipment_requests_table($pdo)) {
+        return [
+            'ok' => false,
+            'status' => 'error',
+            'message' => 'Unable to cancel equipment request right now.',
+        ];
+    }
+
+    $row = null;
+    if ($requestId > 0) {
+        $stmt = $pdo->prepare('
+            SELECT request_id, requested_name, status
+            FROM home_equipment_requests
+            WHERE request_id = ? AND user_id = ?
+            LIMIT 1
+        ');
+        $stmt->execute([$requestId, $userId]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
+    } elseif (trim($rawName) !== '') {
+        $norm = strtolower(trim(preg_replace('/\s+/', ' ', strip_tags($rawName)) ?? $rawName));
+        $stmt = $pdo->prepare('
+            SELECT request_id, requested_name, status
+            FROM home_equipment_requests
+            WHERE normalized_name = ? AND user_id = ?
+            LIMIT 1
+        ');
+        $stmt->execute([$norm, $userId]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
+    }
+
+    if (!$row) {
+        return [
+            'ok' => false,
+            'status' => 'not_found',
+            'message' => 'Equipment request not found.',
+        ];
+    }
+
+    $curStatus = strtolower((string) ($row['status'] ?? ''));
+    if (!in_array($curStatus, ['pending', 'reviewed'], true)) {
+        return [
+            'ok' => false,
+            'status' => 'not_cancellable',
+            'message' => 'This request can no longer be cancelled.',
+        ];
+    }
+
+    $del = $pdo->prepare('DELETE FROM home_equipment_requests WHERE request_id = ? AND user_id = ? AND status IN ("pending", "reviewed")');
+    $del->execute([(int) $row['request_id'], $userId]);
+
+    $remaining = (int) scalar(
+        'SELECT COUNT(*) FROM home_equipment_requests WHERE user_id = ? AND status IN ("pending", "reviewed")',
+        [$userId]
+    );
+
+    return [
+        'ok' => true,
+        'status' => 'cancelled',
+        'requested_name' => (string) $row['requested_name'],
+        'remaining_count' => $remaining,
+        'message' => 'Cancelled your request for "' . $row['requested_name'] . '".',
     ];
 }
 
@@ -1146,6 +1224,22 @@ function get_home_equipment_readiness(string $displayNameOrKey, ?PDO $pdo = null
 
     $eligibleIds = [];
     $incompleteCount = 0;
+    $incompleteReasonLabels = [];
+
+    $reasonLabelMap = [
+        'loaded_rack_squat_requires_rack_barbell_and_plates' => 'needs Rack + Barbell + Weight Plates',
+        'loaded_rack_squat_requires_familiarization'         => 'needs Familiarization toggle',
+        'loaded_rack_squat_requires_safety_arms_guidance'    => 'needs safety-arms note',
+        'invalid_or_gym_only_equipment_combo'                => 'has unsupported/gym-only equipment',
+        'incomplete_instructions'                            => 'needs instructions',
+        'missing_safety_notes'                               => 'needs safety notes',
+        'missing_reference_source'                           => 'needs reference source',
+        'invalid_category'                                   => 'invalid category',
+        'missing_muscle_group'                               => 'needs muscle group',
+        'invalid_difficulty'                                 => 'invalid difficulty',
+        'invalid_classification_override'                    => 'invalid classification',
+        'unresolved_classification'                          => 'unresolved classification',
+    ];
 
     if ($canonicalKey !== '' && $canonicalKey !== 'none') {
         $rows = $pdo->query("
@@ -1162,6 +1256,11 @@ function get_home_equipment_readiness(string $displayNameOrKey, ?PDO $pdo = null
                 $eligibleIds[] = (int) $row['exercise_id'];
             } elseif ($eval['matches_equipment']) {
                 $incompleteCount++;
+                foreach ($eval['reasons'] as $rCode) {
+                    if (isset($reasonLabelMap[$rCode])) {
+                        $incompleteReasonLabels[$reasonLabelMap[$rCode]] = true;
+                    }
+                }
             }
         }
     }
@@ -1170,15 +1269,16 @@ function get_home_equipment_readiness(string $displayNameOrKey, ?PDO $pdo = null
     $status = $count >= 3 ? 'ready' : ($count >= 1 ? 'limited' : 'blocked');
 
     return [
-        'equipment_key'     => $canonicalKey,
-        'display_name'      => $resolvedLabel,
-        'eligible_count'    => $count,
-        'eligible_ids'      => $eligibleIds,
-        'incomplete_count'  => $incompleteCount,
-        'status'            => $status,
-        'already_supported' => $alreadySupported,
-        'is_core_supported' => $isCoreSupported,
-        'alias_matched'     => (bool) ($resolvedAlias['matched'] ?? false),
+        'equipment_key'      => $canonicalKey,
+        'display_name'       => $resolvedLabel,
+        'eligible_count'     => $count,
+        'eligible_ids'       => $eligibleIds,
+        'incomplete_count'   => $incompleteCount,
+        'incomplete_reasons' => array_keys($incompleteReasonLabels),
+        'status'             => $status,
+        'already_supported'  => $alreadySupported,
+        'is_core_supported'  => $isCoreSupported,
+        'alias_matched'      => (bool) ($resolvedAlias['matched'] ?? false),
     ];
 }
 

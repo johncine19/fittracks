@@ -44,6 +44,14 @@ function home_equipment_api_handler(): void
         exit;
     }
 
+    if ($action === 'cancel_equipment_request') {
+        $reqId = (int) ($_POST['request_id'] ?? 0);
+        $rawName = trim((string) ($_POST['equipment_name'] ?? ''));
+        $res = cancel_home_equipment_request($userId, $reqId, $rawName, db());
+        echo json_encode($res);
+        exit;
+    }
+
     if ($action === 'resolve_equipment') {
         $q = trim((string) ($_POST['query'] ?? ''));
         echo json_encode(['ok' => true, 'result' => resolve_home_equipment_query($q)]);

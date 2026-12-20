@@ -1627,13 +1627,40 @@ function profile_page(): void
                                         margin-top: 5px;
                                     }
                                     .heq-req-pill {
+                                        display: inline-flex;
+                                        align-items: center;
+                                        gap: 5px;
                                         font-size: 11px;
                                         font-weight: 600;
-                                        padding: 2px 8px;
+                                        padding: 2px 6px 2px 9px;
                                         border-radius: 999px;
                                         background: rgba(245, 158, 11, 0.14);
                                         color: #d97706;
                                         border: 1px solid rgba(245, 158, 11, 0.35);
+                                    }
+                                    .heq-req-cancel-btn {
+                                        display: inline-flex;
+                                        align-items: center;
+                                        justify-content: center;
+                                        width: 16px;
+                                        height: 16px;
+                                        border-radius: 50%;
+                                        border: none;
+                                        background: rgba(245, 158, 11, 0.2);
+                                        color: inherit;
+                                        font-size: 13px;
+                                        line-height: 1;
+                                        padding: 0;
+                                        cursor: pointer;
+                                        transition: background 0.15s ease, color 0.15s ease;
+                                    }
+                                    .heq-req-cancel-btn:hover {
+                                        background: rgba(239, 68, 68, 0.2);
+                                        color: #ef4444;
+                                    }
+                                    .heq-req-cancel-btn:disabled {
+                                        opacity: 0.45;
+                                        cursor: wait;
                                     }
                                 </style>
 
@@ -1646,7 +1673,9 @@ function profile_page(): void
                                                 <span class="prof-home-equip-pill"><?= h($eqLbl) ?></span>
                                             <?php endforeach; ?>
                                             <?php if (!empty($profPendingReqs)): ?>
-                                                <span class="prof-home-equip-pill is-req">+<?= count($profPendingReqs) ?> requested</span>
+                                                <span id="prof-home-equip-req-summary" class="prof-home-equip-pill is-req">+<?= count($profPendingReqs) ?> requested</span>
+                                            <?php else: ?>
+                                                <span id="prof-home-equip-req-summary" class="prof-home-equip-pill is-req" style="display:none;"></span>
                                             <?php endif; ?>
                                         </div>
                                     </div>
@@ -1726,7 +1755,10 @@ function profile_page(): void
                                                 <div><strong>Requested for future catalog updates</strong> (plan uses your other selected equipment + bodyweight for now):</div>
                                                 <div class="heq-req-pills">
                                                     <?php foreach ($profPendingReqs as $reqRow): ?>
-                                                        <span class="heq-req-pill" data-req-name="<?= h($reqRow['requested_name']) ?>"><?= h($reqRow['requested_name']) ?> (<?= h(ucfirst($reqRow['status'])) ?>)</span>
+                                                        <span class="heq-req-pill" data-req-id="<?= (int) $reqRow['request_id'] ?>" data-req-name="<?= h($reqRow['requested_name']) ?>">
+                                                            <span><?= h($reqRow['requested_name']) ?> (<?= h(ucfirst($reqRow['status'])) ?>)</span>
+                                                            <button type="button" class="heq-req-cancel-btn" title="Cancel request" aria-label="Cancel request for <?= h($reqRow['requested_name']) ?>">&times;</button>
+                                                        </span>
                                                     <?php endforeach; ?>
                                                 </div>
                                             </div>

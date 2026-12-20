@@ -209,6 +209,26 @@ try {
         'Test 7: Cardio explicitly classified as Warm-Up receives warm-up prescriptions while standard cardio keeps conditioning prescriptions'
     );
 
+    // -------------------------------------------------------------------------
+    // Test 8: Member can cancel their own pending/reviewed request (scoped to owner, blocks cancelling others/added)
+    // -------------------------------------------------------------------------
+    $cleanupNormNames[] = 'cable crossover tower';
+    $pdo->prepare('DELETE FROM home_equipment_requests WHERE normalized_name = "cable crossover tower"')->execute();
+    $reqLog = log_home_equipment_request($testUserId, 'Cable Crossover Tower', $pdo);
+    $createdReqId = (int) ($reqLog['request_id'] ?? 0);
+    $otherUserCancel = cancel_home_equipment_request($testUserId + 999999, $createdReqId, '', $pdo);
+    $ownerCancel = cancel_home_equipment_request($testUserId, $createdReqId, '', $pdo);
+    $existsAfterCancel = (int) scalar('SELECT COUNT(*) FROM home_equipment_requests WHERE request_id = ?', [$createdReqId]);
+
+    heaf_assert(
+        $createdReqId > 0
+        && $otherUserCancel['ok'] === false
+        && $ownerCancel['ok'] === true
+        && $ownerCancel['status'] === 'cancelled'
+        && $existsAfterCancel === 0,
+        'Test 8: Member can cancel their own pending equipment request while other users cannot cancel it'
+    );
+
 } finally {
     // Clean up all synthetic test rows
     foreach ($cleanupNormNames as $cn) {

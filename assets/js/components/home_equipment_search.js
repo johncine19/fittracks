@@ -131,7 +131,18 @@
             });
         }
 
-        function appendRequestedBadge(name) {
+        function syncPendingSummaryPill(remainingCount) {
+            const summaryPill = document.getElementById('prof-home-equip-req-summary');
+            if (!summaryPill) return;
+            if (remainingCount > 0) {
+                summaryPill.textContent = '+' + remainingCount + ' requested';
+                summaryPill.style.display = '';
+            } else {
+                summaryPill.style.display = 'none';
+            }
+        }
+
+        function appendRequestedBadge(name, requestId) {
             if (!requestsWrap) return;
             const existing = Array.from(requestsWrap.querySelectorAll('[data-req-name]'))
                 .some(el => (el.getAttribute('data-req-name') || '').toLowerCase() === name.toLowerCase());
@@ -140,12 +151,62 @@
                 if (list) {
                     const span = document.createElement('span');
                     span.setAttribute('data-req-name', name);
+                    if (requestId) span.setAttribute('data-req-id', String(requestId));
                     span.className = 'heq-req-pill';
-                    span.textContent = name + ' (Pending)';
+                    span.innerHTML = `<span>${escapeHtml(name)} (Pending)</span><button type="button" class="heq-req-cancel-btn" title="Cancel request" aria-label="Cancel request for ${escapeHtml(name)}">&times;</button>`;
                     list.appendChild(span);
                 }
             }
             requestsWrap.style.display = 'block';
+            syncPendingSummaryPill(requestsWrap.querySelectorAll('.heq-req-pill').length);
+        }
+
+        async function cancelRequestedBadge(pillEl, btnEl) {
+            if (!pillEl) return;
+            const reqId = pillEl.getAttribute('data-req-id') || '0';
+            const reqName = pillEl.getAttribute('data-req-name') || '';
+            if (btnEl) btnEl.disabled = true;
+            try {
+                const fd = new FormData();
+                fd.append('csrf_token', csrfToken);
+                fd.append('action', 'cancel_equipment_request');
+                fd.append('request_id', reqId);
+                fd.append('equipment_name', reqName);
+
+                const res = await fetch('index.php?page=home_equipment_api', {
+                    method: 'POST',
+                    body: fd,
+                    credentials: 'same-origin',
+                    headers: { 'X-Requested-With': 'XMLHttpRequest' }
+                });
+                const data = await res.json();
+                if (data && data.ok) {
+                    pillEl.remove();
+                    const left = requestsWrap ? requestsWrap.querySelectorAll('.heq-req-pill').length : 0;
+                    if (requestsWrap && left === 0) {
+                        requestsWrap.style.display = 'none';
+                    }
+                    syncPendingSummaryPill(typeof data.remaining_count === 'number' ? data.remaining_count : left);
+                    feedback.innerHTML = `<div class="heq-fb-info">${escapeHtml(data.message || 'Request cancelled.')}</div>`;
+                } else {
+                    if (btnEl) btnEl.disabled = false;
+                    feedback.innerHTML = `<div class="heq-fb-err">${escapeHtml((data && data.message) || 'Could not cancel request.')}</div>`;
+                }
+            } catch (e) {
+                if (btnEl) btnEl.disabled = false;
+                feedback.innerHTML = `<div class="heq-fb-err">Network error while cancelling request. Please try again.</div>`;
+            }
+        }
+
+        if (requestsWrap) {
+            requestsWrap.addEventListener('click', function (e) {
+                const btn = e.target.closest('.heq-req-cancel-btn');
+                if (!btn) return;
+                e.preventDefault();
+                e.stopPropagation();
+                const pill = btn.closest('.heq-req-pill');
+                cancelRequestedBadge(pill, btn);
+            });
         }
 
         async function submitMissingRequest(rawName, btnEl) {
@@ -175,7 +236,7 @@
                     resetFilterVisibility();
                     feedback.innerHTML = `<div class="heq-fb-ok">Matched &amp; selected: <strong>${escapeHtml(data.matched_label || data.matched_key)}</strong></div>`;
                 } else if (data.ok && (data.status === 'requested' || data.status === 'already_requested')) {
-                    appendRequestedBadge(data.requested_name || cleanName);
+                    appendRequestedBadge(data.requested_name || cleanName, data.request_id || 0);
                     input.value = '';
                     resetFilterVisibility();
                     feedback.innerHTML = `<div class="heq-fb-info">${escapeHtml(data.message)}</div>`;

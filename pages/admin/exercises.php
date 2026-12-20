@@ -1884,8 +1884,10 @@ Safety: " : "") . $safety;
                                             'limited' => $eligCount . ' eligible • Limited',
                                             default => '0 eligible • Needs Exercise',
                                         };
+                                    $incReasons = is_array($readiness['incomplete_reasons'] ?? null) ? $readiness['incomplete_reasons'] : [];
+                                    $incReasonText = !empty($incReasons) ? implode(', ', array_slice($incReasons, 0, 2)) : 'needs safety/ref';
                                     $blockedTitle = $incCount > 0
-                                        ? "Blocked: {$incCount} matching exercise(s) lack required instructions, safety notes, reference source, or rack safety prerequisites."
+                                        ? "Blocked: {$incCount} matching exercise(s) incomplete (" . (!empty($incReasons) ? implode('; ', $incReasons) : 'needs instructions, safety notes, or reference source') . ")."
                                         : 'Blocked: Add at least 1 eligible global home exercise for this equipment first.';
                                 ?>
                                     <tr style="border-bottom: 1px solid var(--line, rgba(148,163,184,0.12));">
@@ -1896,7 +1898,7 @@ Safety: " : "") . $safety;
                                                 <?= h($readinessLabel) ?>
                                             </span>
                                             <?php if ($incCount > 0 && !$canActivate): ?>
-                                                <div style="font-size: 10.5px; color: var(--muted); margin-top: 3px;"><?= $incCount ?> incomplete (needs safety/ref)</div>
+                                                <div style="font-size: 10.5px; color: var(--muted); margin-top: 3px;"><?= $incCount ?> incomplete (<?= h($incReasonText) ?>)</div>
                                             <?php endif; ?>
                                         </td>
                                         <td style="padding: 9px 8px;"><span style="font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; <?= $stBadge ?>"><?= h($isCoreAlias && $isAlreadyAdded ? 'Normalized' : ucfirst($st)) ?></span></td>
