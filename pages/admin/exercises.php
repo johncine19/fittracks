@@ -547,6 +547,10 @@ Safety: " : "") . $safety;
                     $sep = str_contains($exercisesReturnUrl, '?') ? '&' : '?';
                     redirect($exercisesReturnUrl . $sep . 'prefill_equip=' . rawurlencode($equipment));
                 }
+                if ($postAction === 'create' && post('return_to_requests') === '1') {
+                    $sep = str_contains($exercisesReturnUrl, '?') ? '&' : '?';
+                    redirect($exercisesReturnUrl . $sep . 'open_requests=1');
+                }
                 redirect($exercisesReturnUrl);
             }
         } elseif ($postAction === 'upload_home_equipment_thumb' && $user['role'] === 'platform_admin') {
@@ -560,7 +564,8 @@ Safety: " : "") . $safety;
                     flash((string) ($upRes['error'] ?? 'Could not upload thumbnail.'), 'danger');
                 }
             }
-            redirect($exercisesReturnUrl);
+            $sep = str_contains($exercisesReturnUrl, '?') ? '&' : '?';
+            redirect($exercisesReturnUrl . $sep . 'open_requests=1');
         } elseif ($postAction === 'update_home_equipment_request' && $user['role'] === 'platform_admin') {
             $normName = strtolower(trim((string) post('normalized_name')));
             $newStatus = strtolower(trim((string) post('req_status')));
@@ -675,7 +680,8 @@ Safety: " : "") . $safety;
                     flash('Equipment request "' . ucwords($normName) . '" marked as ' . ucfirst($newStatus) . '.', 'success');
                 }
             }
-            redirect($exercisesReturnUrl);
+            $sep = str_contains($exercisesReturnUrl, '?') ? '&' : '?';
+            redirect($exercisesReturnUrl . $sep . 'open_requests=1');
         } elseif ($postAction === 'delete') {
             $delId = (int) post('exercise_id');
             $exRow = query_one('SELECT exercise_id, gym_id, name FROM exercises WHERE exercise_id = ?', [$delId]);
@@ -1854,7 +1860,7 @@ Safety: " : "") . $safety;
                 FROM home_equipment_requests
                 GROUP BY normalized_name
                 ORDER BY pending_count DESC, member_count DESC, last_requested_at DESC
-                LIMIT 25
+                LIMIT 200
             ")->fetchAll(PDO::FETCH_ASSOC);
             foreach ($equipReqRows as $er) {
                 if ((int)($er['pending_count'] ?? 0) > 0) {
@@ -1958,8 +1964,28 @@ Safety: " : "") . $safety;
                     <p style="margin: 0 0 12px 0; font-size: 12.5px; color: var(--muted); line-height: 1.5;">
                         At least <strong>1 eligible global home exercise</strong> (with instructions, safety notes, and reference source) is required before activating equipment via <strong>Mark Added</strong>. Activating adds it to the member checklist and notifies requesting members.
                     </p>
+                    <div class="heq-toolbar" style="display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:12px;">
+                        <div style="position:relative; flex:1 1 220px; min-width:180px;">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--muted)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="position:absolute; left:10px; top:50%; transform:translateY(-50%); pointer-events:none;"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                            <input type="search" id="heqSearchInput" class="form-control" placeholder="Search requested equipment..." autocomplete="off" style="padding-left:32px; height:36px; font-size:12.5px; margin:0;">
+                        </div>
+                        <select id="heqStatusFilter" class="form-control" aria-label="Filter by status" style="width:auto; min-width:142px; height:36px; font-size:12.5px; margin:0;">
+                            <option value="all">All Statuses</option>
+                            <option value="pending">Pending</option>
+                            <option value="reviewed">Reviewed</option>
+                            <option value="added">Added / Normalized</option>
+                            <option value="declined">Declined</option>
+                        </select>
+                        <select id="heqReadinessFilter" class="form-control" aria-label="Filter by readiness" style="width:auto; min-width:152px; height:36px; font-size:12.5px; margin:0;">
+                            <option value="all">All Readiness</option>
+                            <option value="blocked">Needs Exercise (0)</option>
+                            <option value="limited">Limited (1–2)</option>
+                            <option value="ready">Ready (3+)</option>
+                            <option value="core_alias">Core Alias</option>
+                        </select>
+                    </div>
                     <div style="overflow-x: auto;">
-                        <table style="width: 100%; border-collapse: collapse; font-size: 12.5px;">
+                        <table id="heqRequestsTable" style="width: 100%; border-collapse: collapse; font-size: 12.5px;">
                             <thead>
                                 <tr style="text-align: left; color: var(--muted); border-bottom: 1px solid var(--line);">
                                     <th style="padding: 8px;">Requested Equipment</th>
@@ -2010,7 +2036,11 @@ Safety: " : "") . $safety;
                                         ? "Blocked: {$incCount} matching exercise(s) incomplete (" . (!empty($incReasons) ? implode('; ', $incReasons) : 'needs instructions, safety notes, or reference source') . ")."
                                         : 'Blocked: Add at least 1 eligible global home exercise for this equipment first.';
                                 ?>
-                                    <tr style="border-bottom: 1px solid var(--line, rgba(148,163,184,0.12));">
+                                    <tr class="heq-req-row"
+                                        data-heq-name="<?= h(strtolower($req['display_name'] . ' ' . $canonicalLabel)) ?>"
+                                        data-heq-status="<?= h($st) ?>"
+                                        data-heq-readiness="<?= h($isCoreAlias ? 'core_alias' : ($readiness['status'] ?? 'blocked')) ?>"
+                                        style="border-bottom: 1px solid var(--line, rgba(148,163,184,0.12));">
                                         <td style="padding: 9px 8px; font-weight: 700; color: var(--ink);"><?= h($req['display_name']) ?></td>
                                         <td style="padding: 9px 8px; color: var(--ink); white-space: nowrap;"><?= (int)$req['member_count'] ?> member<?= (int)$req['member_count'] === 1 ? '' : 's' ?></td>
                                         <td style="padding: 9px 8px;">
@@ -2111,8 +2141,21 @@ Safety: " : "") . $safety;
                                         </td>
                                     </tr>
                                 <?php endforeach; ?>
+                                <tr id="heqEmptyFilterRow" style="display:none;">
+                                    <td colspan="6" style="padding: 20px 8px; text-align: center; color: var(--muted); font-size: 12.5px;">
+                                        No equipment requests match your search or filter.
+                                    </td>
+                                </tr>
                             </tbody>
                         </table>
+                    </div>
+                    <div id="heqPaginationBar" style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; margin-top:12px; padding-top:10px; border-top:1px solid var(--line); font-size:12px; color:var(--muted);">
+                        <span id="heqPageInfo"></span>
+                        <div style="display:flex; align-items:center; gap:6px;">
+                            <button type="button" id="heqPrevPageBtn" class="heq-primary-btn" style="padding:4px 10px; font-size:12px;">&larr; Prev</button>
+                            <span id="heqPageNumLabel" style="font-weight:700; color:var(--ink); padding:0 6px;"></span>
+                            <button type="button" id="heqNextPageBtn" class="heq-primary-btn" style="padding:4px 10px; font-size:12px;">Next &rarr;</button>
+                        </div>
                     </div>
                 <?php endif; ?>
                 <form id="heqThumbUploadForm" method="post" action="<?= h($exercisesReturnUrl) ?>" enctype="multipart/form-data" style="display:none;">
@@ -2253,6 +2296,8 @@ Safety: " : "") . $safety;
                 }
                 const gymSel = document.getElementById('exGymId');
                 if (gymSel) gymSel.value = '0';
+                const retReq = document.getElementById('exReturnToRequests');
+                if (retReq) retReq.value = '1';
 
                 // Carry over safety notes, contraindications, reference source & familiarization from latest exercise using this equipment (Description stays blank)
                 const tpl = findEquipmentTemplate(equipmentName);
@@ -2291,6 +2336,80 @@ Safety: " : "") . $safety;
                     m.addEventListener('close', closeAllHeqKebabs);
                 }
                 window.addEventListener('resize', closeAllHeqKebabs);
+
+                // Search, Filter & Pagination inside Member Home Equipment Requests modal
+                const heqSearch = document.getElementById('heqSearchInput');
+                const heqStatus = document.getElementById('heqStatusFilter');
+                const heqReadiness = document.getElementById('heqReadinessFilter');
+                const heqRows = Array.from(document.querySelectorAll('#heqRequestsTable tbody tr.heq-req-row'));
+                const heqEmptyRow = document.getElementById('heqEmptyFilterRow');
+                const heqPageBar = document.getElementById('heqPaginationBar');
+                const heqPageInfo = document.getElementById('heqPageInfo');
+                const heqPageNumLabel = document.getElementById('heqPageNumLabel');
+                const heqPrevBtn = document.getElementById('heqPrevPageBtn');
+                const heqNextBtn = document.getElementById('heqNextPageBtn');
+
+                const HEQ_PAGE_SIZE = 6;
+                let heqCurrentPage = 1;
+
+                function renderHeqTable(resetPage) {
+                    if (!heqRows.length) return;
+                    if (resetPage) heqCurrentPage = 1;
+                    const q = (heqSearch ? heqSearch.value : '').trim().toLowerCase();
+                    const stVal = heqStatus ? heqStatus.value : 'all';
+                    const rdVal = heqReadiness ? heqReadiness.value : 'all';
+
+                    const matched = heqRows.filter(function(row) {
+                        const rName = row.getAttribute('data-heq-name') || '';
+                        const rSt = row.getAttribute('data-heq-status') || '';
+                        const rRd = row.getAttribute('data-heq-readiness') || '';
+                        if (q && !rName.includes(q)) return false;
+                        if (stVal !== 'all' && rSt !== stVal) return false;
+                        if (rdVal !== 'all' && rRd !== rdVal) return false;
+                        return true;
+                    });
+
+                    const total = matched.length;
+                    const totalPages = Math.max(1, Math.ceil(total / HEQ_PAGE_SIZE));
+                    if (heqCurrentPage > totalPages) heqCurrentPage = totalPages;
+                    const startIdx = (heqCurrentPage - 1) * HEQ_PAGE_SIZE;
+                    const endIdx = Math.min(total, startIdx + HEQ_PAGE_SIZE);
+
+                    const visibleSet = new Set(matched.slice(startIdx, endIdx));
+                    heqRows.forEach(function(row) {
+                        row.style.display = visibleSet.has(row) ? '' : 'none';
+                    });
+                    if (heqEmptyRow) {
+                        heqEmptyRow.style.display = total === 0 ? '' : 'none';
+                    }
+                    if (heqPageBar) {
+                        heqPageBar.style.display = total > 0 ? 'flex' : 'none';
+                    }
+                    if (heqPageInfo) {
+                        heqPageInfo.textContent = total === 0
+                            ? '0 requests'
+                            : ('Showing ' + (startIdx + 1) + '–' + endIdx + ' of ' + total + ' request' + (total === 1 ? '' : 's'));
+                    }
+                    if (heqPageNumLabel) {
+                        heqPageNumLabel.textContent = 'Page ' + heqCurrentPage + ' of ' + totalPages;
+                    }
+                    if (heqPrevBtn) {
+                        heqPrevBtn.disabled = heqCurrentPage <= 1;
+                        heqPrevBtn.style.opacity = heqCurrentPage <= 1 ? '0.45' : '1';
+                    }
+                    if (heqNextBtn) {
+                        heqNextBtn.disabled = heqCurrentPage >= totalPages;
+                        heqNextBtn.style.opacity = heqCurrentPage >= totalPages ? '0.45' : '1';
+                    }
+                    closeAllHeqKebabs();
+                }
+
+                if (heqSearch) heqSearch.addEventListener('input', function() { renderHeqTable(true); });
+                if (heqStatus) heqStatus.addEventListener('change', function() { renderHeqTable(true); });
+                if (heqReadiness) heqReadiness.addEventListener('change', function() { renderHeqTable(true); });
+                if (heqPrevBtn) heqPrevBtn.addEventListener('click', function() { if (heqCurrentPage > 1) { heqCurrentPage--; renderHeqTable(false); } });
+                if (heqNextBtn) heqNextBtn.addEventListener('click', function() { heqCurrentPage++; renderHeqTable(false); });
+                renderHeqTable(true);
             });
         </script>
         <?php endif; ?>
@@ -2710,6 +2829,7 @@ Safety: " : "") . $safety;
                 <?= $csrfStr ?>
                 <input type="hidden" name="action" id="exFormAction" value="create">
                 <input type="hidden" name="exercise_id" id="exFormId" value="">
+                <input type="hidden" name="return_to_requests" id="exReturnToRequests" value="0">
                 <div id="exTemplateNotice" style="display:none; padding: 9px 12px; border-radius: 9px; font-size: 12px; line-height: 1.45; background: color-mix(in srgb, var(--lime) 10%, transparent); border: 1px solid color-mix(in srgb, var(--lime) 32%, transparent); color: var(--ink); margin-bottom: 4px;"></div>
                 
                 <label><span class="label-title">Name <span class="req-star">*</span></span> <input type="text" name="name" id="exName" class="form-control" placeholder="e.g. Barbell Squat" required autocomplete="off"></label>
@@ -2853,12 +2973,20 @@ Safety: " : "") . $safety;
     document.addEventListener('DOMContentLoaded', function() {
         const urlParams = new URLSearchParams(window.location.search);
         const prefillEquip = urlParams.get('prefill_equip');
+        const openRequests = urlParams.get('open_requests');
         if (prefillEquip) {
             urlParams.delete('prefill_equip');
             const cleanQs = urlParams.toString();
             window.history.replaceState({}, '', window.location.pathname + (cleanQs ? '?' + cleanQs : ''));
             if (typeof openNewExerciseModalWithEquipment === 'function') {
                 openNewExerciseModalWithEquipment(prefillEquip);
+            }
+        } else if (openRequests === '1') {
+            urlParams.delete('open_requests');
+            const cleanQs = urlParams.toString();
+            window.history.replaceState({}, '', window.location.pathname + (cleanQs ? '?' + cleanQs : ''));
+            if (typeof openHomeEquipRequestsModal === 'function') {
+                openHomeEquipRequestsModal();
             }
         }
         const exNameInput = document.getElementById('exName');
@@ -3117,6 +3245,8 @@ Safety: " : "") . $safety;
         if (saveAddBtn) saveAddBtn.style.display = '';
         const tplNotice = document.getElementById('exTemplateNotice');
         if (tplNotice) tplNotice.style.display = 'none';
+        const retReq = document.getElementById('exReturnToRequests');
+        if (retReq) retReq.value = '0';
         document.getElementById('exModalTitle').innerText = 'Add New Exercise';
         document.getElementById('exCurrentAnimContainer').style.display = 'none';
         document.getElementById('exPreviewVideo').style.display = 'none';
@@ -3133,6 +3263,8 @@ Safety: " : "") . $safety;
         if (saveAddBtn) saveAddBtn.style.display = 'none';
         const tplNotice = document.getElementById('exTemplateNotice');
         if (tplNotice) tplNotice.style.display = 'none';
+        const retReq = document.getElementById('exReturnToRequests');
+        if (retReq) retReq.value = '0';
         
         document.getElementById('exFormId').value = ex.exercise_id;
         document.getElementById('exName').value = ex.name;
