@@ -765,6 +765,7 @@ Safety: " : "") . $safety;
     $cat = trim((string) ($_GET['cat'] ?? ''));
     $muscle = trim((string) ($_GET['muscle'] ?? ''));
     $diff = trim((string) ($_GET['diff'] ?? ''));
+    $equipFilter = trim((string) ($_GET['equipment'] ?? ''));
     $scope = ($user['role'] === 'platform_admin') ? 'global' : '';
 
     $csrfStr = csrf_field();
@@ -783,9 +784,18 @@ Safety: " : "") . $safety;
     }
     
     if ($q !== '') {
-        $sql .= ' AND e.name LIKE ?';
-        $countSql .= ' AND e.name LIKE ?';
+        $sql .= ' AND (e.name LIKE ? OR e.equipment LIKE ?)';
+        $countSql .= ' AND (e.name LIKE ? OR e.equipment LIKE ?)';
         $params[] = '%' . $q . '%';
+        $params[] = '%' . $q . '%';
+    }
+    if ($equipFilter !== '') {
+        $eqClean = strtolower(preg_replace('/\s+/', ' ', $equipFilter) ?? $equipFilter);
+        $eqSing = (str_ends_with($eqClean, 's') && strlen($eqClean) > 3) ? substr($eqClean, 0, -1) : $eqClean;
+        $sql .= ' AND (LOWER(COALESCE(e.equipment, "")) LIKE ? OR LOWER(COALESCE(e.equipment, "")) LIKE ?)';
+        $countSql .= ' AND (LOWER(COALESCE(e.equipment, "")) LIKE ? OR LOWER(COALESCE(e.equipment, "")) LIKE ?)';
+        $params[] = '%' . $eqClean . '%';
+        $params[] = '%' . $eqSing . '%';
     }
     if ($cat !== '') {
         $sql .= ' AND LOWER(e.category) = LOWER(?)';
@@ -2035,6 +2045,9 @@ Safety: " : "") . $safety;
                                     $blockedTitle = $incCount > 0
                                         ? "Blocked: {$incCount} matching exercise(s) incomplete (" . (!empty($incReasons) ? implode('; ', $incReasons) : 'needs instructions, safety notes, or reference source') . ")."
                                         : 'Blocked: Add at least 1 eligible global home exercise for this equipment first.';
+                                    $viewEquipTarget = $isCoreAlias ? $canonicalLabel : (string)$req['display_name'];
+                                    $viewEquipUrl = 'index.php?page=exercises&equipment=' . rawurlencode($viewEquipTarget);
+                                    $totalMatchedEx = $eligCount + $incCount;
                                 ?>
                                     <tr class="heq-req-row"
                                         data-heq-name="<?= h(strtolower($req['display_name'] . ' ' . $canonicalLabel)) ?>"
@@ -2044,9 +2057,16 @@ Safety: " : "") . $safety;
                                         <td style="padding: 9px 8px; font-weight: 700; color: var(--ink);"><?= h($req['display_name']) ?></td>
                                         <td style="padding: 9px 8px; color: var(--ink); white-space: nowrap;"><?= (int)$req['member_count'] ?> member<?= (int)$req['member_count'] === 1 ? '' : 's' ?></td>
                                         <td style="padding: 9px 8px;">
-                                            <span style="display:inline-flex; align-items:center; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; white-space:nowrap; <?= $readinessBadgeStyle ?>" title="<?= h($isCoreAlias ? ('Maps to existing core equipment: ' . $canonicalLabel . '. No duplicate catalog entry will be created.') : ($canActivate ? ($eligCount <= 2 ? 'Limited coverage: 1-2 eligible global exercises.' : 'Ready for activation.') : $blockedTitle)) ?>">
-                                                <?= h($readinessLabel) ?>
-                                            </span>
+                                            <?php if ($totalMatchedEx > 0): ?>
+                                                <a href="<?= h($viewEquipUrl) ?>" style="display:inline-flex; align-items:center; gap:4px; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; white-space:nowrap; text-decoration:none; cursor:pointer; <?= $readinessBadgeStyle ?>" title="Click to view <?= $totalMatchedEx ?> exercise(s) for <?= h($viewEquipTarget) ?>">
+                                                    <span><?= h($readinessLabel) ?></span>
+                                                    <span aria-hidden="true" style="font-size:10px; opacity:0.8;">&nearr;</span>
+                                                </a>
+                                            <?php else: ?>
+                                                <span style="display:inline-flex; align-items:center; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; white-space:nowrap; <?= $readinessBadgeStyle ?>" title="<?= h($blockedTitle) ?>">
+                                                    <?= h($readinessLabel) ?>
+                                                </span>
+                                            <?php endif; ?>
                                             <?php if ($incCount > 0 && !$canActivate): ?>
                                                 <div style="font-size: 10.5px; color: var(--muted); margin-top: 3px;"><?= $incCount ?> incomplete (<?= h($incReasonText) ?>)</div>
                                             <?php endif; ?>
@@ -2082,6 +2102,11 @@ Safety: " : "") . $safety;
                                                 </button>
 
                                                 <div class="heq-kebab-menu" role="menu">
+                                                    <?php if ($totalMatchedEx > 0): ?>
+                                                        <a href="<?= h($viewEquipUrl) ?>" class="heq-kebab-item" role="menuitem" style="text-decoration:none;">
+                                                            <span>View Exercises (<?= $totalMatchedEx ?>)</span>
+                                                        </a>
+                                                    <?php endif; ?>
                                                     <?php if ($isCoreAlias && $isAlreadyAdded): ?>
                                                         <form method="post" action="index.php?page=exercises" style="margin: 0;">
                                                             <?= csrf_field() ?>
@@ -2422,7 +2447,7 @@ Safety: " : "") . $safety;
                 <label for="exFilterSearch" class="exercises-filter-label">Search</label>
                 <div class="exercises-search-field">
                     <svg class="exercises-search-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-                    <input id="exFilterSearch" type="text" name="q" class="exercises-filter-control has-icon" placeholder="Search exercises..." value="<?= h($q) ?>">
+                    <input id="exFilterSearch" type="text" name="q" class="exercises-filter-control has-icon" placeholder="Search exercises or equipment..." value="<?= h($q) ?>">
                 </div>
             </div>
             
@@ -2464,11 +2489,27 @@ Safety: " : "") . $safety;
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>
                     <span>Filter</span>
                 </button>
-                <?php if ($q !== '' || $cat !== '' || $muscle !== '' || $diff !== ''): ?>
+                <?php if ($q !== '' || $cat !== '' || $muscle !== '' || $diff !== '' || $equipFilter !== ''): ?>
                     <a href="index.php?page=exercises" class="exercises-clear-button">Clear</a>
                 <?php endif; ?>
             </div>
         </form>
+
+        <?php if ($equipFilter !== ''): ?>
+            <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; padding:10px 14px; margin-bottom:16px; border-radius:12px; background: color-mix(in srgb, var(--lime) 10%, transparent); border: 1px solid color-mix(in srgb, var(--lime) 30%, transparent);">
+                <div style="display:flex; align-items:center; gap:8px; font-size:13px; color:var(--ink);">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--lime)" stroke-width="2.2"><path d="M6.5 6.5h11"/><path d="M6.5 17.5h11"/><path d="M3 10v4"/><path d="M21 10v4"/><path d="M6 8v8"/><path d="M18 8v8"/></svg>
+                    <span>Showing <strong><?= $total ?></strong> exercise<?= $total === 1 ? '' : 's' ?> for equipment: <strong><?= h($equipFilter) ?></strong></span>
+                </div>
+                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                    <?php if ($showHomeEquipRequests): ?>
+                        <button type="button" class="heq-primary-btn is-add-ex" onclick="openNewExerciseModalWithEquipment(<?= h(json_encode($equipFilter)) ?>)">+ Add Exercise</button>
+                        <button type="button" class="exercises-clear-button" style="height:32px; font-size:12px;" onclick="openHomeEquipRequestsModal()">&larr; Back to Equipment Requests</button>
+                    <?php endif; ?>
+                    <a href="index.php?page=exercises" class="exercises-clear-button" style="height:32px; font-size:12px;">Clear Filter</a>
+                </div>
+            </div>
+        <?php endif; ?>
 
         <div class="animate-fade-in">
             <?php if (!$exercises): ?>
@@ -2611,7 +2652,7 @@ Safety: " : "") . $safety;
                 <?php if ($totalPages > 1): ?>
                     <div style="margin-top: 32px;">
                         <?php 
-                        $queryString = '&q=' . urlencode($q) . '&cat=' . urlencode($cat) . '&muscle=' . urlencode($muscle) . '&diff=' . urlencode($diff) . ($scope !== '' ? '&scope=' . urlencode($scope) : '');
+                        $queryString = '&q=' . urlencode($q) . '&cat=' . urlencode($cat) . '&muscle=' . urlencode($muscle) . '&diff=' . urlencode($diff) . ($equipFilter !== '' ? '&equipment=' . urlencode($equipFilter) : '') . ($scope !== '' ? '&scope=' . urlencode($scope) : '');
                         render_pagination($pageNum, $totalPages, '?page=exercises' . $queryString); 
                         ?>
                     </div>
