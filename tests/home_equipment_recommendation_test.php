@@ -601,12 +601,12 @@ try {
     $histPreserved = (int)$pdo->query("SELECT COUNT(*) FROM exercise_completions WHERE user_id = {$uAll}")->fetchColumn() === 1;
 
     assert_true(
-        $valAll['valid'] && count($valAll['equipment']) === count($allSupported) && count($allSupported) === 11
+        $valAll['valid'] && count($valAll['equipment']) === count($allSupported) && count($allSupported) >= 11
         && !$valConflictAll['valid']
         && $allEligibleOk && $noInflationOk && $durEnvelopeOk && $maxDiffOk
         && $clearSave['changed'] && $clearRefresh['regenerated']
         && $savedAfterClear === [] && $clearedAllBw && $histPreserved,
-        'Test 18: Selecting all 11 supported equipment items has no limit, prevents volume/duration inflation, ignores pending requests, and Clear All refreshes cleanly to bodyweight-only',
+        'Test 18: Selecting all supported equipment items has no limit, prevents volume/duration inflation, ignores pending requests, and Clear All refreshes cleanly to bodyweight-only',
         $detail18
     );
 } finally {

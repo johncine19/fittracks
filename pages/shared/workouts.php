@@ -369,6 +369,14 @@ function _is_exercise_eligible_for_home(array $ex, array $memberHomeEquipment, ?
         if (empty($requiredKeys)) {
             return true; // Pure bodyweight option
         }
+        // Strict loaded barbell squat rack safety check:
+        // Must explicitly require Rack + Barbell + Weight Plates + familiarization + safety-arms guidance.
+        if (function_exists('validate_loaded_rack_squat_prerequisites')) {
+            $rackCheck = validate_loaded_rack_squat_prerequisites($ex, $requiredKeys);
+            if (!$rackCheck['valid']) {
+                continue;
+            }
+        }
         $allOwned = true;
         $allFamiliar = true;
         foreach ($requiredKeys as $reqKey) {
@@ -719,12 +727,13 @@ function classify_exercise_role(array $ex): array
                 'cardio'   => 'Cardio & Conditioning',
                 default    => 'Main Workout',
             };
-            $modality = match ($pattern) {
-                'warmup'   => 'warmup_mobility',
-                'cooldown' => 'static_stretch',
-                'cardio'   => 'cardio',
-                'core'     => in_array($inferred['modality'], ['isometric_core', 'dynamic_core'], true) ? $inferred['modality'] : 'dynamic_core',
-                default    => ($inferred['modality'] === 'isometric_core' ? 'isometric_core' : 'strength'),
+            $modality = match (true) {
+                $phase === 'Warm-Up' && ($pattern === 'cardio' || $inferred['modality'] === 'cardio') => 'cardio_warmup',
+                $pattern === 'warmup'   => 'warmup_mobility',
+                $pattern === 'cooldown' => 'static_stretch',
+                $pattern === 'cardio'   => 'cardio',
+                $pattern === 'core'     => in_array($inferred['modality'], ['isometric_core', 'dynamic_core'], true) ? $inferred['modality'] : 'dynamic_core',
+                default                 => ($inferred['modality'] === 'isometric_core' ? 'isometric_core' : 'strength'),
             };
             return [
                 'modality'      => $modality,
@@ -975,7 +984,7 @@ function estimate_workout_duration_minutes(array $exercises): int
         if ($idx < $count - 1) {
             $role = classify_exercise_role($ex);
             // Shorter transition after warm-up/cooldown stretches, 45s setup transition between main movements
-            $totalSeconds += in_array($role['modality'], ['warmup_mobility', 'static_stretch'], true) ? 25 : 45;
+            $totalSeconds += in_array($role['modality'], ['warmup_mobility', 'cardio_warmup', 'static_stretch'], true) ? 25 : 45;
         }
     }
     return max(5, (int) round($totalSeconds / 60.0));
@@ -1071,6 +1080,27 @@ function _assign_exercise_details(string $goal, int $expLevel, array $ex, int $a
         $tempo = 'Smooth Dynamic';
         $rpe = 'RPE 3-4';
         $cue = 'Move smoothly through a comfortable, pain-free range of motion to warm up joints and muscles.';
+    } elseif ($modality === 'cardio_warmup') {
+        $isIntervalWarmup = str_contains($nameLower, 'jump rope')
+            || str_contains($nameLower, 'jumping rope')
+            || str_contains($nameLower, 'high knees')
+            || str_contains($nameLower, 'jumping jacks')
+            || str_contains($nameLower, 'mountain climber');
+        if ($isIntervalWarmup) {
+            $sets = ($targetMins <= 30) ? 1 : 2;
+            $reps = '45-60 sec';
+            $rest = 20;
+            $tempo = 'Light Warm-Up Pace';
+            $rpe = 'RPE 3-4';
+            $cue = 'Light, rhythmic warm-up pace to gradually elevate heart rate and prepare joints without fatigue.';
+        } else {
+            $sets = 1;
+            $reps = ($targetMins <= 30) ? '3 mins' : '3-5 mins';
+            $rest = 0;
+            $tempo = 'Easy Warm-Up Pace';
+            $rpe = 'RPE 3-4';
+            $cue = 'Easy, conversational warm-up cadence to raise core temperature and lubricate joints before main training.';
+        }
     } elseif ($modality === 'static_stretch') {
         $sets = 2;
         $reps = $isUnilateral ? '30 sec/side' : '30-45 sec hold';
@@ -1328,7 +1358,7 @@ function _assign_exercise_details(string $goal, int $expLevel, array $ex, int $a
     }
 
     // Age-aware recovery & intensity guard (preserves existing safety safeguards)
-    if ($age > 0 && !in_array($modality, ['warmup_mobility', 'static_stretch'], true)) {
+    if ($age > 0 && !in_array($modality, ['warmup_mobility', 'cardio_warmup', 'static_stretch'], true)) {
         if ($modality === 'cardio') {
             if ($age >= 60 && in_array($rpe, ['RPE 8-9', 'RPE 7', 'RPE 7-8'], true)) {
                 $rpe = ($age >= 65) ? 'RPE 5-6' : 'RPE 6-7';
@@ -1406,7 +1436,7 @@ function _build_structured_day_plan(
     ];
     foreach ($eligiblePool as $ex) {
         $role = classify_exercise_role($ex);
-        $p = $role['pattern'];
+        $p = ($role['phase'] === 'Warm-Up') ? 'warmup' : $role['pattern'];
         if (!isset($buckets[$p])) {
             $p = 'isolation';
         }
@@ -1628,7 +1658,8 @@ function _build_structured_day_plan(
                 // Insert right after existing warm-up(s)
                 $insertPos = 0;
                 foreach ($planned as $i => $row) {
-                    if (classify_exercise_role($row['ex'])['pattern'] === 'warmup') {
+                    $wRole = classify_exercise_role($row['ex']);
+                    if ($wRole['pattern'] === 'warmup' || $wRole['phase'] === 'Warm-Up') {
                         $insertPos = $i + 1;
                     }
                 }

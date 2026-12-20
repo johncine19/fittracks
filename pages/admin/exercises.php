@@ -1767,6 +1767,10 @@ Safety: " : "") . $safety;
     $pendingReqTotal = 0;
     if ($showHomeEquipRequests) {
         try {
+            // Continuously enforce catalog readiness (reverts any previously-added equipment with 0 eligible exercises)
+            if (function_exists('reconcile_dynamic_home_equipment_integrity')) {
+                reconcile_dynamic_home_equipment_integrity((int) $user['user_id'], $pdo);
+            }
             $equipReqRows = $pdo->query("
                 SELECT normalized_name,
                        MAX(requested_name) AS display_name,
@@ -1861,40 +1865,54 @@ Safety: " : "") . $safety;
                                     };
                                     $readiness = function_exists('get_home_equipment_readiness')
                                         ? get_home_equipment_readiness((string)$req['display_name'], $pdo)
-                                        : ['eligible_count' => 0, 'incomplete_count' => 0, 'status' => 'blocked'];
+                                        : ['eligible_count' => 0, 'incomplete_count' => 0, 'status' => 'blocked', 'is_core_supported' => false, 'display_name' => (string)$req['display_name']];
                                     $eligCount = (int)($readiness['eligible_count'] ?? 0);
                                     $incCount = (int)($readiness['incomplete_count'] ?? 0);
+                                    $isCoreAlias = !empty($readiness['is_core_supported']);
+                                    $canonicalLabel = (string)($readiness['display_name'] ?? $req['display_name']);
                                     $canActivate = ($eligCount >= 1);
-                                    $readinessBadgeStyle = match ($readiness['status'] ?? 'blocked') {
-                                        'ready' => 'background: color-mix(in srgb, var(--lime) 14%, transparent); color: var(--lime); border: 1px solid color-mix(in srgb, var(--lime) 35%, transparent);',
-                                        'limited' => 'background: rgba(245,158,11,0.14); color: #d97706; border: 1px solid rgba(245,158,11,0.35);',
+                                    $readinessBadgeStyle = match (true) {
+                                        $isCoreAlias => 'background: color-mix(in srgb, var(--lime) 14%, transparent); color: var(--lime); border: 1px solid color-mix(in srgb, var(--lime) 35%, transparent);',
+                                        ($readiness['status'] ?? 'blocked') === 'ready' => 'background: color-mix(in srgb, var(--lime) 14%, transparent); color: var(--lime); border: 1px solid color-mix(in srgb, var(--lime) 35%, transparent);',
+                                        ($readiness['status'] ?? 'blocked') === 'limited' => 'background: rgba(245,158,11,0.14); color: #d97706; border: 1px solid rgba(245,158,11,0.35);',
                                         default => 'background: rgba(239,68,68,0.10); color: #ef4444; border: 1px solid rgba(239,68,68,0.28);',
                                     };
-                                    $readinessLabel = match ($readiness['status'] ?? 'blocked') {
-                                        'ready' => $eligCount . ' eligible • Ready',
-                                        'limited' => $eligCount . ' eligible • Limited',
-                                        default => '0 eligible • Needs Exercise',
-                                    };
+                                    $readinessLabel = $isCoreAlias
+                                        ? ('Core Alias → ' . $canonicalLabel . ' (' . $eligCount . ' eligible)')
+                                        : match ($readiness['status'] ?? 'blocked') {
+                                            'ready' => $eligCount . ' eligible • Ready',
+                                            'limited' => $eligCount . ' eligible • Limited',
+                                            default => '0 eligible • Needs Exercise',
+                                        };
                                     $blockedTitle = $incCount > 0
-                                        ? "Blocked: {$incCount} matching exercise(s) lack required instructions, safety notes, or reference source."
+                                        ? "Blocked: {$incCount} matching exercise(s) lack required instructions, safety notes, reference source, or rack safety prerequisites."
                                         : 'Blocked: Add at least 1 eligible global home exercise for this equipment first.';
                                 ?>
                                     <tr style="border-bottom: 1px solid var(--line, rgba(148,163,184,0.12));">
                                         <td style="padding: 9px 8px; font-weight: 700; color: var(--ink);"><?= h($req['display_name']) ?></td>
                                         <td style="padding: 9px 8px; color: var(--ink); white-space: nowrap;"><?= (int)$req['member_count'] ?> member<?= (int)$req['member_count'] === 1 ? '' : 's' ?></td>
                                         <td style="padding: 9px 8px;">
-                                            <span style="display:inline-flex; align-items:center; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; white-space:nowrap; <?= $readinessBadgeStyle ?>" title="<?= h($canActivate ? ($eligCount <= 2 ? 'Limited coverage: 1-2 eligible global exercises.' : 'Ready for activation.') : $blockedTitle) ?>">
+                                            <span style="display:inline-flex; align-items:center; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; white-space:nowrap; <?= $readinessBadgeStyle ?>" title="<?= h($isCoreAlias ? ('Maps to existing core equipment: ' . $canonicalLabel . '. No duplicate catalog entry will be created.') : ($canActivate ? ($eligCount <= 2 ? 'Limited coverage: 1-2 eligible global exercises.' : 'Ready for activation.') : $blockedTitle)) ?>">
                                                 <?= h($readinessLabel) ?>
                                             </span>
                                             <?php if ($incCount > 0 && !$canActivate): ?>
                                                 <div style="font-size: 10.5px; color: var(--muted); margin-top: 3px;"><?= $incCount ?> incomplete (needs safety/ref)</div>
                                             <?php endif; ?>
                                         </td>
-                                        <td style="padding: 9px 8px;"><span style="font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; <?= $stBadge ?>"><?= h(ucfirst($st)) ?></span></td>
+                                        <td style="padding: 9px 8px;"><span style="font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; <?= $stBadge ?>"><?= h($isCoreAlias && $isAlreadyAdded ? 'Normalized' : ucfirst($st)) ?></span></td>
                                         <td style="padding: 9px 8px; color: var(--muted); white-space: nowrap;"><?= h(date('M j, Y', strtotime((string)$req['last_requested_at']))) ?></td>
                                         <td style="padding: 9px 8px; text-align: right; white-space: nowrap;">
                                             <div class="heq-act-cell">
-                                                <?php if ($isAlreadyAdded): ?>
+                                                <?php if ($isCoreAlias && !$isAlreadyAdded): ?>
+                                                    <form method="post" action="index.php?page=exercises" style="margin: 0;">
+                                                        <?= csrf_field() ?>
+                                                        <input type="hidden" name="action" value="update_home_equipment_request">
+                                                        <input type="hidden" name="normalized_name" value="<?= h($req['normalized_name']) ?>">
+                                                        <button type="submit" name="req_status" value="added" class="heq-primary-btn is-activate" title="Resolve alias to existing core equipment (<?= h($canonicalLabel) ?>) without creating a duplicate and notify requesting members">Normalize to <?= h($canonicalLabel) ?></button>
+                                                    </form>
+                                                <?php elseif ($isCoreAlias && $isAlreadyAdded): ?>
+                                                    <span style="font-size: 11.5px; color: var(--muted); font-weight: 600;">Core Equipment</span>
+                                                <?php elseif ($isAlreadyAdded): ?>
                                                     <button type="button" class="heq-primary-btn is-add-ex" onclick="openNewExerciseModalWithEquipment(<?= h(json_encode((string)$req['display_name'])) ?>)" title="Create another global exercise pre-filled with <?= h($req['display_name']) ?>">+ Add Exercise</button>
                                                 <?php elseif ($canActivate): ?>
                                                     <form method="post" action="index.php?page=exercises" style="margin: 0;">

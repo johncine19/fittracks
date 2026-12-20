@@ -585,17 +585,16 @@ function home_equipment_synonym_map(): array
 }
 
 /**
- * Resolves a user-typed equipment string against canonical home equipment keys using
- * exact key/label match, synonym map, substring match, and safe Levenshtein typo matching (no AI required).
+ * Internal helper: resolves a single normalized equipment phrase (no slash/compound split)
+ * against canonical keys, display labels, synonyms, and safe Levenshtein typo distance.
  *
+ * @param array<string, string> $catalog
+ * @param array<string, string[]> $synonyms
  * @return array{matched:bool, key:?string, label:?string, match_type:string}
  */
-function resolve_home_equipment_query(string $rawText): array
+function _resolve_single_home_equipment_phrase(string $rawPhrase, array $catalog, array $synonyms): array
 {
-    $catalog = home_equipment_catalog();
-    $synonyms = home_equipment_synonym_map();
-
-    $norm = strtolower(trim($rawText));
+    $norm = strtolower(trim($rawPhrase));
     $norm = preg_replace('/[^a-z0-9\s\-_]/', '', $norm) ?? $norm;
     $norm = trim((string) (preg_replace('/\s+/', ' ', $norm) ?? $norm));
 
@@ -616,6 +615,9 @@ function resolve_home_equipment_query(string $rawText): array
 
     // 2. Exact synonym match
     foreach ($synonyms as $k => $aliasList) {
+        if (!isset($catalog[$k])) {
+            continue;
+        }
         foreach ($aliasList as $alias) {
             if ($alias === $norm) {
                 return ['matched' => true, 'key' => $k, 'label' => $catalog[$k], 'match_type' => 'synonym'];
@@ -630,6 +632,9 @@ function resolve_home_equipment_query(string $rawText): array
         $maxDist = strlen($norm) >= 8 ? 2 : 1;
 
         foreach ($synonyms as $k => $aliasList) {
+            if (!isset($catalog[$k])) {
+                continue;
+            }
             foreach ($aliasList as $alias) {
                 if (strlen($alias) < 4) {
                     continue;
@@ -646,6 +651,70 @@ function resolve_home_equipment_query(string $rawText): array
         }
         if ($bestKey !== null) {
             return ['matched' => true, 'key' => $bestKey, 'label' => $catalog[$bestKey], 'match_type' => 'typo'];
+        }
+    }
+
+    return ['matched' => false, 'key' => null, 'label' => null, 'match_type' => 'none'];
+}
+
+/**
+ * Resolves a user-typed equipment string against canonical home equipment keys using
+ * exact key/label match, synonym map, compound/slash alias normalization
+ * (e.g. "Stationary / Exercise Bike" -> "stationary_bike"), and safe Levenshtein typo matching.
+ *
+ * @return array{matched:bool, key:?string, label:?string, match_type:string}
+ */
+function resolve_home_equipment_query(string $rawText): array
+{
+    $catalog = home_equipment_catalog();
+    $synonyms = home_equipment_synonym_map();
+
+    $trimmed = trim($rawText);
+    if ($trimmed === '') {
+        return ['matched' => false, 'key' => null, 'label' => null, 'match_type' => 'none'];
+    }
+
+    // Direct match first
+    $direct = _resolve_single_home_equipment_phrase($trimmed, $catalog, $synonyms);
+    if ($direct['matched']) {
+        return $direct;
+    }
+
+    // Compound / slash-separated alias normalization (e.g. "Stationary / Exercise Bike", "Pull-Up / Chin-Up Bar")
+    // Only resolves when ALL segments unambiguously map to the SAME canonical key (never collapses two different items).
+    if (preg_match('/[\/\|,&]|\bor\b/i', $trimmed)) {
+        $rawParts = preg_split('/\s*(?:\/|\||,|&|\bor\b)\s*/i', $trimmed) ?: [];
+        $parts = array_values(array_filter(array_map('trim', $rawParts), static fn(string $s): bool => $s !== ''));
+
+        if (count($parts) >= 2) {
+            // Detect shared trailing head noun from the last segment (e.g. "Stationary" + "Exercise Bike" -> head "bike")
+            $lastWords = preg_split('/\s+/', strtolower($parts[count($parts) - 1])) ?: [];
+            $sharedHead = count($lastWords) >= 2 ? end($lastWords) : '';
+
+            $matchedKeys = [];
+            $allResolved = true;
+
+            foreach ($parts as $part) {
+                $segRes = _resolve_single_home_equipment_phrase($part, $catalog, $synonyms);
+                if (!$segRes['matched'] && $sharedHead !== '' && !str_contains(strtolower($part), $sharedHead)) {
+                    $segRes = _resolve_single_home_equipment_phrase($part . ' ' . $sharedHead, $catalog, $synonyms);
+                }
+                if (!$segRes['matched'] || $segRes['key'] === null) {
+                    $allResolved = false;
+                    break;
+                }
+                $matchedKeys[$segRes['key']] = true;
+            }
+
+            if ($allResolved && count($matchedKeys) === 1) {
+                $canonicalKey = (string) array_key_first($matchedKeys);
+                return [
+                    'matched'    => true,
+                    'key'        => $canonicalKey,
+                    'label'      => $catalog[$canonicalKey] ?? ucwords(str_replace('_', ' ', $canonicalKey)),
+                    'match_type' => 'alias_normalized',
+                ];
+            }
         }
     }
 
@@ -850,6 +919,64 @@ function _resolve_home_readiness_token(string $rawToken, string $candidateKey = 
 }
 
 /**
+ * Validates strict multi-equipment and safety prerequisites for loaded barbell squat rack exercises.
+ *
+ * Rules:
+ *  - Any squat exercise that uses a squat rack / half squat rack / power rack (and is not explicitly
+ *    an unloaded / empty-bar / bodyweight exercise) MUST:
+ *      1. Explicitly require ALL THREE: the rack key, `barbell`, AND `weight_plates` (AND logic).
+ *         Selecting a rack alone must never assume barbell, plates, or safety accessories are owned.
+ *      2. Require `requires_equipment_familiarization = 1`.
+ *      3. Include explicit safety-arm / spotter-arm guidance in `safety_notes`.
+ *
+ * @param array<string, mixed> $ex
+ * @param string[] $requiredKeys Canonical equipment keys required by one satisfiable option
+ * @return array{valid:bool, reasons:string[]}
+ */
+function validate_loaded_rack_squat_prerequisites(array $ex, array $requiredKeys): array
+{
+    $nameLower = strtolower(trim((string) ($ex['name'] ?? '')));
+    $equipLower = strtolower(trim((string) ($ex['equipment'] ?? '')));
+    $safetyLower = strtolower(trim((string) ($ex['safety_notes'] ?? '')));
+
+    $isSquat = str_contains($nameLower, 'squat');
+    $isUnloaded = str_contains($nameLower, 'unloaded')
+        || str_contains($nameLower, 'empty bar')
+        || str_contains($nameLower, 'bodyweight');
+
+    $hasRackKey = false;
+    foreach ($requiredKeys as $rk) {
+        if (str_contains($rk, 'rack')) {
+            $hasRackKey = true;
+            break;
+        }
+    }
+    $mentionsRack = $hasRackKey || str_contains($equipLower, 'rack');
+
+    if (!$isSquat || $isUnloaded || !$mentionsRack) {
+        return ['valid' => true, 'reasons' => []];
+    }
+
+    $reasons = [];
+    $keySet = array_flip($requiredKeys);
+
+    if (!$hasRackKey || !isset($keySet['barbell']) || !isset($keySet['weight_plates'])) {
+        $reasons[] = 'loaded_rack_squat_requires_rack_barbell_and_plates';
+    }
+    if ((int) ($ex['requires_equipment_familiarization'] ?? 0) !== 1) {
+        $reasons[] = 'loaded_rack_squat_requires_familiarization';
+    }
+    if (!preg_match('/safety\s*(arm|arms|bar|bars|pin|pins|catch|catches)|spotter\s*(arm|arms)/i', $safetyLower)) {
+        $reasons[] = 'loaded_rack_squat_requires_safety_arms_guidance';
+    }
+
+    return [
+        'valid'   => empty($reasons),
+        'reasons' => $reasons,
+    ];
+}
+
+/**
  * Evaluates whether a single `exercises` row is strictly eligible to count toward
  * Home Equipment catalog readiness for `$targetKey`.
  *
@@ -859,6 +986,7 @@ function _resolve_home_readiness_token(string $rawToken, string $candidateKey = 
  *  - Valid execution instructions (`description` >= 15 chars), `safety_notes`, and `reference_source`
  *  - Valid normalized home-eligible equipment requirement that explicitly includes `$targetKey`
  *    and contains no unknown/gym-only/outdoor tokens in that requirement option
+ *  - Loaded barbell squat rack exercises enforce Rack + Barbell + Weight Plates + safety arms + familiarization
  *
  * @return array{eligible:bool, matches_equipment:bool, reasons:string[]}
  */
@@ -873,6 +1001,7 @@ function evaluate_exercise_home_equipment_readiness(array $ex, string $targetKey
     $equipRaw = trim((string) ($ex['equipment'] ?? ''));
     $matchesEquipment = false;
     $hasValidHomeOptionWithTarget = false;
+    $rackSafetyReasons = [];
 
     if ($equipRaw !== '') {
         $alternatives = preg_split('/\s*\/\s*/', $equipRaw) ?: [$equipRaw];
@@ -885,6 +1014,7 @@ function evaluate_exercise_home_equipment_readiness(array $ex, string $targetKey
             $optValid = true;
             $optIncludesTarget = false;
             $hasAnyToken = false;
+            $optKeys = [];
 
             foreach ($parts as $part) {
                 $part = trim($part);
@@ -899,11 +1029,18 @@ function evaluate_exercise_home_equipment_readiness(array $ex, string $targetKey
                 }
                 if ($tokKey === null) {
                     $optValid = false;
+                } elseif ($tokKey !== '__bodyweight__') {
+                    $optKeys[$tokKey] = true;
                 }
             }
 
             if ($optValid && $hasAnyToken && $optIncludesTarget) {
-                $hasValidHomeOptionWithTarget = true;
+                $rackCheck = validate_loaded_rack_squat_prerequisites($ex, array_keys($optKeys));
+                if (!$rackCheck['valid']) {
+                    $rackSafetyReasons = array_values(array_unique(array_merge($rackSafetyReasons, $rackCheck['reasons'])));
+                } else {
+                    $hasValidHomeOptionWithTarget = true;
+                }
             }
         }
     }
@@ -911,7 +1048,9 @@ function evaluate_exercise_home_equipment_readiness(array $ex, string $targetKey
     if (!$matchesEquipment) {
         return ['eligible' => false, 'matches_equipment' => false, 'reasons' => ['equipment_mismatch']];
     }
-    if (!$hasValidHomeOptionWithTarget) {
+    if (!empty($rackSafetyReasons) && !$hasValidHomeOptionWithTarget) {
+        $reasons = array_merge($reasons, $rackSafetyReasons);
+    } elseif (!$hasValidHomeOptionWithTarget) {
         $reasons[] = 'invalid_or_gym_only_equipment_combo';
     }
 
@@ -981,9 +1120,18 @@ function get_home_equipment_readiness(string $displayNameOrKey, ?PDO $pdo = null
     $pdo = $pdo ?? db();
     $displayName = trim($displayNameOrKey);
     $normLower = strtolower(preg_replace('/\s+/', ' ', $displayName) ?? $displayName);
-    $canonicalKey = canonicalize_home_equipment_key($displayName);
 
-    $aliases = [$normLower, str_replace('_', ' ', $canonicalKey), $canonicalKey];
+    // Normalize aliases (including compound variants like "Stationary / Exercise Bike") to canonical key first
+    $resolvedAlias = resolve_home_equipment_query($displayName);
+    if ($resolvedAlias['matched'] && !empty($resolvedAlias['key']) && $resolvedAlias['key'] !== 'none') {
+        $canonicalKey = (string) $resolvedAlias['key'];
+        $resolvedLabel = (string) ($resolvedAlias['label'] ?? ucwords($normLower));
+    } else {
+        $canonicalKey = canonicalize_home_equipment_key($displayName);
+        $resolvedLabel = $displayName !== '' ? ucwords($normLower) : '';
+    }
+
+    $aliases = [$normLower, strtolower($resolvedLabel), str_replace('_', ' ', $canonicalKey), $canonicalKey];
     if (str_ends_with($normLower, 's') && strlen($normLower) > 3) {
         $aliases[] = substr($normLower, 0, -1);
     } else {
@@ -992,7 +1140,9 @@ function get_home_equipment_readiness(string $displayNameOrKey, ?PDO $pdo = null
     $aliases = array_values(array_unique(array_filter($aliases)));
 
     $catalog = home_equipment_catalog($pdo);
+    $coreCatalog = home_equipment_core_catalog();
     $alreadySupported = ($canonicalKey !== '' && isset($catalog[$canonicalKey]));
+    $isCoreSupported = ($canonicalKey !== '' && isset($coreCatalog[$canonicalKey]));
 
     $eligibleIds = [];
     $incompleteCount = 0;
@@ -1021,12 +1171,14 @@ function get_home_equipment_readiness(string $displayNameOrKey, ?PDO $pdo = null
 
     return [
         'equipment_key'     => $canonicalKey,
-        'display_name'      => $displayName !== '' ? ucwords($normLower) : '',
+        'display_name'      => $resolvedLabel,
         'eligible_count'    => $count,
         'eligible_ids'      => $eligibleIds,
         'incomplete_count'  => $incompleteCount,
         'status'            => $status,
         'already_supported' => $alreadySupported,
+        'is_core_supported' => $isCoreSupported,
+        'alias_matched'     => (bool) ($resolvedAlias['matched'] ?? false),
     ];
 }
 
@@ -1190,15 +1342,19 @@ function activate_home_equipment_request(string $normalizedName, int $adminUserI
 }
 
 /**
- * Post-activation catalog integrity check:
- * After deleting or reclassifying a global exercise, checks all active dynamically-approved
- * equipment in `home_equipment_catalog`. If any item now has 0 eligible global exercises,
- * safely deactivates it (`is_active = 0`), reverts its request status to `reviewed`,
- * audit-logs the change, and preserves all historical workout logs.
+ * Continuous catalog integrity & request reconciliation:
+ *  1. Audits every active dynamic item in `home_equipment_catalog`; if 0 eligible global home
+ *     exercises remain, deactivates it (`is_active = 0`) and reverts matching `added` requests to `reviewed`.
+ *  2. Audits every `home_equipment_requests` row marked `added` (including legacy rows marked before
+ *     activation safeguards existed); if it does not map to a core item and has 0 eligible exercises
+ *     (or is not active in `home_equipment_catalog`), reverts its status to `reviewed`.
+ *  3. Normalizes any `pending`/`reviewed` alias requests that already map to a core/active canonical
+ *     equipment item (e.g. "Stationary / Exercise Bike" -> `stationary_bike`) without creating duplicate
+ *     catalog entries.
  *
- * @return string[] Display names of any deactivated equipment items
+ * @return string[] Display names of any deactivated/reverted equipment items
  */
-function reconcile_dynamic_home_equipment_integrity(int $adminUserId, ?PDO $pdo = null): array
+function reconcile_dynamic_home_equipment_integrity(int $adminUserId = 0, ?PDO $pdo = null): array
 {
     $pdo = $pdo ?? db();
     if (!ensure_home_equipment_catalog_table($pdo)) {
@@ -1206,7 +1362,10 @@ function reconcile_dynamic_home_equipment_integrity(int $adminUserId, ?PDO $pdo 
     }
 
     $deactivated = [];
+    $coreCatalog = home_equipment_core_catalog();
     $activeDyn = home_equipment_dynamic_rows($pdo, true);
+
+    // 1. Verify all active dynamic catalog items still have >= 1 eligible global home exercise
     foreach ($activeDyn as $eqKey => $info) {
         $readiness = get_home_equipment_readiness($info['display_name'], $pdo);
         if ($readiness['eligible_count'] < 1) {
@@ -1225,7 +1384,7 @@ function reconcile_dynamic_home_equipment_integrity(int $adminUserId, ?PDO $pdo 
                 ')->execute([$normDisp, str_replace('_', ' ', $eqKey)]);
             }
 
-            if (function_exists('audit_log')) {
+            if ($adminUserId > 0 && function_exists('audit_log')) {
                 audit_log(
                     $adminUserId,
                     'deactivate',
@@ -1243,6 +1402,71 @@ function reconcile_dynamic_home_equipment_integrity(int $adminUserId, ?PDO $pdo 
 
     if (!empty($deactivated)) {
         home_equipment_clear_catalog_cache();
+        $activeDyn = home_equipment_dynamic_rows($pdo, true);
+    }
+
+    // 2. Audit previously-marked `added` requests (e.g. legacy rows with 0 eligible exercises)
+    if (ensure_home_equipment_requests_table($pdo)) {
+        try {
+            $addedReqs = $pdo->query('
+                SELECT normalized_name, MAX(requested_name) AS display_name
+                FROM home_equipment_requests
+                WHERE status = "added"
+                GROUP BY normalized_name
+            ')->fetchAll(PDO::FETCH_ASSOC);
+
+            foreach ($addedReqs as $ar) {
+                $normName = (string) ($ar['normalized_name'] ?? '');
+                $dispName = (string) ($ar['display_name'] ?? ucwords($normName));
+                if ($normName === '') {
+                    continue;
+                }
+                $readiness = get_home_equipment_readiness($dispName, $pdo);
+                $eqKey = (string) ($readiness['equipment_key'] ?? '');
+                $isCore = ($eqKey !== '' && isset($coreCatalog[$eqKey]));
+                if ($isCore) {
+                    continue;
+                }
+                $isCatalogActive = ($eqKey !== '' && isset($activeDyn[$eqKey]));
+                if ($readiness['eligible_count'] < 1 || !$isCatalogActive) {
+                    $pdo->prepare('
+                        UPDATE home_equipment_requests
+                        SET status = "reviewed",
+                            admin_notes = "Reverted from Added: requires at least 1 eligible global home exercise before activation.",
+                            updated_at = CURRENT_TIMESTAMP
+                        WHERE normalized_name = ? AND status = "added"
+                    ')->execute([$normName]);
+
+                    if ($eqKey !== '' && $isCatalogActive) {
+                        $pdo->prepare('
+                            UPDATE home_equipment_catalog
+                            SET is_active = 0, deactivated_at = CURRENT_TIMESTAMP
+                            WHERE equipment_key = ?
+                        ')->execute([$eqKey]);
+                        home_equipment_clear_catalog_cache();
+                    }
+
+                    if ($adminUserId > 0 && function_exists('audit_log')) {
+                        audit_log(
+                            $adminUserId,
+                            'reconcile_revert',
+                            'home_equipment_request',
+                            $normName,
+                            json_encode([
+                                'display_name'   => $dispName,
+                                'eligible_count' => (int) $readiness['eligible_count'],
+                                'reason'         => 'added_without_eligible_exercises',
+                            ])
+                        );
+                    }
+                    if (!in_array($dispName, $deactivated, true)) {
+                        $deactivated[] = $dispName;
+                    }
+                }
+            }
+        } catch (Throwable) {
+            // Non-fatal
+        }
     }
 
     return $deactivated;
