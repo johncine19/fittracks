@@ -843,6 +843,37 @@ function log_home_equipment_request(int $userId, string $rawName, ?PDO $pdo = nu
         [$userId, $normalized]
     );
 
+    // Notify active Platform Admins on genuinely new requests (no duplicate spam on repeat submissions)
+    if (!$alreadyExists && function_exists('notify_user')) {
+        try {
+            $memberRow = query_one('SELECT first_name, last_name FROM users WHERE user_id = ? LIMIT 1', [$userId]);
+            $memberName = trim((string) (($memberRow['first_name'] ?? '') . ' ' . ($memberRow['last_name'] ?? '')));
+            if ($memberName === '') {
+                $memberName = 'A member';
+            }
+            $totalDemand = (int) scalar(
+                'SELECT COUNT(DISTINCT user_id) FROM home_equipment_requests WHERE normalized_name = ?',
+                [$normalized]
+            );
+            $demandText = $totalDemand === 1 ? '1 member requesting' : ($totalDemand . ' members requesting');
+            $adminRows = query_all('SELECT user_id FROM users WHERE role = "platform_admin" AND status = "active"');
+            foreach ($adminRows as $ar) {
+                $adminUid = (int) ($ar['user_id'] ?? 0);
+                if ($adminUid > 0) {
+                    notify_user(
+                        $adminUid,
+                        'system',
+                        'New Home Equipment Request',
+                        "{$memberName} requested \"{$displayClean}\" for the Home Equipment catalog ({$demandText}). Review it in Exercises -> Member Home Equipment Requests.",
+                        $reqId > 0 ? $reqId : null
+                    );
+                }
+            }
+        } catch (Throwable) {
+            // Non-fatal: request is already logged
+        }
+    }
+
     return [
         'ok' => true,
         'status' => $alreadyExists ? 'already_requested' : 'requested',

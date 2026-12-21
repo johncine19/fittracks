@@ -237,6 +237,7 @@ try {
     foreach ($cleanupCatalogKeys as $ck) {
         $pdo->prepare('DELETE FROM home_equipment_catalog WHERE equipment_key = ?')->execute([$ck]);
     }
+    $pdo->prepare('DELETE FROM notifications WHERE title = "New Home Equipment Request" AND message LIKE "%Cable Crossover Tower%"')->execute();
     home_equipment_clear_catalog_cache();
 }
 

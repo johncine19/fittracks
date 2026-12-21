@@ -639,6 +639,10 @@ function handle_notification_click(): void
         redirect($refMemberId > 0 ? 'progress&member_user_id=' . $refMemberId : 'trainer_members');
     } elseif ($notif['type'] === 'system' && in_array($notif['title'], ['New Demo Request', 'Live Demo Requested'], true)) {
         redirect('demo_requests');
+    } elseif ($notif['type'] === 'system' && $notif['title'] === 'New Home Equipment Request') {
+        redirect('exercises&open_requests=1');
+    } elseif ($notif['type'] === 'system' && in_array($notif['title'], ['New Home Equipment Now Available!', 'Home Equipment Request Update'], true)) {
+        redirect('profile&tab=physical');
     } else {
         redirect('notifications');
     }
