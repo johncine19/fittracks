@@ -680,6 +680,7 @@ Safety: " : "") . $safety;
                     flash('Equipment request "' . ucwords($normName) . '" marked as ' . ucfirst($newStatus) . '.', 'success');
                 }
             }
+            unset($_SESSION['sidebar_badges_' . (int)$user['user_id'] . '_0']);
             $sep = str_contains($exercisesReturnUrl, '?') ? '&' : '?';
             redirect($exercisesReturnUrl . $sep . 'open_requests=1');
         } elseif ($postAction === 'delete') {

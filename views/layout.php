@@ -2628,6 +2628,16 @@ function render_header(string $title, ?array $user = null): void
                                         ];
                                     }
                                 } catch (Throwable) {}
+                                try {
+                                    $pendingHomeEquipReqs = (int) scalar("SELECT COUNT(DISTINCT normalized_name) FROM home_equipment_requests WHERE status = 'pending'");
+                                    if ($pendingHomeEquipReqs > 0) {
+                                        $sidebarBadges['exercises'] = [
+                                            'text' => (string) $pendingHomeEquipReqs,
+                                            'class' => 'sidebar-nav-badge sidebar-badge-alert',
+                                            'title' => $pendingHomeEquipReqs . ' pending home equipment request' . ($pendingHomeEquipReqs === 1 ? '' : 's')
+                                        ];
+                                    }
+                                } catch (Throwable) {}
                             }
 
                             $_SESSION[$sidebarCacheKey] = [
