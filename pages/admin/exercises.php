@@ -1823,8 +1823,14 @@ Safety: " : "") . $safety;
             .exercises-banner-action {
                 width: 100%;
                 display: flex;
-                flex-direction: column;
-                gap: 8px;
+                flex-direction: row !important;
+                align-items: center !important;
+                flex-wrap: nowrap !important;
+                gap: 10px;
+            }
+            .exercises-req-button,
+            .exercises-ninja-button {
+                flex-shrink: 0 !important;
             }
             .exercises-new-button {
                 flex: 1 1 auto !important;
@@ -1841,12 +1847,140 @@ Safety: " : "") . $safety;
                 grid-column: span 2 !important;
             }
             .ninja-search-grid {
-                grid-template-columns: 1fr !important;
+                grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) !important;
                 gap: 10px !important;
+            }
+            .ninja-search-grid > div {
+                min-width: 0 !important;
+            }
+            .ninja-search-grid > div:first-child,
+            .ninja-search-grid > div:nth-child(4),
+            .ninja-search-grid > div:last-child {
+                grid-column: 1 / -1 !important;
+            }
+            .ninja-search-grid select,
+            .ninja-search-grid input {
+                width: 100% !important;
+                min-width: 0 !important;
+                box-sizing: border-box !important;
             }
             .ninja-search-grid button {
                 width: 100% !important;
                 justify-content: center !important;
+            }
+            #ninjaModal .ninja-modal-header {
+                padding: 14px 16px !important;
+                align-items: flex-start !important;
+            }
+        }
+        @media (max-width: 640px) {
+            #homeEquipRequestsModal {
+                width: calc(100vw - 20px) !important;
+                max-width: calc(100vw - 20px) !important;
+                max-height: 90vh !important;
+                border-radius: 16px !important;
+            }
+            #homeEquipRequestsModal .ninja-modal-header {
+                padding: 14px 16px !important;
+                align-items: flex-start !important;
+            }
+            #homeEquipRequestsModal .heq-modal-body {
+                padding: 14px 16px 18px !important;
+            }
+            #homeEquipRequestsModal .heq-toolbar {
+                display: grid !important;
+                grid-template-columns: 1fr 1fr !important;
+                gap: 8px !important;
+            }
+            #homeEquipRequestsModal .heq-search-wrap {
+                grid-column: 1 / -1 !important;
+                width: 100% !important;
+                min-width: 0 !important;
+            }
+            #homeEquipRequestsModal #heqStatusFilter,
+            #homeEquipRequestsModal #heqReadinessFilter {
+                width: 100% !important;
+                min-width: 0 !important;
+            }
+            #heqRequestsTable,
+            #heqRequestsTable tbody {
+                display: block !important;
+                width: 100% !important;
+            }
+            #heqRequestsTable thead {
+                display: none !important;
+            }
+            #heqRequestsTable tr.heq-req-row {
+                display: block !important;
+                padding: 12px !important;
+                margin-bottom: 10px !important;
+                border: 1px solid var(--line) !important;
+                border-radius: 12px !important;
+                background: color-mix(in srgb, var(--panel-soft, var(--panel)) 65%, transparent) !important;
+            }
+            #heqRequestsTable tr.heq-req-row td {
+                display: flex !important;
+                align-items: center !important;
+                justify-content: space-between !important;
+                gap: 10px !important;
+                padding: 5px 0 !important;
+                text-align: right !important;
+                white-space: normal !important;
+            }
+            #heqRequestsTable tr.heq-req-row td::before {
+                content: attr(data-label);
+                font-size: 11px;
+                font-weight: 700;
+                text-transform: uppercase;
+                letter-spacing: 0.04em;
+                color: var(--muted);
+                text-align: left;
+                flex-shrink: 0;
+            }
+            #heqRequestsTable tr.heq-req-row td.heq-td-name {
+                font-size: 14px !important;
+                padding-top: 0 !important;
+                padding-bottom: 8px !important;
+                margin-bottom: 4px !important;
+                border-bottom: 1px solid var(--line);
+                justify-content: flex-start !important;
+                text-align: left !important;
+            }
+            #heqRequestsTable tr.heq-req-row td.heq-td-name::before {
+                display: none !important;
+            }
+            #heqRequestsTable tr.heq-req-row td.heq-td-actions {
+                margin-top: 8px !important;
+                padding-top: 10px !important;
+                padding-bottom: 0 !important;
+                border-top: 1px solid var(--line);
+                justify-content: flex-end !important;
+            }
+            #heqRequestsTable tr.heq-req-row td.heq-td-actions::before {
+                display: none !important;
+            }
+            #heqRequestsTable tr.heq-req-row td.heq-td-actions .heq-act-cell {
+                width: 100% !important;
+                justify-content: space-between !important;
+            }
+            #heqRequestsTable tr.heq-req-row td.heq-td-actions .heq-primary-btn,
+            #heqRequestsTable tr.heq-req-row td.heq-td-actions form {
+                flex: 1 1 auto !important;
+            }
+            #heqRequestsTable tr.heq-req-row td.heq-td-actions form .heq-primary-btn {
+                width: 100% !important;
+            }
+            #heqRequestsTable tr.heq-req-row td .heq-readiness-cell {
+                align-items: flex-end !important;
+            }
+            #heqPaginationBar {
+                flex-direction: column !important;
+                align-items: stretch !important;
+                gap: 8px !important;
+            }
+            #heqPaginationBar > div {
+                width: 100% !important;
+                justify-content: space-between !important;
             }
         }
     </style>
@@ -1960,15 +2094,17 @@ Safety: " : "") . $safety;
         <dialog id="homeEquipRequestsModal" class="ninja-modal-dialog" style="max-width: 960px;">
             <div class="ninja-modal-header" style="display:flex; justify-content:space-between; align-items:center; gap:12px; padding:18px 22px; border-bottom:1px solid var(--line);">
                 <div style="display:flex; align-items:center; gap:10px; min-width:0; flex-wrap:wrap;">
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--lime)" stroke-width="2.2" style="flex-shrink:0;"><path d="M6.5 6.5h11"/><path d="M6.5 17.5h11"/><path d="M3 10v4"/><path d="M21 10v4"/><path d="M6 8v8"/><path d="M18 8v8"/></svg>
-                    <h2 style="margin:0; font-size:17px; font-weight:800; color:var(--ink);">Member Home Equipment Requests</h2>
+                    <div style="display:inline-flex; align-items:center; gap:8px; min-width:0;">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--lime)" stroke-width="2.2" style="flex-shrink:0;"><path d="M6.5 6.5h11"/><path d="M6.5 17.5h11"/><path d="M3 10v4"/><path d="M21 10v4"/><path d="M6 8v8"/><path d="M18 8v8"/></svg>
+                        <h2 style="margin:0; font-size:16.5px; font-weight:800; color:var(--ink); line-height:1.25;">Member Home Equipment Requests</h2>
+                    </div>
                     <span style="font-size: 11.5px; font-weight: 700; padding: 3px 10px; border-radius: 999px; white-space:nowrap; <?= $pendingReqTotal > 0 ? 'background: rgba(245, 158, 11, 0.14); color: #d97706; border: 1px solid rgba(245, 158, 11, 0.35);' : 'background: color-mix(in srgb, var(--lime) 12%, transparent); color: var(--lime); border: 1px solid color-mix(in srgb, var(--lime) 32%, transparent);' ?>">
                         <?= $pendingReqTotal > 0 ? ($pendingReqTotal . ' pending') : 'All caught up' ?>
                     </span>
                 </div>
-                <button type="button" onclick="closeHomeEquipRequestsModal()" aria-label="Close modal" style="background:transparent; border:none; color:var(--muted); cursor:pointer; font-size:22px; line-height:1; padding:4px 8px; border-radius:8px;">&times;</button>
+                <button type="button" onclick="closeHomeEquipRequestsModal()" aria-label="Close modal" style="background:transparent; border:none; color:var(--muted); cursor:pointer; font-size:22px; line-height:1; padding:4px 8px; border-radius:8px; flex-shrink:0;">&times;</button>
             </div>
-            <div style="padding: 16px 22px 22px; overflow-y: auto;">
+            <div class="heq-modal-body" style="padding: 16px 22px 22px; overflow-y: auto;">
                 <?php if (empty($equipReqRows)): ?>
                     <p style="margin: 0; font-size: 13px; color: var(--muted);">No unsupported home equipment requests logged by members yet.</p>
                 <?php else: ?>
@@ -1976,7 +2112,7 @@ Safety: " : "") . $safety;
                         At least <strong>1 eligible global home exercise</strong> (with instructions, safety notes, and reference source) is required before activating equipment via <strong>Mark Added</strong>. Activating adds it to the member checklist and notifies requesting members.
                     </p>
                     <div class="heq-toolbar" style="display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:12px;">
-                        <div style="position:relative; flex:1 1 220px; min-width:180px;">
+                        <div class="heq-search-wrap" style="position:relative; flex:1 1 220px; min-width:180px;">
                             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--muted)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="position:absolute; left:10px; top:50%; transform:translateY(-50%); pointer-events:none;"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
                             <input type="search" id="heqSearchInput" class="form-control" placeholder="Search requested equipment..." autocomplete="off" style="padding-left:32px; height:36px; font-size:12.5px; margin:0;">
                         </div>
@@ -2055,9 +2191,10 @@ Safety: " : "") . $safety;
                                         data-heq-status="<?= h($st) ?>"
                                         data-heq-readiness="<?= h($isCoreAlias ? 'core_alias' : ($readiness['status'] ?? 'blocked')) ?>"
                                         style="border-bottom: 1px solid var(--line, rgba(148,163,184,0.12));">
-                                        <td style="padding: 9px 8px; font-weight: 700; color: var(--ink);"><?= h($req['display_name']) ?></td>
-                                        <td style="padding: 9px 8px; color: var(--ink); white-space: nowrap;"><?= (int)$req['member_count'] ?> member<?= (int)$req['member_count'] === 1 ? '' : 's' ?></td>
-                                        <td style="padding: 9px 8px;">
+                                        <td class="heq-td-name" data-label="Equipment" style="padding: 9px 8px; font-weight: 700; color: var(--ink);"><?= h($req['display_name']) ?></td>
+                                        <td data-label="Demand" style="padding: 9px 8px; color: var(--ink); white-space: nowrap;"><?= (int)$req['member_count'] ?> member<?= (int)$req['member_count'] === 1 ? '' : 's' ?></td>
+                                        <td data-label="Readiness" style="padding: 9px 8px;">
+                                            <div class="heq-readiness-cell" style="display:flex; flex-direction:column; align-items:flex-start; gap:2px;">
                                             <?php if ($totalMatchedEx > 0): ?>
                                                 <a href="<?= h($viewEquipUrl) ?>" style="display:inline-flex; align-items:center; gap:4px; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; white-space:nowrap; text-decoration:none; cursor:pointer; <?= $readinessBadgeStyle ?>" title="Click to view <?= $totalMatchedEx ?> exercise(s) for <?= h($viewEquipTarget) ?>">
                                                     <span><?= h($readinessLabel) ?></span>
@@ -2071,10 +2208,11 @@ Safety: " : "") . $safety;
                                             <?php if ($incCount > 0 && !$canActivate): ?>
                                                 <div style="font-size: 10.5px; color: var(--muted); margin-top: 3px;"><?= $incCount ?> incomplete (<?= h($incReasonText) ?>)</div>
                                             <?php endif; ?>
+                                            </div>
                                         </td>
-                                        <td style="padding: 9px 8px;"><span style="font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; <?= $stBadge ?>"><?= h($isCoreAlias && $isAlreadyAdded ? 'Normalized' : ucfirst($st)) ?></span></td>
-                                        <td style="padding: 9px 8px; color: var(--muted); white-space: nowrap;"><?= h(date('M j, Y', strtotime((string)$req['last_requested_at']))) ?></td>
-                                        <td style="padding: 9px 8px; text-align: right; white-space: nowrap;">
+                                        <td data-label="Status" style="padding: 9px 8px;"><span style="font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; <?= $stBadge ?>"><?= h($isCoreAlias && $isAlreadyAdded ? 'Normalized' : ucfirst($st)) ?></span></td>
+                                        <td data-label="Requested" style="padding: 9px 8px; color: var(--muted); white-space: nowrap;"><?= h(date('M j, Y', strtotime((string)$req['last_requested_at']))) ?></td>
+                                        <td class="heq-td-actions" data-label="Actions" style="padding: 9px 8px; text-align: right; white-space: nowrap;">
                                             <div class="heq-act-cell">
                                                 <?php if ($isCoreAlias && !$isAlreadyAdded): ?>
                                                     <form method="post" action="index.php?page=exercises" style="margin: 0;">
